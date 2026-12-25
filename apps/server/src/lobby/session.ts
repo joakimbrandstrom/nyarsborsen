@@ -9,9 +9,16 @@ function hash(value: string) {
   return createHash("sha256").update(value).digest();
 }
 
-export function requireHostSecret(expected: string | undefined, provided: unknown): void {
+export function requireHostSecret(
+  expected: string | undefined,
+  provided: unknown,
+): void {
   if (!expected) {
-    throw new LobbyError(503, "host_disabled", "Värdåtkomst måste konfigureras på servern.");
+    throw new LobbyError(
+      503,
+      "host_disabled",
+      "Värdåtkomst måste konfigureras på servern.",
+    );
   }
   if (
     typeof provided !== "string" ||
@@ -44,10 +51,18 @@ export function requireRoleSession<Role extends SessionRole>(
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization ?? "")?.[1];
   const session = token && repository.getSession(hash(token).toString("hex"));
   if (!session) {
-    throw new LobbyError(401, "invalid_session", "Sessionen saknas eller är ogiltig.");
+    throw new LobbyError(
+      401,
+      "invalid_session",
+      "Sessionen saknas eller är ogiltig.",
+    );
   }
   if (session.role !== role) {
-    throw new LobbyError(403, "wrong_role", "Sessionen har inte åtkomst till den här vyn.");
+    throw new LobbyError(
+      403,
+      "wrong_role",
+      "Sessionen har inte åtkomst till den här vyn.",
+    );
   }
   return session as SessionRecord & { role: Role };
 }

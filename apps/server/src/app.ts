@@ -21,9 +21,12 @@ export function createApp(
   if (database) {
     app.decorate("db", database);
     app.addHook("onClose", async () => database.close());
-    app.register(async (scope) => registerLobbyRoutes(scope, database, lobbyConfig), {
-      prefix: "/api/parties",
-    });
+    app.register(
+      async (scope) => registerLobbyRoutes(scope, database, lobbyConfig),
+      {
+        prefix: "/api/parties",
+      },
+    );
   }
 
   app.get<{ Reply: HealthResponse }>("/health", async () => ({ status: "ok" }));

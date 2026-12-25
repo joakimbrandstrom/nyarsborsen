@@ -54,7 +54,7 @@ shown in the host view. Players can scan the QR code or enter the six-character
 code on `/play`. Keep the player recovery code private. Existing players can
 recover their session even after the host locks the roster.
 
-For LAN guests, build the app and start it on a trusted network:
+The production server can serve guests on a trusted LAN.
 
 ```sh
 HOST=0.0.0.0 PUBLIC_BASE_URL=http://192.168.1.25:3000 npm start

@@ -3,15 +3,30 @@ import type { FastifyInstance } from "fastify";
 import { toBuffer } from "qrcode";
 import { LobbyError } from "./errors.js";
 import { createLobby, type LobbyConfig } from "./service.js";
-import { issueSession, requireHostSecret, requireRoleSession } from "./session.js";
-import { requireFields, requireJoinCode, requireName, requirePublicBaseUrl } from "./validation.js";
+import {
+  issueSession,
+  requireHostSecret,
+  requireRoleSession,
+} from "./session.js";
+import {
+  requireFields,
+  requireJoinCode,
+  requireName,
+  requirePublicBaseUrl,
+} from "./validation.js";
 
 interface PartyParams {
   partyId: string;
 }
 
-export function registerLobbyRoutes(app: FastifyInstance, db: DatabaseSync, config: LobbyConfig) {
-  const defaultBaseUrl = requirePublicBaseUrl(config.publicBaseUrl ?? "http://127.0.0.1:3000");
+export function registerLobbyRoutes(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  config: LobbyConfig,
+) {
+  const defaultBaseUrl = requirePublicBaseUrl(
+    config.publicBaseUrl ?? "http://127.0.0.1:3000",
+  );
   const lobby = createLobby(db, defaultBaseUrl);
   const scope = (partyId: string) => lobby.repository.forParty(partyId);
 
@@ -20,22 +35,34 @@ export function registerLobbyRoutes(app: FastifyInstance, db: DatabaseSync, conf
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof LobbyError) {
-      return reply.code(error.statusCode).send({ error: error.code, message: error.message });
+      return reply
+        .code(error.statusCode)
+        .send({ error: error.code, message: error.message });
     }
-    const statusCode = error.statusCode ?? 500;
+    const statusCode =
+      error instanceof Error &&
+      "statusCode" in error &&
+      typeof error.statusCode === "number"
+        ? error.statusCode
+        : 500;
     if (statusCode < 500) {
-      return reply.code(statusCode).send({ error: "bad_request", message: "Begäran är ogiltig." });
+      return reply
+        .code(statusCode)
+        .send({ error: "bad_request", message: "Begäran är ogiltig." });
     }
-    return reply.code(500).send({ error: "internal_error", message: "Ett serverfel inträffade." });
+    return reply
+      .code(500)
+      .send({ error: "internal_error", message: "Ett serverfel inträffade." });
   });
 
   app.post("/", { prefixTrailingSlash: "no-slash" }, (request, reply) => {
     const body = requireFields(request.body);
     requireHostSecret(config.hostSecret, body.hostSecret);
     const name = requireName(body.name, 80, "Sällskapets namn");
-    const publicBaseUrl = body.publicBaseUrl === undefined || body.publicBaseUrl === ""
-      ? defaultBaseUrl
-      : requirePublicBaseUrl(body.publicBaseUrl);
+    const publicBaseUrl =
+      body.publicBaseUrl === undefined || body.publicBaseUrl === ""
+        ? defaultBaseUrl
+        : requirePublicBaseUrl(body.publicBaseUrl);
     const { party, scoped, token } = lobby.createParty(name, publicBaseUrl);
     return reply.code(201).send({ ...lobby.projectHost(party, scoped), token });
   });
@@ -45,15 +72,27 @@ export function registerLobbyRoutes(app: FastifyInstance, db: DatabaseSync, conf
     const code = requireJoinCode(body.joinCode);
     const participantName = requireName(body.name, 50, "Spelarnamnet");
     const companyName = requireName(body.companyName, 60, "Bolagsnamnet");
-    const { party, scoped, session, token } = lobby.join(code, participantName, companyName);
-    return reply.code(201).send({ ...lobby.projectPlayer(party, scoped, session), token });
+    const { party, scoped, session, token } = lobby.join(
+      code,
+      participantName,
+      companyName,
+    );
+    return reply
+      .code(201)
+      .send({ ...lobby.projectPlayer(party, scoped, session), token });
   });
 
   app.post("/recover", (request) => {
     const code = requireJoinCode(requireFields(request.body).joinCode);
-    const party = lobby.requireParty(lobby.repository.findPartyByJoinCode(code));
+    const party = lobby.requireParty(
+      lobby.repository.findPartyByJoinCode(code),
+    );
     const scoped = scope(party.id);
-    const session = requireRoleSession(scoped, request.headers.authorization, "player");
+    const session = requireRoleSession(
+      scoped,
+      request.headers.authorization,
+      "player",
+    );
     return lobby.projectPlayer(party, scoped, session);
   });
 
@@ -61,8 +100,16 @@ export function registerLobbyRoutes(app: FastifyInstance, db: DatabaseSync, conf
     const body = requireFields(request.body);
     requireHostSecret(config.hostSecret, body.hostSecret);
     const code = requireJoinCode(body.joinCode);
-    const party = lobby.requireParty(lobby.repository.findPartyByJoinCode(code));
-    const token = issueSession(db, party.id, "host", null, new Date().toISOString());
+    const party = lobby.requireParty(
+      lobby.repository.findPartyByJoinCode(code),
+    );
+    const token = issueSession(
+      db,
+      party.id,
+      "host",
+      null,
+      new Date().toISOString(),
+    );
     return { ...lobby.projectHost(party, scope(party.id)), token };
   });
 
@@ -71,12 +118,18 @@ export function registerLobbyRoutes(app: FastifyInstance, db: DatabaseSync, conf
     return lobby.projectPublic(lobby.requireParty(scoped.getParty()), scoped);
   });
 
-  app.get<{ Params: PartyParams }>("/:partyId/join-qr", async (request, reply) => {
-    const scoped = scope(request.params.partyId);
-    const { joinUrl } = lobby.projectPublic(lobby.requireParty(scoped.getParty()), scoped);
-    const image = await toBuffer(joinUrl, { width: 384, margin: 4 });
-    return reply.type("image/png").send(image);
-  });
+  app.get<{ Params: PartyParams }>(
+    "/:partyId/join-qr",
+    async (request, reply) => {
+      const scoped = scope(request.params.partyId);
+      const { joinUrl } = lobby.projectPublic(
+        lobby.requireParty(scoped.getParty()),
+        scoped,
+      );
+      const image = await toBuffer(joinUrl, { width: 384, margin: 4 });
+      return reply.type("image/png").send(image);
+    },
+  );
 
   app.get<{ Params: PartyParams }>("/:partyId/host", (request) => {
     const scoped = scope(request.params.partyId);
@@ -86,8 +139,16 @@ export function registerLobbyRoutes(app: FastifyInstance, db: DatabaseSync, conf
 
   app.get<{ Params: PartyParams }>("/:partyId/player", (request) => {
     const scoped = scope(request.params.partyId);
-    const session = requireRoleSession(scoped, request.headers.authorization, "player");
-    return lobby.projectPlayer(lobby.requireParty(scoped.getParty()), scoped, session);
+    const session = requireRoleSession(
+      scoped,
+      request.headers.authorization,
+      "player",
+    );
+    return lobby.projectPlayer(
+      lobby.requireParty(scoped.getParty()),
+      scoped,
+      session,
+    );
   });
 
   app.post<{ Params: PartyParams }>("/:partyId/roster", (request) => {
@@ -95,7 +156,11 @@ export function registerLobbyRoutes(app: FastifyInstance, db: DatabaseSync, conf
     requireRoleSession(scope(partyId), request.headers.authorization, "host");
     const { locked } = requireFields(request.body);
     if (typeof locked !== "boolean") {
-      throw new LobbyError(400, "invalid_roster", "Deltagarlistans status är ogiltig.");
+      throw new LobbyError(
+        400,
+        "invalid_roster",
+        "Deltagarlistans status är ogiltig.",
+      );
     }
 
     const { party, scoped } = lobby.setRoster(partyId, locked);

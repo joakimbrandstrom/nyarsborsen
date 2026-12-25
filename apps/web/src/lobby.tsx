@@ -1,4 +1,8 @@
-import type { LobbyHost, LobbyPlayer, PublicParty } from "@nyarsborsen/shared/lobby";
+import type {
+  LobbyHost,
+  LobbyPlayer,
+  PublicParty,
+} from "@nyarsborsen/shared/lobby";
 import { useEffect, useState, type FormEvent } from "react";
 
 type Role = "host" | "player";
@@ -9,7 +13,11 @@ function partyPath(partyId: string, suffix: string): string {
   return `${parties}/${encodeURIComponent(partyId)}/${suffix}`;
 }
 
-async function request<T>(path: string, body?: unknown, token?: string): Promise<T> {
+async function request<T>(
+  path: string,
+  body?: unknown,
+  token?: string,
+): Promise<T> {
   const headers = new Headers();
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -34,7 +42,9 @@ async function request<T>(path: string, body?: unknown, token?: string): Promise
 
 function readSession(role: Role, code: string): Session | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(`nyarsborsen.${role}`) ?? "null");
+    const saved = JSON.parse(
+      localStorage.getItem(`nyarsborsen.${role}`) ?? "null",
+    );
     if (
       saved &&
       typeof saved.partyId === "string" &&
@@ -59,7 +69,11 @@ function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
   useEffect(() => {
     if (!restoring) return;
     let active = true;
-    void request<T>(partyPath(restoring.partyId, role), undefined, restoring.token)
+    void request<T>(
+      partyPath(restoring.partyId, role),
+      undefined,
+      restoring.token,
+    )
       .then((response) => {
         if (active) setData(response);
       })
@@ -73,7 +87,11 @@ function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
   }, [restoring, role]);
 
   function accept(response: T, token: string) {
-    const active = { partyId: response.party.id, joinCode: response.party.joinCode, token };
+    const active = {
+      partyId: response.party.id,
+      joinCode: response.party.joinCode,
+      token,
+    };
     try {
       localStorage.setItem(`nyarsborsen.${role}`, JSON.stringify(active));
     } catch {
@@ -109,14 +127,17 @@ function JoinDetails({ party }: { party: PublicParty }) {
         height={224}
         alt="Skanna QR-koden för att gå med i sällskapet"
       />
-      <p>Spelkod <strong className="join-code">{party.joinCode}</strong></p>
+      <p>
+        Spelkod <strong className="join-code">{party.joinCode}</strong>
+      </p>
       <a href={party.joinUrl}>{party.joinUrl}</a>
     </section>
   );
 }
 
 export function HostLobby() {
-  const { session, data, setData, message, setMessage, accept, forget } = useSession<LobbyHost>("host");
+  const { session, data, setData, message, setMessage, accept, forget } =
+    useSession<LobbyHost>("host");
   const [recover, setRecover] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -126,10 +147,9 @@ export function HostLobby() {
     setMessage("");
     setBusy(true);
     try {
-      const { token, ...snapshot } = await request<LobbyHost & { token: string }>(
-        recover ? `${parties}/host-session` : parties,
-        fields,
-      );
+      const { token, ...snapshot } = await request<
+        LobbyHost & { token: string }
+      >(recover ? `${parties}/host-session` : parties, fields);
       accept(snapshot, token);
     } catch (error) {
       setMessage((error as Error).message);
@@ -144,11 +164,13 @@ export function HostLobby() {
     setBusy(true);
     try {
       const suffix = locked === undefined ? "host" : "roster";
-      setData(await request<LobbyHost>(
-        partyPath(session.partyId, suffix),
-        locked === undefined ? undefined : { locked },
-        session.token,
-      ));
+      setData(
+        await request<LobbyHost>(
+          partyPath(session.partyId, suffix),
+          locked === undefined ? undefined : { locked },
+          session.token,
+        ),
+      );
     } catch (error) {
       setMessage((error as Error).message);
     } finally {
@@ -166,25 +188,43 @@ export function HostLobby() {
         <a href={tvUrl.toString()}>Öppna sällskapets börstavla</a>
         <section className="lobby-panel">
           <h2>Deltagare</h2>
-          <p>{party.rosterLocked ? "Anmälan är stängd." : "Anmälan är öppen."}</p>
+          <p>
+            {party.rosterLocked ? "Anmälan är stängd." : "Anmälan är öppen."}
+          </p>
           {participants.length > 0 ? (
-            <ul>{participants.map((player) => (
-              <li key={player.id}>{player.name} · {player.companyName}</li>
-            ))}</ul>
-          ) : <p>Inga deltagare ännu.</p>}
+            <ul>
+              {participants.map((player) => (
+                <li key={player.id}>
+                  {player.name} · {player.companyName}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Inga deltagare ännu.</p>
+          )}
           <div className="lobby-actions">
-            <button type="button" disabled={busy} onClick={() => void updateRoster()}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void updateRoster()}
+            >
               Uppdatera deltagarlistan
             </button>
             {party.state === "lobby" && (
-              <button type="button" disabled={busy} onClick={() => void updateRoster(!party.rosterLocked)}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void updateRoster(!party.rosterLocked)}
+              >
                 {party.rosterLocked ? "Öppna anmälan" : "Lås deltagarlistan"}
               </button>
             )}
           </div>
         </section>
         {message && <p role="alert">{message}</p>}
-        <button type="button" onClick={forget}>Byt sällskap</button>
+        <button type="button" onClick={forget}>
+          Byt sällskap
+        </button>
       </div>
     );
   }
@@ -192,8 +232,14 @@ export function HostLobby() {
   if (session) {
     return (
       <section className="lobby-panel">
-        {message ? <p role="alert">{message}</p> : <p role="status">Hämtar sällskapet…</p>}
-        <button type="button" onClick={forget}>Byt sällskap</button>
+        {message ? (
+          <p role="alert">{message}</p>
+        ) : (
+          <p role="status">Hämtar sällskapet…</p>
+        )}
+        <button type="button" onClick={forget}>
+          Byt sällskap
+        </button>
       </section>
     );
   }
@@ -203,32 +249,69 @@ export function HostLobby() {
       <h2>{recover ? "Öppna befintligt sällskap" : "Skapa sällskap"}</h2>
       <form className="lobby-form" onSubmit={(event) => void submit(event)}>
         {recover ? (
-          <label>Spelkod <input name="joinCode" required maxLength={6} autoCapitalize="characters" /></label>
+          <label>
+            Spelkod{" "}
+            <input
+              name="joinCode"
+              required
+              maxLength={6}
+              autoCapitalize="characters"
+            />
+          </label>
         ) : (
           <>
-            <label>Sällskapets namn <input name="name" required maxLength={80} /></label>
+            <label>
+              Sällskapets namn <input name="name" required maxLength={80} />
+            </label>
             <label>
               Adress på nätverket
-              <input name="publicBaseUrl" type="url" placeholder={window.location.origin} />
-              <small>Lämna fältet tomt för att använda serverns inställning.</small>
+              <input
+                name="publicBaseUrl"
+                type="url"
+                placeholder={window.location.origin}
+              />
+              <small>
+                Lämna fältet tomt för att använda serverns inställning.
+              </small>
             </label>
           </>
         )}
-        <label>Värdlösenord <input name="hostSecret" type="password" autoComplete="current-password" required /></label>
-        <button type="submit" disabled={busy}>{recover ? "Öppna sällskap" : "Skapa sällskap"}</button>
+        <label>
+          Värdlösenord{" "}
+          <input
+            name="hostSecret"
+            type="password"
+            autoComplete="current-password"
+            required
+          />
+        </label>
+        <button type="submit" disabled={busy}>
+          {recover ? "Öppna sällskap" : "Skapa sällskap"}
+        </button>
       </form>
       {message && <p role="alert">{message}</p>}
-      <button type="button" onClick={() => {setMessage(""); setRecover(!recover);}}>
+      <button
+        type="button"
+        onClick={() => {
+          setMessage("");
+          setRecover(!recover);
+        }}
+      >
         {recover ? "Skapa ett nytt sällskap" : "Öppna ett befintligt sällskap"}
       </button>
     </section>
   );
 }
 
-const initialJoinCode = new URLSearchParams(window.location.search).get("code")?.trim().toUpperCase() ?? "";
+const initialJoinCode =
+  new URLSearchParams(window.location.search)
+    .get("code")
+    ?.trim()
+    .toUpperCase() ?? "";
 
 export function PlayerLobby() {
-  const { session, data, message, setMessage, accept, forget } = useSession<LobbyPlayer>("player", initialJoinCode);
+  const { session, data, message, setMessage, accept, forget } =
+    useSession<LobbyPlayer>("player", initialJoinCode);
   const [recover, setRecover] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -241,12 +324,20 @@ export function PlayerLobby() {
       if (recover) {
         const token = String(fields.token ?? "").trim();
         if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
-          throw new Error("Ange återställningskoden som visades när du gick med.");
+          throw new Error(
+            "Ange återställningskoden som visades när du gick med.",
+          );
         }
-        const snapshot = await request<LobbyPlayer>(`${parties}/recover`, { joinCode: fields.joinCode }, token);
+        const snapshot = await request<LobbyPlayer>(
+          `${parties}/recover`,
+          { joinCode: fields.joinCode },
+          token,
+        );
         accept(snapshot, token);
       } else {
-        const { token, ...snapshot } = await request<LobbyPlayer & { token: string }>(`${parties}/join`, fields);
+        const { token, ...snapshot } = await request<
+          LobbyPlayer & { token: string }
+        >(`${parties}/join`, fields);
         accept(snapshot, token);
       }
     } catch (error) {
@@ -260,15 +351,21 @@ export function PlayerLobby() {
     return (
       <section className="lobby-panel">
         <h2>{data.party.name}</h2>
-        <p>{data.player.name} · {data.player.company.name}</p>
+        <p>
+          {data.player.name} · {data.player.company.name}
+        </p>
         <details>
           <summary>Visa min privata återställningskod</summary>
           <p>Spelkod {data.party.joinCode}</p>
-          <p>Spara koden för att kunna återgå till ditt bolag på en annan enhet.</p>
+          <p>
+            Spara koden för att kunna återgå till ditt bolag på en annan enhet.
+          </p>
           <code className="recovery-code">{session.token}</code>
         </details>
         {message && <p role="alert">{message}</p>}
-        <button type="button" onClick={forget}>Byt sällskap</button>
+        <button type="button" onClick={forget}>
+          Byt sällskap
+        </button>
       </section>
     );
   }
@@ -276,8 +373,14 @@ export function PlayerLobby() {
   if (session) {
     return (
       <section className="lobby-panel">
-        {message ? <p role="alert">{message}</p> : <p role="status">Hämtar ditt bolag…</p>}
-        <button type="button" onClick={forget}>Byt sällskap</button>
+        {message ? (
+          <p role="alert">{message}</p>
+        ) : (
+          <p role="status">Hämtar ditt bolag…</p>
+        )}
+        <button type="button" onClick={forget}>
+          Byt sällskap
+        </button>
       </section>
     );
   }
@@ -288,7 +391,13 @@ export function PlayerLobby() {
       <form className="lobby-form" onSubmit={(event) => void submit(event)}>
         <label>
           Spelkod
-          <input name="joinCode" required maxLength={6} autoCapitalize="characters" defaultValue={initialJoinCode} />
+          <input
+            name="joinCode"
+            required
+            maxLength={6}
+            autoCapitalize="characters"
+            defaultValue={initialJoinCode}
+          />
         </label>
         {recover ? (
           <label>
@@ -297,14 +406,26 @@ export function PlayerLobby() {
           </label>
         ) : (
           <>
-            <label>Spelarnamn <input name="name" required maxLength={50} /></label>
-            <label>Bolagsnamn <input name="companyName" required maxLength={60} /></label>
+            <label>
+              Spelarnamn <input name="name" required maxLength={50} />
+            </label>
+            <label>
+              Bolagsnamn <input name="companyName" required maxLength={60} />
+            </label>
           </>
         )}
-        <button type="submit" disabled={busy}>{recover ? "Återgå" : "Gå med"}</button>
+        <button type="submit" disabled={busy}>
+          {recover ? "Återgå" : "Gå med"}
+        </button>
       </form>
       {message && <p role="alert">{message}</p>}
-      <button type="button" onClick={() => {setMessage(""); setRecover(!recover);}}>
+      <button
+        type="button"
+        onClick={() => {
+          setMessage("");
+          setRecover(!recover);
+        }}
+      >
         {recover ? "Gå med som ny spelare" : "Jag har redan gått med"}
       </button>
     </section>
@@ -320,9 +441,15 @@ export function TvLobby() {
     if (!partyId) return;
     let active = true;
     void request<PublicParty>(partyPath(partyId, "public"))
-      .then((snapshot) => { if (active) setParty(snapshot); })
-      .catch((error: Error) => { if (active) setMessage(error.message); });
-    return () => { active = false; };
+      .then((snapshot) => {
+        if (active) setParty(snapshot);
+      })
+      .catch((error: Error) => {
+        if (active) setMessage(error.message);
+      });
+    return () => {
+      active = false;
+    };
   }, [partyId]);
 
   if (!partyId) return <p>Öppna sällskapets börstavla via länken i värdvyn.</p>;
@@ -331,12 +458,22 @@ export function TvLobby() {
 
   return (
     <div className="lobby-stack">
-      {party.rosterLocked ? <p>Anmälan till {party.name} är stängd.</p> : <JoinDetails party={party} />}
+      {party.rosterLocked ? (
+        <p>Anmälan till {party.name} är stängd.</p>
+      ) : (
+        <JoinDetails party={party} />
+      )}
       <section className="lobby-panel">
         <h2>Anmälda bolag</h2>
         {party.companies.length ? (
-          <ul>{party.companies.map((company) => <li key={company.id}>{company.name}</li>)}</ul>
-        ) : <p>Inga bolag ännu.</p>}
+          <ul>
+            {party.companies.map((company) => (
+              <li key={company.id}>{company.name}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>Inga bolag ännu.</p>
+        )}
       </section>
     </div>
   );
