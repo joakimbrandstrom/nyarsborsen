@@ -51,14 +51,15 @@ function readSession(role: Role, code: string): Session | null {
 }
 
 function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
-  const [session, setSession] = useState(() => readSession(role, code));
+  const [restoring, setRestoring] = useState(() => readSession(role, code));
+  const [session, setSession] = useState(restoring);
   const [data, setData] = useState<T>();
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (!session) return;
+    if (!restoring) return;
     let active = true;
-    void request<T>(partyPath(session.partyId, role), undefined, session.token)
+    void request<T>(partyPath(restoring.partyId, role), undefined, restoring.token)
       .then((response) => {
         if (active) setData(response);
       })
@@ -69,7 +70,7 @@ function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
     return () => {
       active = false;
     };
-  }, [session, role]);
+  }, [restoring, role]);
 
   function accept(response: T, token: string) {
     const active = { partyId: response.party.id, joinCode: response.party.joinCode, token };
@@ -88,6 +89,7 @@ function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
     } catch {
       // The active session can still be cleared from this page.
     }
+    setRestoring(null);
     setSession(null);
     setData(undefined);
     setMessage("");

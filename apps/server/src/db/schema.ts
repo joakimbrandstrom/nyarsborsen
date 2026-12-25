@@ -200,6 +200,42 @@ export const migrations = [
   },
   {
     version: 2,
+    sql: `
+      ALTER TABLE market_events ADD COLUMN request_json TEXT
+        CHECK (request_json IS NULL OR json_valid(request_json));
+
+      CREATE TRIGGER parties_rules_locked BEFORE UPDATE OF rules_json ON parties
+      WHEN OLD.state != 'lobby' AND OLD.rules_json != NEW.rules_json
+      BEGIN
+        SELECT RAISE(ABORT, 'market rules are locked');
+      END;
+
+      CREATE TRIGGER market_events_immutable BEFORE UPDATE ON market_events
+      BEGIN
+        SELECT RAISE(ABORT, 'market events are immutable');
+      END;
+
+      CREATE TRIGGER prices_immutable BEFORE UPDATE ON price_points
+      WHEN OLD.revision > 0
+      BEGIN
+        SELECT RAISE(ABORT, 'committed prices are immutable');
+      END;
+
+      CREATE TRIGGER market_events_preserved BEFORE DELETE ON market_events
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'market events are immutable');
+      END;
+
+      CREATE TRIGGER prices_preserved BEFORE DELETE ON price_points
+      WHEN OLD.revision > 0 AND EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'committed prices are immutable');
+      END;
+    `,
+  },
+  {
+    version: 3,
     sql: "ALTER TABLE parties ADD COLUMN public_base_url TEXT",
   },
 ] as const;

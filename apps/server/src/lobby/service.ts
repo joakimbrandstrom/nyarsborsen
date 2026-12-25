@@ -8,13 +8,12 @@ import {
   type PartyRepository,
   type SessionRecord,
 } from "../db/repository.js";
+import { readMarketRules } from "../market/rules.js";
 import { LobbyError } from "./errors.js";
 import { issueSession } from "./session.js";
 import { nameKey } from "./validation.js";
 
 const joinCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const initialQuote = 10_000;
-const startingCash = 1_000_000;
 
 function createJoinCode(): string {
   return Array.from({ length: 6 }, () => joinCodeAlphabet[randomInt(joinCodeAlphabet.length)]).join("");
@@ -44,6 +43,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
       revision: party.revision,
       joinCode: party.joinCode,
       joinUrl: joinUrl.toString(),
+      marketRules: readMarketRules(party.rulesJson),
       companies: scoped.listCompanies().map(({ id, name, initialQuote, quote, quoteRevision }) => ({
         id, name, initialQuote, quote, quoteRevision,
       })),
@@ -113,6 +113,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
 
         const participantId = randomUUID();
         const companyId = randomUUID();
+        const { initialQuote, initialCash } = readMarketRules(party.rulesJson);
         const now = new Date().toISOString();
         db.prepare("INSERT INTO participants (party_id, id, name, name_key, joined_at) VALUES (?, ?, ?, ?, ?)")
           .run(party.id, participantId, participantName, participantNameKey, now);
@@ -121,7 +122,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
         db.prepare("INSERT INTO price_points (party_id, company_id, revision, quote, created_at) VALUES (?, ?, 0, ?, ?)")
           .run(party.id, companyId, initialQuote, now);
         db.prepare("INSERT INTO cash_entries (party_id, participant_id, id, kind, delta, created_at) VALUES (?, ?, ?, 'starting_cash', ?, ?)")
-          .run(party.id, participantId, randomUUID(), startingCash, now);
+          .run(party.id, participantId, randomUUID(), initialCash, now);
         db.prepare("UPDATE parties SET revision = revision + 1 WHERE id = ?").run(party.id);
 
         const token = issueSession(db, party.id, "player", participantId, now);

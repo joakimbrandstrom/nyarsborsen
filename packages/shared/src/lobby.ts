@@ -1,3 +1,5 @@
+import type { MarketRules } from "./market-rules.js";
+
 export interface PublicCompany {
   id: string;
   name: string;
@@ -14,6 +16,7 @@ export interface PublicParty {
   revision: number;
   joinCode: string;
   joinUrl: string;
+  marketRules: MarketRules;
   companies: PublicCompany[];
 }
 
