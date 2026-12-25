@@ -1,0 +1,101 @@
+# Product specification — Nyårsbörsen
+
+## Experience
+The exchange runs all evening, alongside regular physical party games.
+The host can record outcomes without digitizing those games. Players scan a QR
+code to join from a phone, choose a name and a fictional company name, then
+receive a starting portfolio. The TV displays the live stock market, price
+history, market movers, news, market state, and final awards. Phones show
+personal portfolios, trading, private missions and relevant news. The host
+has a separate authenticated control panel. A host may also join as a player
+using a separate role/session, if desired; admin powers never grant trading
+advantages.
+
+## Default rules (configurable before market opening)
+- Each participant is one company, initialized at 100.00 virtual SEK.
+- Each player starts with 10,000.00 virtual SEK in cash and zero shares.
+- Buy and sell whole shares of other participants. No self-trading, shorting,
+  margin, borrowing, real money, payouts, or actual securities.
+- Use an abstract market maker with unlimited virtual share supply for the
+  first version; execute at the current official quote. Trades do not affect
+  that quote. No player-to-player order matching in the MVP.
+- Share prices rise or fall only from approved performance events and explicit
+  game mechanics. Suggested defaults: first place +20%, second +10%, last
+  -10%, approved secret mission +15%, exposed mission -5%, personal record
+  +10%, duel victory +5%. Last-place penalties are optional; ties are handled
+  explicitly by the host rather than inferred. There is no automatic stacking:
+  the host previews every effect before confirming the settlement.
+- Calculate percentage changes sequentially on current price, using integer
+  minor currency units, round half-up to the nearest minor unit. Default
+  positive price floor is 1.00 virtual SEK. Event bounds and rules are
+  configurable, validated, and visible to players before opening.
+- Only a host-approved result affects prices. Every change has an immutable
+  audit record with timestamp, company, previous/new quote and reason. Trading
+  history is never silently rewritten. Corrections are visible, confirmed,
+  compensating events, not deletion of past transactions.
+- The player with the highest final net portfolio value wins investor of the
+  year. Other awards: highest company percentage gain and most approved
+  secret missions. Show shared ties rather than arbitrary tiebreaks.
+- Net value = virtual cash plus sum(quantity × final official share quote).
+- Trading is open between games. The host can freeze trading before the
+  performance outcomes become known and keep it frozen through settlement;
+  close the exchange permanently for final standings. Public news displays
+  already-committed changes, not preview data.
+
+## Game lifecycle
+1. Host creates a party, selects rules and opens registration.
+2. Players join by scanning a TV QR code, choose company names; names must be
+   unique within a session. Host can lock the roster and open the market.
+3. Guests invest in others between activities; host announces a real-world
+   game, freezes the market before outcomes, records results, previews effects,
+   confirms all changes atomically, and then can reopen trading.
+4. Players receive private missions and submit claims. Host approves, rejects
+   or records an exposure. Mission status is private; only the approved
+   resulting price event is public unless the host explicitly reveals it.
+5. The host can announce optional events, conduct a pitch or run a duel.
+6. Close the market, snapshot final rankings, reveal awards on TV, export a
+   summary, and archive the party. Do not mix subsequent parties with this one.
+
+## Mission examples
+- Get three people to join a voluntary toast (any drink or none).
+- Get somebody to say a harmless target word.
+- Inspire the group to sing together or start an applause.
+- Convince someone of an invented, harmless New Year's resolution.
+- Pitch your fictional company to an investor.
+- Get someone to share a funny story voluntarily.
+- Make up new mission templates without involving embarrassment, deception
+  with serious stakes, alcohol intake, or unsafe challenges.
+A player may decline or swap a mission without penalty. No drinking penalties,
+forced participation, volume requirements, timed drinking, or real wagers.
+
+## Optional market events
+- Insider information: one selected player learns the next activity category;
+  no private final result or quote leak. Host controls whether enabled.
+- Trading halt: freeze/reopen trading with visible reason.
+- Press conference: a 30-second company pitch.
+- General meeting: shareholders vote on a harmless optional company challenge,
+  with one vote per eligible shareholder by default.
+- Temporary alliance/duel: teams compete in a normal party game; host records
+  the resulting price change.
+- Optional dividends: announced virtual cash payment per share, with explicit
+  eligible holdings snapshot and single settlement. Disabled in MVP.
+
+Events are controlled by the host and never secretly alter past trades.
+Random events must be opt-in, shown in news; enforce rules and avoid
+unexplained manipulation. Keep the MVP deterministic and focus on real-world
+performance and secret missions before adding these features.
+
+## Visual identity
+Original premium Swedish exchange / New Year gala styling: dark navy and
+charcoal, cream typography, a subtle metallic accent, red/green gains/losses
+supported by signs and accessible text. Large readable TV dashboard with
+ticker, market open/closed state, QR/lobby, dramatic but brief news animation,
+price charts, standings and final ceremony. Keep mobile UI practical, responsive
+and fast. Swedish UI copy, SEK clearly marked as virtual; code/docs in English.
+
+## Success criteria
+A complete rehearsal with simulated players, a TV browser, and host:
+join -> trade -> halt -> record a physical game -> settle -> reopen -> private
+mission approval -> price/news/portfolio updates -> close -> show awards.
+No duplicate settlement, negative cash, overselling, leaked private missions,
+or trades during a halt. A reload or restart preserves the market.
