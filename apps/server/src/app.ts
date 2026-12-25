@@ -1,9 +1,21 @@
+import type { DatabaseSync } from "node:sqlite";
 import fastifyStatic from "@fastify/static";
 import { appRoutes, type HealthResponse } from "@nyarsborsen/shared";
 import Fastify from "fastify";
 
-export function createApp(webRoot?: string) {
+declare module "fastify" {
+  interface FastifyInstance {
+    db?: DatabaseSync;
+  }
+}
+
+export function createApp(webRoot?: string, database?: DatabaseSync) {
   const app = Fastify();
+
+  if (database) {
+    app.decorate("db", database);
+    app.addHook("onClose", async () => database.close());
+  }
 
   app.get<{ Reply: HealthResponse }>("/health", async () => ({ status: "ok" }));
 
