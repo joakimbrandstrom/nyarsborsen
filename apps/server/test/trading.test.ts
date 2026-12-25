@@ -279,6 +279,32 @@ describe("trading and portfolio valuation", () => {
     ).toBe(0);
   });
 
+  it("rolls back a partial trade when the cash ledger write fails", () => {
+    using db = setup();
+    db.exec(`
+      CREATE TRIGGER reject_test_trade_entry BEFORE INSERT ON cash_entries
+      WHEN NEW.kind = 'trade'
+      BEGIN
+        SELECT RAISE(ABORT, 'test ledger write failed');
+      END;
+    `);
+
+    expect(() => buyPosition(db)).toThrow("test ledger write failed");
+    expect(
+      db.prepare("SELECT count(*) AS total FROM trades").get()?.total,
+    ).toBe(0);
+    expect(getPortfolio(db, partyId, buyerId)).toMatchObject({
+      cash: 1_000_000,
+      holdings: [],
+    });
+
+    db.exec("DROP TRIGGER reject_test_trade_entry");
+    expect(buyPosition(db)).toMatchObject({
+      cash: 930_000,
+      holdingQuantity: 7,
+    });
+  });
+
   it("uses the committed ledger when two clients spend the same cash and persists receipts", async () => {
     const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-trading-"));
     const path = join(directory, "market.sqlite");
