@@ -12,6 +12,7 @@ import type { PartyRepository } from "../db/repository.js";
 import type { createLobby } from "../lobby/service.js";
 import { requireRoleSession } from "../lobby/session.js";
 import { listGames, type GameRecord } from "../market/games.js";
+import { createMissionReader } from "../missions/read.js";
 import { getPortfolio } from "../trading/service.js";
 
 const newsLimit = 50;
@@ -37,6 +38,7 @@ export function createSnapshotReader(
   db: DatabaseSync,
   lobby: ReturnType<typeof createLobby>,
 ) {
+  const missionReader = createMissionReader(db);
   const newsRows = db.prepare(`
     SELECT event.id, event.revision, event.kind,
       CASE WHEN event.kind = 'mission' THEN 'Ett hemligt uppdrag påverkade kursen.'
@@ -155,6 +157,7 @@ export function createSnapshotReader(
       history: readHistory(party),
       standings: readStandings(party.id, scoped),
       announcedGames: games.filter(({ state }) => state === "announced"),
+      revealedMissions: missionReader.revealed(party.id),
     };
   }
 
@@ -179,6 +182,7 @@ export function createSnapshotReader(
       return {
         ...project(party, scoped, listGames(db, partyId)),
         player,
+        ...missionReader.player(partyId, session.participantId),
         portfolio: getPortfolio(db, partyId, session.participantId),
       };
     },
@@ -191,7 +195,12 @@ export function createSnapshotReader(
         scoped,
       );
       const games = listGames(db, partyId);
-      return { ...project(party, scoped, games), participants, games };
+      return {
+        ...project(party, scoped, games),
+        participants,
+        games,
+        missions: missionReader.host(partyId),
+      };
     },
   };
 }

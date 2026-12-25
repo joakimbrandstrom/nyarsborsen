@@ -66,6 +66,20 @@ the validated per-party LAN origin and join code. Refresh restores locally
 stored role sessions, and a player can use the recovery token on a second
 device with the join code.
 
+## Private missions
+
+The server ships a fixed Swedish mission catalog and assigns a random task
+when an authenticated player opts in. A player can decline or swap an active
+task without a quote event. The host can review claims or record an exposure.
+Approval and exposure use the frozen market rules and commit the decision and
+quote event together. A retried terminal decision returns the existing result.
+The player projection counts approved records for that player.
+
+Player snapshots include only that player's mission records. The host
+projection includes the party's review queue. Public news reports only generic
+mission price changes. An explicit host reveal of an approved or exposed task
+publishes the company ID and task text in a separate snapshot field.
+
 ## Live updates
 
 The one-origin server exposes a revision-only Server-Sent Events stream. It

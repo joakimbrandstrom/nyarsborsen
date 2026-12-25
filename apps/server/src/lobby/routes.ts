@@ -4,6 +4,7 @@ import { toBuffer } from "qrcode";
 import { registerRevisionStream } from "../live/revisions.js";
 import { registerSnapshotRoutes } from "../live/snapshot-routes.js";
 import { registerMarketRoutes } from "../market/routes.js";
+import { registerMissionRoutes } from "../missions/routes.js";
 import { registerTradingRoutes } from "../trading/routes.js";
 import { LobbyError } from "./errors.js";
 import { createLobby, type LobbyConfig } from "./service.js";
@@ -60,6 +61,7 @@ export function registerLobbyRoutes(
   });
 
   registerTradingRoutes(app, db, lobby.repository);
+  registerMissionRoutes(app, db, lobby.repository);
   registerMarketRoutes(app, db, lobby.repository);
   registerSnapshotRoutes(app, db, lobby);
   registerRevisionStream(app, db);
