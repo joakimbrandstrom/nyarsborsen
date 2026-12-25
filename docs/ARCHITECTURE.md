@@ -8,6 +8,14 @@ health endpoint from one origin. Shared route and response types live in
 `packages/shared`. GitHub Actions runs ESLint, Prettier, TypeScript, Vitest and
 the production build.
 
+## Persistence
+
+The server uses Node.js 24's `node:sqlite` with foreign keys, a five-second
+busy timeout and WAL on disk. Startup applies versioned schema migrations
+atomically before listening. The server keeps a single database connection and
+closes it on shutdown. Domain writes can use a synchronous `BEGIN IMMEDIATE`
+transaction. Tests use isolated SQLite files or in-memory databases.
+
 ## Proposed defaults
 
 This is a starting point for Codex; keep it simple for a one-night party.

@@ -1,0 +1,201 @@
+export const migrations = [
+  {
+    version: 1,
+    sql: `
+      CREATE TABLE parties (
+        id TEXT PRIMARY KEY,
+        join_code TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+        state TEXT NOT NULL DEFAULT 'lobby'
+          CHECK (state IN ('lobby', 'open', 'halted', 'closed', 'archived')),
+        roster_locked INTEGER NOT NULL DEFAULT 0 CHECK (roster_locked IN (0, 1)),
+        rules_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(rules_json) AND json_type(rules_json) = 'object'),
+        revision INTEGER NOT NULL DEFAULT 0 CHECK (revision BETWEEN 0 AND 9007199254740991),
+        created_at TEXT NOT NULL,
+        closed_at TEXT,
+        CHECK ((state IN ('closed', 'archived')) = (closed_at IS NOT NULL))
+      ) STRICT;
+
+      CREATE TRIGGER parties_lifecycle BEFORE UPDATE OF state ON parties
+      WHEN NOT (
+        OLD.state = NEW.state
+        OR (OLD.state = 'lobby' AND NEW.state = 'open')
+        OR (OLD.state = 'open' AND NEW.state IN ('halted', 'closed'))
+        OR (OLD.state = 'halted' AND NEW.state IN ('open', 'closed'))
+        OR (OLD.state = 'closed' AND NEW.state = 'archived')
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'illegal party state transition');
+      END;
+
+      CREATE TABLE participants (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 50),
+        name_key TEXT NOT NULL CHECK (length(name_key) > 0),
+        joined_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, name_key)
+      ) STRICT;
+
+      CREATE TABLE companies (
+        party_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 60),
+        name_key TEXT NOT NULL CHECK (length(name_key) > 0),
+        initial_quote INTEGER NOT NULL CHECK (initial_quote BETWEEN 1 AND 9007199254740991),
+        quote INTEGER NOT NULL CHECK (quote BETWEEN 1 AND 9007199254740991),
+        quote_revision INTEGER NOT NULL DEFAULT 0 CHECK (quote_revision BETWEEN 0 AND 9007199254740991),
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, name_key),
+        UNIQUE (party_id, owner_id),
+        FOREIGN KEY (party_id, owner_id) REFERENCES participants(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY,
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('host', 'player', 'tv')),
+        participant_id TEXT,
+        created_at TEXT NOT NULL,
+        CHECK ((role = 'player') = (participant_id IS NOT NULL)),
+        FOREIGN KEY (party_id, participant_id) REFERENCES participants(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+      CREATE INDEX sessions_party ON sessions(party_id, participant_id);
+
+      CREATE TABLE trades (
+        party_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+        quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 9007199254740991),
+        quote INTEGER NOT NULL CHECK (quote BETWEEN 1 AND 9007199254740991),
+        quote_revision INTEGER NOT NULL CHECK (quote_revision BETWEEN 0 AND 9007199254740991),
+        idempotency_key TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, participant_id, idempotency_key),
+        UNIQUE (party_id, participant_id, id),
+        FOREIGN KEY (party_id, participant_id) REFERENCES participants(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, company_id) REFERENCES companies(party_id, id) ON DELETE CASCADE,
+        CHECK (quantity * quote <= 9007199254740991)
+      ) STRICT;
+      CREATE INDEX trades_company ON trades(party_id, company_id);
+
+      CREATE TABLE cash_entries (
+        party_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('starting_cash', 'trade')),
+        delta INTEGER NOT NULL CHECK (delta BETWEEN -9007199254740991 AND 9007199254740991),
+        trade_id TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, trade_id),
+        FOREIGN KEY (party_id, participant_id) REFERENCES participants(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, participant_id, trade_id)
+          REFERENCES trades(party_id, participant_id, id) ON DELETE CASCADE,
+        CHECK ((kind = 'trade' AND trade_id IS NOT NULL AND delta != 0)
+          OR (kind = 'starting_cash' AND trade_id IS NULL AND delta >= 0))
+      ) STRICT;
+      CREATE INDEX cash_entries_participant ON cash_entries(party_id, participant_id);
+      CREATE UNIQUE INDEX cash_starting_once ON cash_entries(party_id, participant_id)
+        WHERE kind = 'starting_cash';
+
+      CREATE TABLE holdings (
+        party_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity BETWEEN 0 AND 9007199254740991),
+        PRIMARY KEY (party_id, participant_id, company_id),
+        FOREIGN KEY (party_id, participant_id) REFERENCES participants(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, company_id) REFERENCES companies(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+      CREATE INDEX holdings_company ON holdings(party_id, company_id);
+
+      CREATE TABLE games (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+        state TEXT NOT NULL DEFAULT 'announced' CHECK (state IN ('announced', 'settled', 'cancelled')),
+        created_at TEXT NOT NULL,
+        settled_at TEXT,
+        PRIMARY KEY (party_id, id),
+        CHECK ((state = 'settled') = (settled_at IS NOT NULL))
+      ) STRICT;
+
+      CREATE TABLE game_results (
+        party_id TEXT NOT NULL,
+        game_id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('first', 'second', 'last', 'personal_record', 'duel', 'custom')),
+        PRIMARY KEY (party_id, game_id, company_id),
+        FOREIGN KEY (party_id, game_id) REFERENCES games(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, company_id) REFERENCES companies(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+      CREATE INDEX game_results_company ON game_results(party_id, company_id);
+
+      CREATE TABLE missions (
+        party_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        template_id TEXT NOT NULL,
+        content TEXT NOT NULL CHECK (length(trim(content)) BETWEEN 1 AND 500),
+        state TEXT NOT NULL DEFAULT 'assigned'
+          CHECK (state IN ('assigned', 'claimed', 'approved', 'rejected', 'exposed', 'declined', 'swapped')),
+        revealed INTEGER NOT NULL DEFAULT 0 CHECK (revealed IN (0, 1)),
+        assigned_at TEXT NOT NULL,
+        claimed_at TEXT,
+        reviewed_at TEXT,
+        PRIMARY KEY (party_id, id),
+        FOREIGN KEY (party_id, participant_id) REFERENCES participants(party_id, id) ON DELETE CASCADE,
+        CHECK ((state IN ('claimed', 'approved', 'rejected')) = (claimed_at IS NOT NULL)
+          OR (state = 'exposed')),
+        CHECK ((state IN ('approved', 'rejected', 'exposed')) = (reviewed_at IS NOT NULL))
+      ) STRICT;
+      CREATE INDEX missions_participant ON missions(party_id, participant_id);
+      CREATE UNIQUE INDEX missions_one_active ON missions(party_id, participant_id)
+        WHERE state IN ('assigned', 'claimed');
+
+      CREATE TABLE market_events (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+        kind TEXT NOT NULL CHECK (kind IN ('status', 'game', 'mission', 'correction')),
+        reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 240),
+        idempotency_key TEXT,
+        game_id TEXT,
+        mission_id TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, revision),
+        UNIQUE (party_id, id, revision),
+        UNIQUE (party_id, idempotency_key),
+        UNIQUE (party_id, mission_id),
+        FOREIGN KEY (party_id, game_id) REFERENCES games(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, mission_id) REFERENCES missions(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+      CREATE INDEX market_events_game ON market_events(party_id, game_id);
+
+      CREATE TABLE price_points (
+        party_id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 0 AND 9007199254740991),
+        event_id TEXT,
+        before_quote INTEGER CHECK (before_quote BETWEEN 1 AND 9007199254740991),
+        quote INTEGER NOT NULL CHECK (quote BETWEEN 1 AND 9007199254740991),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, company_id, revision),
+        UNIQUE (party_id, company_id, event_id),
+        FOREIGN KEY (party_id, company_id) REFERENCES companies(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, event_id, revision)
+          REFERENCES market_events(party_id, id, revision) ON DELETE CASCADE,
+        CHECK ((revision = 0 AND event_id IS NULL AND before_quote IS NULL)
+          OR (revision > 0 AND event_id IS NOT NULL AND before_quote IS NOT NULL))
+      ) STRICT;
+      CREATE INDEX price_points_event ON price_points(party_id, event_id);
+    `,
+  },
+] as const;

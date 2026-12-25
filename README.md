@@ -40,7 +40,11 @@ npm run build && npm start
 ```
 
 Fastify serves the built UI and `/health` on http://127.0.0.1:3000.
-Set `HOST` or `PORT` to change the Fastify bind address or port.
+Set `HOST` or `PORT` to change the Fastify bind address or port. Both development
+and production use `data/nyarsborsen.sqlite` by default. Set `DB_PATH` to use
+another database file. Relative paths resolve from the repository root. The
+server creates the parent directory and applies migrations before accepting
+requests.
 
 Run the CI checks locally with `npm run lint`, `npm run format:check`,
 `npm run typecheck`, `npm test` and `npm run build`.
