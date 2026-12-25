@@ -234,4 +234,8 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 3,
+    sql: "ALTER TABLE parties ADD COLUMN public_base_url TEXT",
+  },
 ] as const;

@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import fastifyStatic from "@fastify/static";
 import { appRoutes, type HealthResponse } from "@nyarsborsen/shared";
 import Fastify from "fastify";
+import { registerLobbyRoutes } from "./lobby/routes.js";
+import type { LobbyConfig } from "./lobby/service.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -9,12 +11,22 @@ declare module "fastify" {
   }
 }
 
-export function createApp(webRoot?: string, database?: DatabaseSync) {
+export function createApp(
+  webRoot?: string,
+  database?: DatabaseSync,
+  lobbyConfig: LobbyConfig = {},
+) {
   const app = Fastify();
 
   if (database) {
     app.decorate("db", database);
     app.addHook("onClose", async () => database.close());
+    app.register(
+      async (scope) => registerLobbyRoutes(scope, database, lobbyConfig),
+      {
+        prefix: "/api/parties",
+      },
+    );
   }
 
   app.get<{ Reply: HealthResponse }>("/health", async () => ({ status: "ok" }));

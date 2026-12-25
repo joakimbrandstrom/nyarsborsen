@@ -32,6 +32,18 @@ new event and can reference a prior committed event. Preview computes the same
 changes without writing and confirmation can require its revision. Game and
 mission workflows can settle their results and prices in one transaction.
 
+## Lobby and session scopes
+
+The host enters a server-configured passphrase to create or recover a host
+session. Players join an unlocked party using its six-character lobby code and
+receive a random opaque recovery token. SQLite stores only token hashes and
+associates each session with exactly one party and role. Private API requests
+send that token in the Authorization header. The public TV projection includes
+company quotes and lobby details. The server generates QR images locally from
+the validated per-party LAN origin and join code. Refresh restores locally
+stored role sessions, and a player can use the recovery token on a second
+device with the join code.
+
 ## Proposed defaults
 
 This is a starting point for Codex; keep it simple for a one-night party.

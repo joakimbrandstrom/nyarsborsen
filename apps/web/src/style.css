@@ -42,3 +42,99 @@ nav a[aria-current="page"] {
   background: #e3c88a;
   color: #101725;
 }
+
+.lobby-stack {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  justify-items: start;
+}
+
+.lobby-panel {
+  background: #182232;
+  border: 1px solid #625c52;
+  border-radius: 0.6rem;
+  box-sizing: border-box;
+  width: min(100%, 34rem);
+  margin-top: 1.5rem;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  overflow-wrap: anywhere;
+}
+
+.lobby-stack .lobby-panel {
+  margin-top: 0;
+}
+
+.lobby-panel h2 {
+  margin-top: 0;
+}
+
+.lobby-form {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.lobby-form label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.lobby-form input {
+  font: inherit;
+  color: inherit;
+  background: #101725;
+  border: 1px solid #8e8879;
+  border-radius: 0.35rem;
+  padding: 0.6rem;
+}
+
+.lobby-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.lobby-panel button,
+.lobby-stack button {
+  font: inherit;
+  color: #101725;
+  background: #e3c88a;
+  border: 0;
+  border-radius: 0.35rem;
+  padding: 0.55rem 0.8rem;
+  cursor: pointer;
+}
+
+.lobby-panel button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.lobby-panel a,
+.lobby-stack a {
+  color: #e3c88a;
+}
+
+.join-qr {
+  display: block;
+  width: min(100%, 14rem);
+  height: auto;
+  background: white;
+}
+
+.join-code {
+  display: block;
+  font-size: 1.7rem;
+  letter-spacing: 0.15em;
+}
+
+.recovery-code {
+  display: block;
+  padding-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.lobby-panel details {
+  margin: 0 0 1rem;
+}
