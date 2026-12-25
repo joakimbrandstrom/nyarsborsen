@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import { toBuffer } from "qrcode";
+import { registerMarketRoutes } from "../market/routes.js";
 import { registerTradingRoutes } from "../trading/routes.js";
 import { LobbyError } from "./errors.js";
 import { createLobby, type LobbyConfig } from "./service.js";
@@ -57,6 +58,7 @@ export function registerLobbyRoutes(
   });
 
   registerTradingRoutes(app, db, lobby.repository);
+  registerMarketRoutes(app, db, lobby.repository);
 
   app.post("/", { prefixTrailingSlash: "no-slash" }, (request, reply) => {
     const body = requireFields(request.body);

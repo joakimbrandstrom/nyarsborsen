@@ -32,6 +32,17 @@ new event and can reference a prior committed event. Preview computes the same
 changes without writing and confirmation can require its revision. Game and
 mission workflows can settle their results and prices in one transaction.
 
+## Game settlement
+
+Host commands open or halt the market and record a public reason. Physical
+games can be announced before settlement. Result outcomes are explicitly
+selected per company, so sharing a rank applies the same configured impact to
+each tied company. A result preview reads the current quotes and revision.
+Confirmation requires that revision, and records the settlement, outcomes,
+quote changes and history together under a single writer transaction while
+the market is halted. Corrections can reference a prior market event and follow
+the same preview and confirmation protocol. The market can reopen after settlement.
+
 ## Trading and portfolios
 
 The player-scoped portfolio endpoint values whole-share holdings against
