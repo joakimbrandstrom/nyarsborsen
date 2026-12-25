@@ -66,16 +66,26 @@ the validated per-party LAN origin and join code. Refresh restores locally
 stored role sessions, and a player can use the recovery token on a second
 device with the join code.
 
+## Live updates
+
+The one-origin server exposes a revision-only Server-Sent Events stream. It
+polls the single SQLite writer's committed revision every 500 ms while
+clients are connected. New connections receive the current revision, and
+Fastify closes streams during shutdown. Clients reload a role-scoped
+snapshot on reconnect and ignore older revisions. Public snapshots include
+company quotes, recent news, chart history and aggregate standings. Only
+player-scoped snapshots include personal cash and individual holdings.
+
 ## Proposed defaults
 
 This is a starting point for Codex; keep it simple for a one-night party.
 
 - React + TypeScript frontend (Vite), original responsive UI.
-- Node.js/TypeScript backend (Fastify or Express) with Socket.IO or a documented
-  equivalent for real-time updates; shared runtime-validated event schemas.
+- Node.js/TypeScript backend with Fastify, Server-Sent Events and shared
+  contracts for runtime-validated snapshots.
 - SQLite persistent database, migrations, foreign keys, transactional writes.
 - Monorepo with apps/web, apps/server, packages/shared (or equivalent).
-- One deployable container with static frontend + API and WebSocket endpoint on
+- One deployable container with static frontend + API and realtime endpoint on
   the same origin; persistent volume. Docker Compose for a Mac or homelab.
 - Use stable dependencies, reproducible lockfile, health endpoint and local
   demo seed. No third-party hosted backend, external auth or cloud required.

@@ -1,9 +1,11 @@
+import type { MarketNews } from "@nyarsborsen/shared/live";
 import type {
   LobbyHost,
   LobbyPlayer,
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { useLiveSnapshot, type LivePhase } from "./live.js";
 
 type Role = "host" | "player";
 type Session = { partyId: string; joinCode: string; token: string };
@@ -61,30 +63,9 @@ function readSession(role: Role, code: string): Session | null {
 }
 
 function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
-  const [restoring, setRestoring] = useState(() => readSession(role, code));
-  const [session, setSession] = useState(restoring);
-  const [data, setData] = useState<T>();
+  const [session, setSession] = useState(() => readSession(role, code));
+  const [seed, setSeed] = useState<T>();
   const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    if (!restoring) return;
-    let active = true;
-    void request<T>(
-      partyPath(restoring.partyId, role),
-      undefined,
-      restoring.token,
-    )
-      .then((response) => {
-        if (active) setData(response);
-      })
-      .catch((error: Error) => {
-        if (active) setMessage(error.message);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [restoring, role]);
 
   function accept(response: T, token: string) {
     const active = {
@@ -97,7 +78,7 @@ function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
     } catch {
       // The session still works until the user reloads.
     }
-    setData(response);
+    setSeed(response);
     setSession(active);
   }
 
@@ -107,13 +88,60 @@ function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
     } catch {
       // The active session can still be cleared from this page.
     }
-    setRestoring(null);
     setSession(null);
-    setData(undefined);
+    setSeed(undefined);
     setMessage("");
   }
 
-  return { session, data, setData, message, setMessage, accept, forget };
+  return { session, seed, message, setMessage, accept, forget };
+}
+
+const marketLabels: Record<PublicParty["state"], string> = {
+  lobby: "Börsen väntar på öppning",
+  open: "Handeln är öppen",
+  halted: "Handeln är pausad",
+  closed: "Handeln är stängd",
+  archived: "Börsen är arkiverad",
+};
+
+const quoteFormatter = new Intl.NumberFormat("sv-SE", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function showQuote(quote: number): string {
+  return `${quoteFormatter.format(quote / 100)} virtuella SEK`;
+}
+
+function ConnectionStatus({
+  phase,
+  error,
+}: {
+  phase: LivePhase;
+  error?: string;
+}) {
+  if (error) return <p role="alert">{error}</p>;
+  const labels: Record<LivePhase, string> = {
+    connecting: "Ansluter till börsen…",
+    connected: "Direktansluten",
+    reconnecting: "Återansluter till börsen…",
+    unavailable: "Börsen är inte tillgänglig.",
+  };
+  return <p role="status">{labels[phase]}</p>;
+}
+
+function MarketNewsFeed({ news }: { news: MarketNews[] }) {
+  if (!news.length) return null;
+  return (
+    <section className="lobby-panel">
+      <h2>Börsnyheter</h2>
+      <ul>
+        {news.slice(0, 5).map((item) => (
+          <li key={item.id}>{item.reason}</li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function JoinDetails({ party }: { party: PublicParty }) {
@@ -136,8 +164,15 @@ function JoinDetails({ party }: { party: PublicParty }) {
 }
 
 export function HostLobby() {
-  const { session, data, setData, message, setMessage, accept, forget } =
+  const { session, seed, message, setMessage, accept, forget } =
     useSession<LobbyHost>("host");
+  const live = useLiveSnapshot(
+    session?.partyId ?? null,
+    "host",
+    session?.token,
+  );
+  const data =
+    live.phase === "unavailable" ? undefined : (live.snapshot ?? seed);
   const [recover, setRecover] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -158,19 +193,17 @@ export function HostLobby() {
     }
   }
 
-  async function updateRoster(locked?: boolean) {
+  async function updateRoster(locked: boolean) {
     if (!session) return;
     setMessage("");
     setBusy(true);
     try {
-      const suffix = locked === undefined ? "host" : "roster";
-      setData(
-        await request<LobbyHost>(
-          partyPath(session.partyId, suffix),
-          locked === undefined ? undefined : { locked },
-          session.token,
-        ),
+      await request<LobbyHost>(
+        partyPath(session.partyId, "roster"),
+        { locked },
+        session.token,
       );
+      live.refresh();
     } catch (error) {
       setMessage((error as Error).message);
     } finally {
@@ -186,6 +219,8 @@ export function HostLobby() {
       <div className="lobby-stack">
         <JoinDetails party={party} />
         <a href={tvUrl.toString()}>Öppna sällskapets börstavla</a>
+        <ConnectionStatus phase={live.phase} error={live.error} />
+        <p>{marketLabels[party.state]}</p>
         <section className="lobby-panel">
           <h2>Deltagare</h2>
           <p>
@@ -203,11 +238,7 @@ export function HostLobby() {
             <p>Inga deltagare ännu.</p>
           )}
           <div className="lobby-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void updateRoster()}
-            >
+            <button type="button" disabled={busy} onClick={live.refresh}>
               Uppdatera deltagarlistan
             </button>
             {party.state === "lobby" && (
@@ -232,11 +263,7 @@ export function HostLobby() {
   if (session) {
     return (
       <section className="lobby-panel">
-        {message ? (
-          <p role="alert">{message}</p>
-        ) : (
-          <p role="status">Hämtar sällskapet…</p>
-        )}
+        <ConnectionStatus phase={live.phase} error={live.error} />
         <button type="button" onClick={forget}>
           Byt sällskap
         </button>
@@ -310,8 +337,15 @@ const initialJoinCode =
     .toUpperCase() ?? "";
 
 export function PlayerLobby() {
-  const { session, data, message, setMessage, accept, forget } =
+  const { session, seed, message, setMessage, accept, forget } =
     useSession<LobbyPlayer>("player", initialJoinCode);
+  const live = useLiveSnapshot(
+    session?.partyId ?? null,
+    "player",
+    session?.token,
+  );
+  const data =
+    live.phase === "unavailable" ? undefined : (live.snapshot ?? seed);
   const [recover, setRecover] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -349,35 +383,38 @@ export function PlayerLobby() {
 
   if (data && session) {
     return (
-      <section className="lobby-panel">
-        <h2>{data.party.name}</h2>
-        <p>
-          {data.player.name} · {data.player.company.name}
-        </p>
-        <details>
-          <summary>Visa min privata återställningskod</summary>
-          <p>Spelkod {data.party.joinCode}</p>
+      <div className="lobby-stack">
+        <section className="lobby-panel">
+          <h2>{data.party.name}</h2>
           <p>
-            Spara koden för att kunna återgå till ditt bolag på en annan enhet.
+            {data.player.name} · {data.player.company.name}
           </p>
-          <code className="recovery-code">{session.token}</code>
-        </details>
-        {message && <p role="alert">{message}</p>}
-        <button type="button" onClick={forget}>
-          Byt sällskap
-        </button>
-      </section>
+          <p>Kurs {showQuote(data.player.company.quote)}</p>
+          <p>{marketLabels[data.party.state]}</p>
+          <ConnectionStatus phase={live.phase} error={live.error} />
+          <details>
+            <summary>Visa min privata återställningskod</summary>
+            <p>Spelkod {data.party.joinCode}</p>
+            <p>
+              Spara koden för att kunna återgå till ditt bolag på en annan
+              enhet.
+            </p>
+            <code className="recovery-code">{session.token}</code>
+          </details>
+          {message && <p role="alert">{message}</p>}
+          <button type="button" onClick={forget}>
+            Byt sällskap
+          </button>
+        </section>
+        <MarketNewsFeed news={live.snapshot?.news ?? []} />
+      </div>
     );
   }
 
   if (session) {
     return (
       <section className="lobby-panel">
-        {message ? (
-          <p role="alert">{message}</p>
-        ) : (
-          <p role="status">Hämtar ditt bolag…</p>
-        )}
+        <ConnectionStatus phase={live.phase} error={live.error} />
         <button type="button" onClick={forget}>
           Byt sällskap
         </button>
@@ -434,30 +471,15 @@ export function PlayerLobby() {
 
 export function TvLobby() {
   const partyId = new URLSearchParams(window.location.search).get("party");
-  const [party, setParty] = useState<PublicParty>();
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    if (!partyId) return;
-    let active = true;
-    void request<PublicParty>(partyPath(partyId, "public"))
-      .then((snapshot) => {
-        if (active) setParty(snapshot);
-      })
-      .catch((error: Error) => {
-        if (active) setMessage(error.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [partyId]);
-
+  const { snapshot, phase, error } = useLiveSnapshot(partyId, "public");
   if (!partyId) return <p>Öppna sällskapets börstavla via länken i värdvyn.</p>;
-  if (message) return <p role="alert">{message}</p>;
-  if (!party) return <p role="status">Hämtar sällskapet…</p>;
+  if (!snapshot) return <ConnectionStatus phase={phase} error={error} />;
+  const { party, news } = snapshot;
 
   return (
     <div className="lobby-stack">
+      <ConnectionStatus phase={phase} error={error} />
+      <p>{marketLabels[party.state]}</p>
       {party.rosterLocked ? (
         <p>Anmälan till {party.name} är stängd.</p>
       ) : (
@@ -468,13 +490,16 @@ export function TvLobby() {
         {party.companies.length ? (
           <ul>
             {party.companies.map((company) => (
-              <li key={company.id}>{company.name}</li>
+              <li key={company.id}>
+                {company.name} · {showQuote(company.quote)}
+              </li>
             ))}
           </ul>
         ) : (
           <p>Inga bolag ännu.</p>
         )}
       </section>
+      <MarketNewsFeed news={news} />
     </div>
   );
 }

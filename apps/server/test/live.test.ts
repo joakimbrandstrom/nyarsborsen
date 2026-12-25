@@ -1,0 +1,468 @@
+import { setTimeout as deadline } from "node:timers/promises";
+import type {
+  HostSnapshot,
+  PlayerSnapshot,
+  PublicSnapshot,
+} from "@nyarsborsen/shared/live";
+import type { LobbyHost, LobbyPlayer } from "@nyarsborsen/shared/lobby";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { openDatabase } from "../src/db/database.js";
+import { applyQuoteEvent } from "../src/market/events.js";
+
+const endpoint = "/api/parties";
+const hostSecret = "fictional-live-host-credential";
+const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+type Host = LobbyHost & { token: string };
+type Player = LobbyPlayer & { token: string };
+
+describe("live party synchronization", () => {
+  let app: ReturnType<typeof createApp>;
+  let database: ReturnType<typeof openDatabase>;
+
+  beforeEach(() => {
+    database = openDatabase(":memory:");
+    app = createApp(undefined, database, { hostSecret });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  async function createParty(name: string) {
+    const response = await app.inject({
+      method: "POST",
+      url: endpoint,
+      payload: { name, hostSecret },
+    });
+    expect(response.statusCode).toBe(201);
+    return response.json<Host>();
+  }
+
+  async function joinParty(host: Host, name: string, companyName: string) {
+    const response = await app.inject({
+      method: "POST",
+      url: `${endpoint}/join`,
+      payload: { joinCode: host.party.joinCode, name, companyName },
+    });
+    expect(response.statusCode).toBe(201);
+    return response.json<Player>();
+  }
+
+  async function setup() {
+    const host = await createParty("Vinterbörsen");
+    const partyPath = `${endpoint}/${host.party.id}`;
+    const first = await joinParty(host, "Snöflingan", "Flinga AB");
+    const second = await joinParty(host, "Norrskenet", "Midnatt AB");
+    const third = await joinParty(host, "Gnistan", "Iskristall AB");
+
+    async function hostPost(path: string, payload: Record<string, unknown>) {
+      const response = await app.inject({
+        method: "POST",
+        url: `${partyPath}${path}`,
+        headers: auth(host.token),
+        payload,
+      });
+      expect(response.statusCode).toBe(200);
+      return response;
+    }
+
+    async function publicSnapshot() {
+      const response = await app.inject(`${partyPath}/snapshot/public`);
+      expect(response.statusCode).toBe(200);
+      return response.json<PublicSnapshot>();
+    }
+
+    async function playerSnapshot(player: Player) {
+      const response = await app.inject({
+        url: `${partyPath}/snapshot/player`,
+        headers: auth(player.token),
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json<PlayerSnapshot>();
+    }
+
+    return {
+      host,
+      first,
+      second,
+      third,
+      partyPath,
+      hostPost,
+      publicSnapshot,
+      playerSnapshot,
+    };
+  }
+
+  it("reflects committed trades and quote changes without publishing previews", async () => {
+    const {
+      first,
+      second,
+      third,
+      partyPath,
+      hostPost,
+      publicSnapshot,
+      playerSnapshot,
+    } = await setup();
+
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "live-open",
+    });
+    const beforeTrade = await publicSnapshot();
+    const trade = await app.inject({
+      method: "POST",
+      url: `${partyPath}/trades`,
+      headers: auth(third.token),
+      payload: {
+        companyId: first.player.company.id,
+        side: "buy",
+        quantity: 2,
+        expectedQuote: 10_000,
+        expectedQuoteRevision: 0,
+        idempotencyKey: "live-buy",
+      },
+    });
+    expect(trade.statusCode).toBe(200);
+    const afterTrade = await publicSnapshot();
+    expect(afterTrade.party.revision).toBeGreaterThan(
+      beforeTrade.party.revision,
+    );
+    expect(afterTrade.news).toEqual(beforeTrade.news);
+    expect((await playerSnapshot(third)).portfolio).toMatchObject({
+      cash: 980_000,
+      netValue: "1000000",
+      holdings: [
+        { companyId: first.player.company.id, quantity: 2, value: "20000" },
+      ],
+    });
+
+    const game = (
+      await hostPost("/games", {
+        name: "Pappersstafetten",
+        idempotencyKey: "live-game",
+      })
+    ).json<{ id: string }>();
+    expect((await publicSnapshot()).announcedGames).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: game.id, state: "announced" }),
+      ]),
+    );
+    const halt = (
+      await hostPost("/market/status", {
+        state: "halted",
+        reason: "Pappersstafetten börjar",
+        idempotencyKey: "live-halt",
+      })
+    ).json<{ revision: number }>();
+    const beforeSettlement = await publicSnapshot();
+    expect(beforeSettlement.party.state).toBe("halted");
+    expect(beforeSettlement.news).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "status",
+          revision: halt.revision,
+          reason: "Pappersstafetten börjar",
+        }),
+      ]),
+    );
+
+    const outcomes = [
+      { companyId: first.player.company.id, outcome: "first" },
+      {
+        companyId: second.player.company.id,
+        outcome: "custom",
+        impactBps: -1_000,
+      },
+    ];
+    await hostPost(`/games/${game.id}/preview`, { outcomes });
+    expect(await publicSnapshot()).toEqual(beforeSettlement);
+    const settlement = (
+      await hostPost(`/games/${game.id}/settle`, {
+        outcomes,
+        expectedRevision: beforeSettlement.party.revision,
+        idempotencyKey: "live-settlement",
+      })
+    ).json<{ id: string; revision: number }>();
+
+    const afterSettlement = await publicSnapshot();
+    expect(
+      afterSettlement.announcedGames.some(({ id }) => id === game.id),
+    ).toBe(false);
+    expect(afterSettlement.news[0]).toMatchObject({
+      id: settlement.id,
+      revision: settlement.revision,
+      kind: "game",
+      changes: expect.arrayContaining([
+        {
+          companyId: first.player.company.id,
+          beforeQuote: 10_000,
+          quote: 12_000,
+        },
+        {
+          companyId: second.player.company.id,
+          beforeQuote: 10_000,
+          quote: 9_000,
+        },
+      ]),
+    });
+    expect(afterSettlement.news.map(({ revision }) => revision)).toEqual(
+      afterSettlement.news
+        .map(({ revision }) => revision)
+        .sort((a, b) => b - a),
+    );
+    expect(
+      afterSettlement.news.every(({ createdAt }) =>
+        Number.isFinite(Date.parse(createdAt)),
+      ),
+    ).toBe(true);
+    expect(
+      afterSettlement.history.find(
+        ({ companyId }) => companyId === first.player.company.id,
+      )?.points,
+    ).toMatchObject([
+      { revision: 0, quote: 10_000 },
+      { revision: settlement.revision, quote: 12_000 },
+    ]);
+    expect(afterSettlement.standings[0]).toMatchObject({
+      companyId: third.player.company.id,
+      companyName: third.player.company.name,
+      netValue: "1004000",
+    });
+    expect((await playerSnapshot(third)).portfolio.netValue).toBe("1004000");
+  });
+
+  it("keeps live snapshots scoped to the viewer and party", async () => {
+    const { host, first, second, partyPath } = await setup();
+    const otherHost = await createParty("Främmande börsen");
+    const otherPlayer = await joinParty(otherHost, "Stormen", "Storm AB");
+    const read = (scope: "public" | "player" | "host", token?: string) =>
+      app.inject({
+        url: `${partyPath}/snapshot/${scope}`,
+        ...(token ? { headers: auth(token) } : {}),
+      });
+
+    const publicResponse = await read("public");
+    expect(publicResponse.statusCode).toBe(200);
+    expect(publicResponse.headers["cache-control"]).toContain("no-store");
+    expect(publicResponse.json()).not.toHaveProperty("participants");
+    expect(publicResponse.json()).not.toHaveProperty("portfolio");
+    expect(publicResponse.body).not.toContain(first.player.name);
+    expect(publicResponse.body).not.toContain(otherPlayer.player.company.name);
+
+    const playerResponse = await read("player", first.token);
+    expect(playerResponse.statusCode).toBe(200);
+    expect(playerResponse.json<PlayerSnapshot>().player.id).toBe(
+      first.player.id,
+    );
+    expect(playerResponse.json()).not.toHaveProperty("participants");
+    expect(playerResponse.body).not.toContain(second.player.id);
+
+    const hostResponse = await read("host", host.token);
+    expect(hostResponse.statusCode).toBe(200);
+    expect(
+      hostResponse.json<HostSnapshot>().participants.map(({ id }) => id),
+    ).toEqual(expect.arrayContaining([first.player.id, second.player.id]));
+    expect(hostResponse.json()).not.toHaveProperty("portfolio");
+
+    for (const response of [publicResponse, playerResponse, hostResponse]) {
+      for (const secret of [
+        hostSecret,
+        host.token,
+        first.token,
+        second.token,
+        otherHost.token,
+        otherPlayer.token,
+      ]) {
+        expect(response.body).not.toContain(secret);
+      }
+    }
+    expect((await read("player")).statusCode).toBe(401);
+    expect((await read("host", first.token)).statusCode).toBe(403);
+    expect((await read("player", host.token)).statusCode).toBe(403);
+    expect((await read("host", otherHost.token)).statusCode).toBe(401);
+    expect((await read("player", otherPlayer.token)).statusCode).toBe(401);
+  });
+
+  it("publishes mission quote changes without the private mission details", async () => {
+    const { host, first, second, partyPath, hostPost, publicSnapshot } =
+      await setup();
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "mission-open",
+    });
+
+    const missionId = "fixture-secret-mission";
+    const missionContent = "Hitta den hemliga pappersstjärnan";
+    const now = new Date().toISOString();
+    database
+      .prepare(
+        `
+        INSERT INTO missions (
+          party_id, id, participant_id, template_id, content, state,
+          assigned_at, claimed_at, reviewed_at
+        ) VALUES (?, ?, ?, ?, ?, 'approved', ?, ?, ?)
+      `,
+      )
+      .run(
+        host.party.id,
+        missionId,
+        first.player.id,
+        "pappersstjärna",
+        missionContent,
+        now,
+        now,
+        now,
+      );
+    const event = applyQuoteEvent(database, host.party.id, {
+      kind: "mission",
+      sourceId: missionId,
+      reason: missionContent,
+      idempotencyKey: "mission-approval",
+      changes: [{ companyId: first.player.company.id, impactBps: 1_500 }],
+    });
+
+    const snapshot = await publicSnapshot();
+    expect(snapshot.news[0]).toMatchObject({
+      id: event.id,
+      kind: "mission",
+      changes: [
+        {
+          companyId: first.player.company.id,
+          beforeQuote: 10_000,
+          quote: 11_500,
+        },
+      ],
+    });
+    const anotherPlayer = await app.inject({
+      url: `${partyPath}/snapshot/player`,
+      headers: auth(second.token),
+    });
+    expect(anotherPlayer.statusCode).toBe(200);
+    for (const body of [JSON.stringify(snapshot), anotherPlayer.body]) {
+      expect(body).not.toContain(missionId);
+      expect(body).not.toContain(missionContent);
+    }
+  });
+
+  it("streams only newer committed revisions and resumes at the current revision", async () => {
+    const { partyPath, hostPost, publicSnapshot } = await setup();
+    const initialRevision = (await publicSnapshot()).party.revision;
+    const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+    const first = await subscribe(`${origin}${partyPath}/events`);
+    let disconnectedAt: number;
+
+    try {
+      expect(await first.nextRevision()).toEqual({ revision: initialRevision });
+      const opened = (
+        await hostPost("/market/status", {
+          state: "open",
+          idempotencyKey: "stream-open",
+        })
+      ).json<{ revision: number }>();
+      expect(await first.nextRevision()).toEqual({ revision: opened.revision });
+      await hostPost("/market/status", {
+        state: "open",
+        idempotencyKey: "stream-open",
+      });
+
+      const halted = (
+        await hostPost("/market/status", {
+          state: "halted",
+          idempotencyKey: "stream-halt",
+        })
+      ).json<{ revision: number }>();
+      expect(await first.nextRevision()).toEqual({ revision: halted.revision });
+      disconnectedAt = halted.revision;
+    } finally {
+      await first.close();
+    }
+
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "stream-reopen",
+    });
+    await hostPost("/market/status", {
+      state: "halted",
+      idempotencyKey: "stream-halt-again",
+    });
+    const currentRevision = (await publicSnapshot()).party.revision;
+    expect(currentRevision).toBeGreaterThan(disconnectedAt);
+    const resumed = await subscribe(
+      `${origin}${partyPath}/events`,
+      disconnectedAt,
+    );
+    try {
+      expect(await resumed.nextRevision()).toEqual({
+        revision: currentRevision,
+      });
+      expect(
+        await Promise.race([
+          app.close().then(() => true),
+          deadline(2_000, false, { ref: false }),
+        ]),
+      ).toBe(true);
+    } finally {
+      await resumed.close();
+    }
+  }, 10_000);
+});
+
+async function subscribe(url: string, lastRevision?: number) {
+  const controller = new AbortController();
+  const response = await fetch(url, {
+    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]),
+    headers:
+      lastRevision === undefined
+        ? undefined
+        : { "Last-Event-ID": String(lastRevision) },
+  });
+  const reader = response.body?.getReader();
+  if (
+    !reader ||
+    !response.ok ||
+    !response.headers.get("content-type")?.startsWith("text/event-stream")
+  ) {
+    controller.abort();
+    throw new Error(
+      `Expected an SSE stream, received status ${response.status}`,
+    );
+  }
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const stream = reader;
+  async function nextRevision(): Promise<unknown> {
+    for (;;) {
+      const end = buffer.indexOf("\n\n");
+      if (end === -1) {
+        const chunk = await stream.read();
+        if (chunk.done)
+          throw new Error("SSE stream ended before a revision arrived");
+        buffer += decoder
+          .decode(chunk.value, { stream: true })
+          .replaceAll("\r", "");
+        continue;
+      }
+
+      const lines = buffer.slice(0, end).split("\n");
+      buffer = buffer.slice(end + 2);
+      if (lines.some((line) => line.trim() === "event: revision")) {
+        const payload = lines
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart())
+          .join("\n");
+        return JSON.parse(payload);
+      }
+    }
+  }
+
+  return {
+    nextRevision,
+    async close() {
+      controller.abort();
+      await reader.cancel().catch(() => undefined);
+    },
+  };
+}

@@ -5,7 +5,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./lobby": "./dist/lobby.js",
-    "./trading": "./dist/trading.js"
+    "./trading": "./dist/trading.js",
+    "./live": "./dist/live.js"
   },
   "scripts": {
     "build": "tsc -b",
