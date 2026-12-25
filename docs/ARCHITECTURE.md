@@ -1,7 +1,17 @@
 # Architecture and release plan
 
+## Application scaffold
+
+The npm workspaces use Node.js 24 and TypeScript project references. Vite serves
+the React UI during development and Fastify serves the production bundle and
+health endpoint from one origin. Shared route and response types live in
+`packages/shared`. GitHub Actions runs ESLint, Prettier, TypeScript, Vitest and
+the production build.
+
 ## Proposed defaults
+
 This is a starting point for Codex; keep it simple for a one-night party.
+
 - React + TypeScript frontend (Vite), original responsive UI.
 - Node.js/TypeScript backend (Fastify or Express) with Socket.IO or a documented
   equivalent for real-time updates; shared runtime-validated event schemas.
@@ -29,6 +39,7 @@ This is a starting point for Codex; keep it simple for a one-night party.
   Ensure runbook supports a backup/restore and an end-of-evening archive.
 
 ## Release sequence
+
 1. P0 foundation: scaffold, schema, session/identity, domain rules.
 2. P0 core: exchange, game result settlement, player/host/TV views,
    missions, realtime news and market closing.
