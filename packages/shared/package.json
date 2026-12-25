@@ -1,0 +1,10 @@
+{
+  "name": "@nyarsborsen/shared",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "tsc -b --watch"
+  }
+}
