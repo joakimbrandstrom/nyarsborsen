@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
+import { readMarketRules } from "./rules.js";
 
 export function requireMarketKey(value: unknown): string {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(value)) {
@@ -63,7 +64,7 @@ export function changeMarketStatus(
     }
 
     const party = db
-      .prepare("SELECT state, revision FROM parties WHERE id = ?")
+      .prepare("SELECT state, revision, rules_json FROM parties WHERE id = ?")
       .get(partyId);
     if (!party)
       throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
@@ -99,6 +100,13 @@ export function changeMarketStatus(
       reason: note,
       createdAt: new Date().toISOString(),
     };
+    if (party.state === "lobby") {
+      const lockedRules = readMarketRules(String(party.rules_json));
+      db.prepare("UPDATE parties SET rules_json = ? WHERE id = ?").run(
+        JSON.stringify(lockedRules),
+        partyId,
+      );
+    }
     db.prepare(
       "UPDATE parties SET state = ?, revision = ?, roster_locked = 1 WHERE id = ?",
     ).run(state, receipt.revision, partyId);

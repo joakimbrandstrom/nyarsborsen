@@ -26,6 +26,10 @@ it("keeps status and corrections transactional, idempotent and visible in histor
     state: "open",
     revision: 1,
   });
+  expect(
+    db.prepare("SELECT rules_json FROM parties WHERE id = ?").get(id)
+      ?.rules_json,
+  ).toContain('"initialQuote":10000');
   expect(() => previewCorrection(db, id, correction)).toThrow(/Pausa handeln/);
   const halted = changeMarketStatus(db, id, halt);
   expect(halted).toMatchObject({ state: "halted", revision: 2 });
