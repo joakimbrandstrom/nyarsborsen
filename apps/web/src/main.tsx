@@ -1,5 +1,6 @@
 import { appRoutes } from "@nyarsborsen/shared";
 import { createRoot } from "react-dom/client";
+import { HostLobby, PlayerLobby, TvLobby } from "./lobby.js";
 import "./style.css";
 
 const routeNames = {
@@ -29,6 +30,9 @@ if (root) {
           </a>
         ))}
       </nav>
+      {route === "/host" && <HostLobby />}
+      {route === "/play" && <PlayerLobby />}
+      {route === "/tv" && <TvLobby />}
     </main>,
   );
 }

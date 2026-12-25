@@ -13,7 +13,12 @@ const databasePath = resolve(
 
 async function start() {
   const database = openDatabase(databasePath);
-  const app = createApp(development ? undefined : webRoot, database);
+  const app = createApp(development ? undefined : webRoot, database, {
+    hostSecret: process.env.HOST_SECRET,
+    publicBaseUrl:
+      process.env.PUBLIC_BASE_URL ??
+      `http://127.0.0.1:${development ? 5173 : (process.env.PORT ?? "3000")}`,
+  });
 
   try {
     const address = await app.listen({

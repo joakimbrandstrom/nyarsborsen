@@ -2,7 +2,10 @@
   "name": "@nyarsborsen/shared",
   "private": true,
   "type": "module",
-  "exports": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./lobby": "./dist/lobby.js"
+  },
   "scripts": {
     "build": "tsc -b",
     "dev": "tsc -b --watch"

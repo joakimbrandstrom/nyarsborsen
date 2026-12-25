@@ -198,4 +198,8 @@ export const migrations = [
       CREATE INDEX price_points_event ON price_points(party_id, event_id);
     `,
   },
+  {
+    version: 2,
+    sql: "ALTER TABLE parties ADD COLUMN public_base_url TEXT",
+  },
 ] as const;
