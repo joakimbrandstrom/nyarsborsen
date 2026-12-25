@@ -80,6 +80,15 @@ describe("market rules and quote audit", () => {
     expect(() =>
       db.prepare("DELETE FROM price_points WHERE event_id = ?").run(first.id),
     ).toThrow(/immutable/);
+    expect(() =>
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO price_points
+         SELECT party_id, company_id, revision, event_id, before_quote, 1, created_at
+         FROM price_points WHERE event_id = ?`,
+        )
+        .run(first.id),
+    ).toThrow(/immutable/);
     db.prepare("DELETE FROM parties WHERE id = ?").run(partyId);
     expect(
       db.prepare("SELECT count(*) AS total FROM market_events").get()?.total,
