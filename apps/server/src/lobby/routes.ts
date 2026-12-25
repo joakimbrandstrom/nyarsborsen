@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import { toBuffer } from "qrcode";
+import { registerTradingRoutes } from "../trading/routes.js";
 import { LobbyError } from "./errors.js";
 import { createLobby, type LobbyConfig } from "./service.js";
 import {
@@ -54,6 +55,8 @@ export function registerLobbyRoutes(
       .code(500)
       .send({ error: "internal_error", message: "Ett serverfel inträffade." });
   });
+
+  registerTradingRoutes(app, db, lobby.repository);
 
   app.post("/", { prefixTrailingSlash: "no-slash" }, (request, reply) => {
     const body = requireFields(request.body);

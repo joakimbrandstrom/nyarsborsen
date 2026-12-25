@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./dist/index.js",
-    "./lobby": "./dist/lobby.js"
+    "./lobby": "./dist/lobby.js",
+    "./trading": "./dist/trading.js"
   },
   "scripts": {
     "build": "tsc -b",

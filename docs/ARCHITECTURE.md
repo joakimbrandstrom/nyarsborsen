@@ -32,6 +32,17 @@ new event and can reference a prior committed event. Preview computes the same
 changes without writing and confirmation can require its revision. Game and
 mission workflows can settle their results and prices in one transaction.
 
+## Trading and portfolios
+
+The player-scoped portfolio endpoint values whole-share holdings against
+current quotes. The trading endpoint checks the submitted quote and quote
+revision against the committed company quote. It records a trade, cash entry
+and holding change in one transaction at that quote. An idempotency key is
+scoped to the player and party. Retrying the same trade returns its original
+receipt, and reusing a key for a different trade is rejected. Portfolio
+valuation uses exact integer arithmetic, with position value and net value
+encoded as decimal strings in minor units.
+
 ## Lobby and session scopes
 
 The host enters a server-configured passphrase to create or recover a host
