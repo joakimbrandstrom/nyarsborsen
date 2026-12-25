@@ -6,6 +6,7 @@ import type {
 } from "@nyarsborsen/shared/lobby";
 import { useState, type FormEvent } from "react";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
+import { PlayerMarket } from "./player-market.js";
 
 type Role = "host" | "player";
 type Session = { partyId: string; joinCode: string; token: string };
@@ -383,7 +384,7 @@ export function PlayerLobby() {
 
   if (data && session) {
     return (
-      <div className="lobby-stack">
+      <div className="lobby-stack player-view">
         <section className="lobby-panel">
           <h2>{data.party.name}</h2>
           <p>
@@ -392,6 +393,17 @@ export function PlayerLobby() {
           <p>Kurs {showQuote(data.player.company.quote)}</p>
           <p>{marketLabels[data.party.state]}</p>
           <ConnectionStatus phase={live.phase} error={live.error} />
+        </section>
+        {live.snapshot && (
+          <PlayerMarket
+            key={`${session.partyId}.${live.snapshot.player.id}`}
+            snapshot={live.snapshot}
+            phase={live.phase}
+            token={session.token}
+            refresh={live.refresh}
+          />
+        )}
+        <section className="lobby-panel">
           <details>
             <summary>Visa min privata återställningskod</summary>
             <p>Spelkod {data.party.joinCode}</p>
@@ -406,7 +418,6 @@ export function PlayerLobby() {
             Byt sällskap
           </button>
         </section>
-        <MarketNewsFeed news={live.snapshot?.news ?? []} />
       </div>
     );
   }
