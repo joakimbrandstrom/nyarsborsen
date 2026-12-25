@@ -1,6 +1,7 @@
 import { appRoutes } from "@nyarsborsen/shared";
 import { createRoot } from "react-dom/client";
-import { HostLobby, PlayerLobby, TvLobby } from "./lobby.js";
+import { HostLobby, PlayerLobby } from "./lobby.js";
+import { TvDashboard } from "./tv.js";
 import "./style.css";
 
 const routeNames = {
@@ -14,25 +15,28 @@ const root = document.getElementById("root");
 
 if (root) {
   createRoot(root).render(
-    <main>
-      <a className="brand" href="/">
-        Nyårsbörsen
-      </a>
-      <h1>{route ? routeNames[route] : "Välj vy"}</h1>
-      <nav aria-label="Vyer">
-        {appRoutes.map((item) => (
-          <a
-            key={item}
-            href={item}
-            aria-current={route === item ? "page" : undefined}
-          >
-            {routeNames[item]}
-          </a>
-        ))}
-      </nav>
-      {route === "/host" && <HostLobby />}
-      {route === "/play" && <PlayerLobby />}
-      {route === "/tv" && <TvLobby />}
-    </main>,
+    route === "/tv" ? (
+      <TvDashboard />
+    ) : (
+      <main>
+        <a className="brand" href="/">
+          Nyårsbörsen
+        </a>
+        <h1>{route ? routeNames[route] : "Välj vy"}</h1>
+        <nav aria-label="Vyer">
+          {appRoutes.map((item) => (
+            <a
+              key={item}
+              href={item}
+              aria-current={route === item ? "page" : undefined}
+            >
+              {routeNames[item]}
+            </a>
+          ))}
+        </nav>
+        {route === "/host" && <HostLobby />}
+        {route === "/play" && <PlayerLobby />}
+      </main>
+    ),
   );
 }
