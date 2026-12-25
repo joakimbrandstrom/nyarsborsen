@@ -238,4 +238,13 @@ export const migrations = [
     version: 3,
     sql: "ALTER TABLE parties ADD COLUMN public_base_url TEXT",
   },
+  {
+    version: 4,
+    sql: `
+      ALTER TABLE trades ADD COLUMN cash_after INTEGER
+        CHECK (cash_after BETWEEN 0 AND 9007199254740991);
+      ALTER TABLE trades ADD COLUMN holding_after INTEGER
+        CHECK (holding_after BETWEEN 0 AND 9007199254740991);
+    `,
+  },
 ] as const;
