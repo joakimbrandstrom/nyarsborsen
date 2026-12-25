@@ -1,3 +1,8 @@
+import type {
+  HostMission,
+  PlayerMissions,
+  RevealedMission,
+} from "./missions.js";
 import type { LobbyHost, LobbyPlayer, PublicParty } from "./lobby.js";
 import type { Portfolio } from "./trading.js";
 
@@ -39,9 +44,10 @@ export interface PublicSnapshot {
   history: MarketHistory[];
   standings: Standing[];
   announcedGames: GameSummary[];
+  revealedMissions: RevealedMission[];
 }
 
-export interface PlayerSnapshot extends PublicSnapshot {
+export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
   player: LobbyPlayer["player"];
   portfolio: Portfolio;
 }
@@ -49,4 +55,5 @@ export interface PlayerSnapshot extends PublicSnapshot {
 export interface HostSnapshot extends PublicSnapshot {
   participants: LobbyHost["participants"];
   games: GameSummary[];
+  missions: HostMission[];
 }
