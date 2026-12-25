@@ -1,0 +1,756 @@
+import {
+  MARKET_IMPACT_KEYS,
+  type MarketImpact,
+  type MarketRules,
+} from "@nyarsborsen/shared";
+import type {
+  GameSummary,
+  HostSnapshot,
+  MarketNews,
+} from "@nyarsborsen/shared/live";
+import type { PublicCompany } from "@nyarsborsen/shared/lobby";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import "./host-controls.css";
+
+type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
+type Preview = { revision: number; changes: MarketNews["changes"] };
+type Pending<T> = { input: T; preview: Preview; idempotencyKey: string };
+type Outcome =
+  "first" | "second" | "last" | "personal_record" | "duel" | "custom";
+type GameOutcome = { companyId: string; outcome: Outcome; impactBps?: number };
+
+const impactLabels: Record<MarketImpact, string> = {
+  first: "Förstaplats",
+  second: "Andraplats",
+  last: "Sistaplats",
+  personal_record: "Personligt rekord",
+  duel: "Duellvinst",
+  mission_approved: "Godkänt uppdrag",
+  mission_exposed: "Avslöjat uppdrag",
+};
+
+const units = new Intl.NumberFormat("sv-SE", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const eventTime = new Intl.DateTimeFormat("sv-SE", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+function commandKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function useHostCommand() {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+
+  async function run(action: () => Promise<void>, success?: string) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await action();
+      if (success) setMessage({ text: success, error: false });
+    } catch (error) {
+      setMessage({
+        error: true,
+        text:
+          error instanceof Error
+            ? error.message
+            : "Åtgärden kunde inte genomföras.",
+      });
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
+  return {
+    busy,
+    run,
+    feedback: message && (
+      <p role={message.error ? "alert" : "status"}>{message.text}</p>
+    ),
+  };
+}
+
+function ControlPanel({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="lobby-panel host-control-panel">
+      <h2>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function StatusControl({
+  snapshot,
+  request,
+  refresh,
+  enabled,
+}: HostControlProps) {
+  const { party } = snapshot;
+  const { busy, run, feedback } = useHostCommand();
+  const [pending, setPending] = useState<{
+    from: typeof party.state;
+    state: "open" | "halted";
+    idempotencyKey: string;
+    reason?: string;
+  }>();
+  const next = party.state === "open" ? "halted" : "open";
+  const label =
+    party.state === "lobby"
+      ? "Öppna handeln"
+      : party.state === "open"
+        ? "Pausa handeln"
+        : "Återuppta handeln";
+  if (party.state === "closed" || party.state === "archived") return null;
+
+  function stage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const reason = String(
+      new FormData(event.currentTarget).get("reason") ?? "",
+    ).trim();
+    setPending({
+      from: party.state,
+      state: next,
+      idempotencyKey: commandKey(),
+      reason: reason || undefined,
+    });
+  }
+
+  return (
+    <ControlPanel title="Handel">
+      {pending?.from === party.state ? (
+        <div className="host-confirm">
+          <p>
+            {party.state === "lobby"
+              ? "När handeln öppnar låses deltagarlistan och börsreglerna."
+              : pending.state === "halted"
+                ? "Spelarna kan inte handla medan börsen är pausad."
+                : "Spelarna kan handla till de aktuella kurserna."}
+          </p>
+          <div className="lobby-actions">
+            <button
+              type="button"
+              disabled={!enabled || busy}
+              onClick={() =>
+                void run(async () => {
+                  const { state, idempotencyKey, reason } = pending;
+                  await request("market/status", {
+                    state,
+                    idempotencyKey,
+                    reason,
+                  });
+                  setPending(undefined);
+                  refresh();
+                }, "Handelsläget uppdaterades.")
+              }
+            >
+              Bekräfta {next === "halted" ? "paus" : "öppning"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPending(undefined)}
+            >
+              Avbryt
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="lobby-form" onSubmit={stage}>
+          <label>
+            Anledning till ändringen (valfri)
+            <input name="reason" maxLength={240} />
+          </label>
+          <button
+            type="submit"
+            disabled={
+              !enabled ||
+              busy ||
+              (party.state === "lobby" && snapshot.participants.length === 0)
+            }
+          >
+            {label}
+          </button>
+        </form>
+      )}
+      {party.state === "lobby" && snapshot.participants.length === 0 && (
+        <p>Minst en deltagare behöver gå med.</p>
+      )}
+      {feedback}
+    </ControlPanel>
+  );
+}
+
+function RuleControl({
+  snapshot,
+  request,
+  refresh,
+  enabled,
+}: HostControlProps) {
+  const { party } = snapshot;
+  const rules = party.marketRules;
+  const { busy, run, feedback } = useHostCommand();
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const minor = (name: string) => Math.round(Number(form.get(name)) * 100);
+    const impacts = Object.fromEntries(
+      MARKET_IMPACT_KEYS.map((key) => [key, minor(key)]),
+    ) as MarketRules["impacts"];
+    const input: MarketRules = {
+      impacts,
+      initialQuote: minor("initialQuote"),
+      initialCash: minor("initialCash"),
+      floor: minor("floor"),
+      minImpactBps: minor("minImpactBps"),
+      maxImpactBps: minor("maxImpactBps"),
+      lastPlacePenalty: form.has("lastPlacePenalty"),
+    };
+    void run(async () => {
+      await request("market/rules", input);
+      refresh();
+    }, "Reglerna sparades.");
+  }
+
+  return (
+    <ControlPanel title="Börsregler">
+      {party.state !== "lobby" ? (
+        <div>
+          <p>Reglerna låstes när handeln öppnade.</p>
+          <p>
+            Startkurs {units.format(rules.initialQuote / 100)} · Kursgolv{" "}
+            {units.format(rules.floor / 100)} virtuella SEK
+          </p>
+          <p>
+            Tillåten kursändring {rules.minImpactBps / 100} % till{" "}
+            {rules.maxImpactBps / 100} %
+          </p>
+          <ul className="host-records">
+            {MARKET_IMPACT_KEYS.filter(
+              (key) => key !== "last" || rules.lastPlacePenalty,
+            ).map((key) => (
+              <li key={key}>
+                {impactLabels[key]} {units.format(rules.impacts[key] / 100)} %
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <form
+          className="lobby-form"
+          onSubmit={save}
+          key={JSON.stringify(rules)}
+        >
+          <div className="host-grid">
+            <label>
+              Startkurs (virtuella SEK)
+              <input
+                name="initialQuote"
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                defaultValue={rules.initialQuote / 100}
+              />
+            </label>
+            <label>
+              Startkassa (virtuella SEK)
+              <input
+                name="initialCash"
+                type="number"
+                required
+                min="0"
+                step="0.01"
+                defaultValue={rules.initialCash / 100}
+              />
+            </label>
+            <label>
+              Kursgolv (virtuella SEK)
+              <input
+                name="floor"
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                defaultValue={rules.floor / 100}
+              />
+            </label>
+            <label>
+              Minsta ändring (%)
+              <input
+                name="minImpactBps"
+                type="number"
+                required
+                min="-100"
+                max="0"
+                step="0.01"
+                defaultValue={rules.minImpactBps / 100}
+              />
+            </label>
+            <label>
+              Största ändring (%)
+              <input
+                name="maxImpactBps"
+                type="number"
+                required
+                min="0"
+                max="100"
+                step="0.01"
+                defaultValue={rules.maxImpactBps / 100}
+              />
+            </label>
+          </div>
+          <fieldset>
+            <legend>Ändring per resultat (%)</legend>
+            <div className="host-grid">
+              {MARKET_IMPACT_KEYS.map((key) => (
+                <label key={key}>
+                  {impactLabels[key]}
+                  <input
+                    name={key}
+                    type="number"
+                    required
+                    min="-100"
+                    max="100"
+                    step="0.01"
+                    defaultValue={rules.impacts[key] / 100}
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="host-check">
+              <input
+                name="lastPlacePenalty"
+                type="checkbox"
+                defaultChecked={rules.lastPlacePenalty}
+              />{" "}
+              Använd sistaplatsavdrag
+            </label>
+          </fieldset>
+          <button type="submit" disabled={!enabled || busy}>
+            Spara börsregler
+          </button>
+        </form>
+      )}
+      {feedback}
+    </ControlPanel>
+  );
+}
+
+function PriceChanges({
+  companies,
+  changes,
+}: {
+  companies: PublicCompany[];
+  changes: Preview["changes"];
+}) {
+  return (
+    <ul className="host-records">
+      {changes.map(({ companyId, beforeQuote, quote }) => (
+        <li key={companyId}>
+          <strong>
+            {companies.find(({ id }) => id === companyId)?.name ?? "Bolag"}
+          </strong>
+          <span>
+            {units.format(beforeQuote / 100)} → {units.format(quote / 100)}{" "}
+            virtuella SEK
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function GameResults({
+  game,
+  snapshot,
+  request,
+  refresh,
+  enabled,
+}: HostControlProps & { game: GameSummary }) {
+  const { party } = snapshot;
+  const { busy, run, feedback } = useHostCommand();
+  const [selections, setSelections] = useState<Record<string, Outcome | "">>(
+    {},
+  );
+  const [pending, setPending] =
+    useState<Pending<{ outcomes: GameOutcome[] }>>();
+  const outcomes: Outcome[] = [
+    "first",
+    "second",
+    "personal_record",
+    "duel",
+    "custom",
+  ];
+  if (party.marketRules.lastPlacePenalty) outcomes.splice(2, 0, "last");
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const input = {
+      outcomes: party.companies.flatMap(({ id }): GameOutcome[] => {
+        const outcome = selections[id];
+        if (!outcome) return [];
+        const impactBps =
+          outcome === "custom"
+            ? Math.round(Number(form.get(id)) * 100)
+            : undefined;
+        return [{ companyId: id, outcome, impactBps }];
+      }),
+    };
+    void run(async () => {
+      const preview = await request<Preview>(`games/${game.id}/preview`, input);
+      setPending({ preview, input, idempotencyKey: commandKey() });
+    });
+  }
+
+  return (
+    <details className="host-activity">
+      <summary>{game.name}</summary>
+      <form className="lobby-form" onSubmit={submit}>
+        <fieldset disabled={busy || Boolean(pending)}>
+          <legend>
+            Välj resultat per bolag. Flera bolag kan dela en placering.
+          </legend>
+          <div className="host-grid">
+            {party.companies.map((company) => (
+              <div key={company.id}>
+                <label>
+                  {company.name}
+                  <select
+                    value={selections[company.id] ?? ""}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value as Outcome | "";
+                      setSelections((current) => ({
+                        ...current,
+                        [company.id]: value,
+                      }));
+                    }}
+                  >
+                    <option value="">Ingen ändring</option>
+                    {outcomes.map((outcome) => (
+                      <option key={outcome} value={outcome}>
+                        {outcome === "custom"
+                          ? "Egen ändring"
+                          : impactLabels[outcome]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {selections[company.id] === "custom" && (
+                  <label>
+                    Ändring för {company.name} (%)
+                    <input
+                      name={company.id}
+                      type="number"
+                      step="0.01"
+                      min={party.marketRules.minImpactBps / 100}
+                      max={party.marketRules.maxImpactBps / 100}
+                      required
+                    />
+                  </label>
+                )}
+              </div>
+            ))}
+          </div>
+        </fieldset>
+        {!pending && (
+          <button
+            type="submit"
+            disabled={
+              !enabled || busy || !Object.values(selections).some(Boolean)
+            }
+          >
+            Förhandsgranska resultat
+          </button>
+        )}
+      </form>
+      {pending && (
+        <div className="host-confirm">
+          <h3>Förhandsgranskade kurser</h3>
+          <PriceChanges
+            companies={party.companies}
+            changes={pending.preview.changes}
+          />
+          <div className="lobby-actions">
+            <button
+              type="button"
+              disabled={!enabled || busy}
+              onClick={() =>
+                void run(async () => {
+                  await request(`games/${game.id}/settle`, {
+                    ...pending.input,
+                    expectedRevision: pending.preview.revision,
+                    idempotencyKey: pending.idempotencyKey,
+                  });
+                  setPending(undefined);
+                  refresh();
+                }, "Resultatet fastställdes.")
+              }
+            >
+              Fastställ resultat
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPending(undefined)}
+            >
+              Ändra resultat
+            </button>
+          </div>
+        </div>
+      )}
+      {feedback}
+    </details>
+  );
+}
+
+function ActivityControl(props: HostControlProps) {
+  const { snapshot, request, refresh, enabled } = props;
+  const { party, games } = snapshot;
+  const { busy, run, feedback } = useHostCommand();
+  const [draft, setDraft] = useState<{
+    name: string;
+    idempotencyKey: string;
+  }>();
+  const active = party.state !== "closed" && party.state !== "archived";
+
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get("name") ?? "").trim();
+    const input =
+      draft?.name === name ? draft : { name, idempotencyKey: commandKey() };
+    void run(async () => {
+      setDraft(input);
+      await request("games", input);
+      form.reset();
+      setDraft(undefined);
+      refresh();
+    }, "Aktiviteten lades till.");
+  }
+
+  return (
+    <ControlPanel title="Aktiviteter">
+      {active && (
+        <form className="lobby-form" onSubmit={create}>
+          <label>
+            Aktivitetens namn
+            <input name="name" required maxLength={100} />
+          </label>
+          <button type="submit" disabled={!enabled || busy}>
+            Lägg till aktivitet
+          </button>
+        </form>
+      )}
+      {feedback}
+      <div className="host-activities">
+        {games.map((game) =>
+          game.state === "announced" && party.state === "halted" ? (
+            <GameResults key={game.id} game={game} {...props} />
+          ) : (
+            <p key={game.id}>
+              <strong>{game.name}</strong> ·{" "}
+              {game.state === "settled"
+                ? "Fastställd"
+                : game.state === "cancelled"
+                  ? "Inställd"
+                  : "Väntar på resultat"}
+            </p>
+          ),
+        )}
+      </div>
+      {active &&
+        party.state !== "halted" &&
+        games.some(({ state }) => state === "announced") && (
+          <p>Pausa handeln innan du registrerar resultat.</p>
+        )}
+    </ControlPanel>
+  );
+}
+
+type Correction = {
+  reason: string;
+  sourceId?: string;
+  changes: { companyId: string; impactBps: number }[];
+};
+
+function CorrectionControl({
+  snapshot,
+  request,
+  refresh,
+  enabled,
+}: HostControlProps) {
+  const { party, news } = snapshot;
+  const { busy, run, feedback } = useHostCommand();
+  const [pending, setPending] = useState<Pending<Correction>>();
+  if (party.companies.length === 0) return null;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const sourceId = String(form.get("sourceId") ?? "");
+    const input: Correction = {
+      reason: String(form.get("reason") ?? "").trim(),
+      sourceId: sourceId || undefined,
+      changes: [
+        {
+          companyId: String(form.get("companyId")),
+          impactBps: Math.round(Number(form.get("impact")) * 100),
+        },
+      ],
+    };
+    void run(async () => {
+      const preview = await request<Preview>(
+        "market/corrections/preview",
+        input,
+      );
+      setPending({ preview, input, idempotencyKey: commandKey() });
+    });
+  }
+
+  return (
+    <ControlPanel title="Kursrättelse">
+      <form className="lobby-form" onSubmit={submit}>
+        <fieldset disabled={busy || Boolean(pending)}>
+          <label>
+            Bolag
+            <select name="companyId" required>
+              {party.companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Kursändring (%)
+            <input
+              name="impact"
+              type="number"
+              required
+              step="0.01"
+              min={party.marketRules.minImpactBps / 100}
+              max={party.marketRules.maxImpactBps / 100}
+            />
+          </label>
+          <label>
+            Anledning
+            <input name="reason" required maxLength={240} />
+          </label>
+          <label>
+            Tidigare händelse (valfri)
+            <select name="sourceId">
+              <option value="">Välj händelse</option>
+              {news
+                .filter(({ changes }) => changes.length > 0)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {eventTime.format(new Date(item.createdAt))} · {item.reason}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </fieldset>
+        {!pending && (
+          <button type="submit" disabled={!enabled || busy}>
+            Förhandsgranska rättelse
+          </button>
+        )}
+      </form>
+      {pending && (
+        <div className="host-confirm">
+          <p>Rättelsen läggs till som en ny börshändelse.</p>
+          <PriceChanges
+            companies={party.companies}
+            changes={pending.preview.changes}
+          />
+          <div className="lobby-actions">
+            <button
+              type="button"
+              disabled={!enabled || busy}
+              onClick={() =>
+                void run(async () => {
+                  await request("market/corrections/settle", {
+                    ...pending.input,
+                    expectedRevision: pending.preview.revision,
+                    idempotencyKey: pending.idempotencyKey,
+                  });
+                  setPending(undefined);
+                  refresh();
+                }, "Rättelsen fastställdes.")
+              }
+            >
+              Bekräfta rättelse
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPending(undefined)}
+            >
+              Ändra rättelse
+            </button>
+          </div>
+        </div>
+      )}
+      {feedback}
+    </ControlPanel>
+  );
+}
+
+export interface HostControlProps {
+  snapshot: HostSnapshot;
+  enabled: boolean;
+  request: HostRequest;
+  refresh: () => void;
+}
+
+export function HostControls(props: HostControlProps) {
+  const { news, party } = props.snapshot;
+  return (
+    <div className="lobby-stack host-controls">
+      <StatusControl {...props} />
+      <ActivityControl {...props} />
+      {party.state === "halted" && <CorrectionControl {...props} />}
+      <RuleControl {...props} />
+      {news.length > 0 && (
+        <ControlPanel title="Börshändelser">
+          <ul className="host-records">
+            {news.map((item) => (
+              <li key={item.id}>
+                <p>
+                  <time dateTime={item.createdAt}>
+                    {eventTime.format(new Date(item.createdAt))}
+                  </time>{" "}
+                  · {item.reason}
+                </p>
+                {item.changes.length > 0 && (
+                  <PriceChanges
+                    companies={party.companies}
+                    changes={item.changes}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </ControlPanel>
+      )}
+    </div>
+  );
+}
