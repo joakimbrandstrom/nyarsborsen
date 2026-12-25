@@ -16,6 +16,22 @@ atomically before listening. The server keeps a single database connection and
 closes it on shutdown. Domain writes can use a synchronous `BEGIN IMMEDIATE`
 transaction. Tests use isolated SQLite files or in-memory databases.
 
+## Quote engine
+
+Store money in integer minor units and impacts in integer basis points. The
+default bounds are −50% to +50% per event, with a 1 SEK quote floor and optional
+last-place penalties disabled. Rules may set narrower or wider bounds within
+−100% to +100%. Starting amounts and rules are editable in the lobby and lock
+when trading first opens. Quote calculations use exact integer arithmetic with
+half-up rounding and reject valuations above the supported per-share ceiling
+of 10,000,000 virtual SEK.
+
+Each quote settlement advances the party revision once, captures all resulting
+price points and stores a request key for safe retries. Corrections append a
+new event and can reference a prior committed event. Preview computes the same
+changes without writing and confirmation can require its revision. Game and
+mission workflows can settle their results and prices in one transaction.
+
 ## Proposed defaults
 
 This is a starting point for Codex; keep it simple for a one-night party.

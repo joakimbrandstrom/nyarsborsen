@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import {
+  calculateQuote,
+  DEFAULT_MARKET_RULES,
+  MAX_QUOTE,
+  validateMarketRules,
+} from "../src/market-rules.js";
+
+describe("market rules", () => {
+  it("uses the documented starting cash, quote, floor and impact values", () => {
+    expect(validateMarketRules(DEFAULT_MARKET_RULES)).toEqual({
+      initialQuote: 10_000,
+      initialCash: 1_000_000,
+      floor: 100,
+      minImpactBps: -5_000,
+      maxImpactBps: 5_000,
+      lastPlacePenalty: false,
+      impacts: {
+        first: 2_000,
+        second: 1_000,
+        last: -1_000,
+        personal_record: 1_000,
+        duel: 500,
+        mission_approved: 1_500,
+        mission_exposed: -500,
+      },
+    });
+  });
+
+  it("accepts independent custom rule templates", () => {
+    const rules = validateMarketRules({
+      ...DEFAULT_MARKET_RULES,
+      floor: 70,
+      minImpactBps: -10_000,
+      lastPlacePenalty: true,
+      impacts: { ...DEFAULT_MARKET_RULES.impacts, last: -2_000 },
+    });
+
+    expect(rules.floor).toBe(70);
+    expect(rules.lastPlacePenalty).toBe(true);
+    expect(rules.impacts.last).toBe(-2_000);
+    rules.impacts.last = 0;
+    expect(DEFAULT_MARKET_RULES.impacts.last).toBe(-1_000);
+  });
+
+  it.each(
+    [
+      null,
+      [],
+      {},
+      { ...DEFAULT_MARKET_RULES, extra: true },
+      { ...DEFAULT_MARKET_RULES, floor: 0 },
+      { ...DEFAULT_MARKET_RULES, floor: 10_001 },
+      { ...DEFAULT_MARKET_RULES, initialQuote: MAX_QUOTE + 1 },
+      { ...DEFAULT_MARKET_RULES, initialCash: Number.MAX_SAFE_INTEGER },
+      { ...DEFAULT_MARKET_RULES, initialCash: -1 },
+      { ...DEFAULT_MARKET_RULES, initialCash: "1000000" },
+      { ...DEFAULT_MARKET_RULES, minImpactBps: -10_001 },
+      { ...DEFAULT_MARKET_RULES, minImpactBps: 1 },
+      { ...DEFAULT_MARKET_RULES, maxImpactBps: -1 },
+      { ...DEFAULT_MARKET_RULES, maxImpactBps: 10_001 },
+      { ...DEFAULT_MARKET_RULES, lastPlacePenalty: 1 },
+      { ...DEFAULT_MARKET_RULES, impacts: { first: 2_000 } },
+      {
+        ...DEFAULT_MARKET_RULES,
+        impacts: { ...DEFAULT_MARKET_RULES.impacts, last: -5_001 },
+      },
+      {
+        ...DEFAULT_MARKET_RULES,
+        impacts: { ...DEFAULT_MARKET_RULES.impacts, duel: 0.1 },
+      },
+    ].map((input) => ({ input })),
+  )("rejects malformed or out-of-range rules $input", ({ input }) => {
+    expect(() => validateMarketRules(input)).toThrow(RangeError);
+  });
+});
+
+describe("quote calculation", () => {
+  it("applies positive and negative impacts sequentially to the current quote", () => {
+    const rules = DEFAULT_MARKET_RULES;
+    const first = calculateQuote(
+      rules.initialQuote,
+      rules.impacts.first,
+      rules,
+    );
+    const second = calculateQuote(first, rules.impacts.last, rules);
+
+    expect(first).toBe(12_000);
+    expect(second).toBe(10_800);
+    expect(calculateQuote(second, 0, rules)).toBe(second);
+  });
+
+  it("rounds exact half minor units up for gains and losses", () => {
+    const rules = validateMarketRules({
+      ...DEFAULT_MARKET_RULES,
+      maxImpactBps: 10_000,
+    });
+
+    expect(calculateQuote(101, 4_999, rules)).toBe(151);
+    expect(calculateQuote(101, 5_000, rules)).toBe(152);
+    expect(calculateQuote(101, 5_001, rules)).toBe(152);
+    expect(calculateQuote(201, -5_000, rules)).toBe(101);
+  });
+
+  it("enforces the configured floor even when the quote would fall to zero", () => {
+    const rules = validateMarketRules({
+      ...DEFAULT_MARKET_RULES,
+      floor: 300,
+      minImpactBps: -10_000,
+    });
+
+    expect(calculateQuote(500, -5_000, rules)).toBe(300);
+    expect(calculateQuote(500, -10_000, rules)).toBe(300);
+  });
+
+  it.each([
+    [0, 0],
+    [100.5, 0],
+    [Number.NaN, 0],
+    [MAX_QUOTE + 1, 0],
+    [100, 5_001],
+    [100, -5_001],
+    [100, 1.1],
+    [MAX_QUOTE, 1],
+  ])("rejects invalid quote %s or impact %s", (quote, impact) => {
+    expect(() => calculateQuote(quote, impact, DEFAULT_MARKET_RULES)).toThrow(
+      RangeError,
+    );
+  });
+});

@@ -53,6 +53,7 @@ export function openDatabase(path: string): DatabaseSync {
   });
 
   try {
+    db.exec("PRAGMA recursive_triggers = ON");
     if (!inMemory)
       db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
     migrate(db);
