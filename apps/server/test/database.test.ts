@@ -60,6 +60,28 @@ it("rejects a database written by a newer application version", () => {
   }
 });
 
+it("keeps the previous schema version when any migration statement fails", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-db-"));
+  const path = join(directory, "party.sqlite");
+
+  try {
+    {
+      using db = new DatabaseSync(path);
+      db.exec("CREATE TABLE price_points (probe INTEGER)");
+    }
+    expect(() => openDatabase(path)).toThrow(
+      /table price_points already exists/,
+    );
+    using db = new DatabaseSync(path);
+    expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(0);
+    expect(
+      db.prepare("SELECT name FROM sqlite_schema WHERE name = 'parties'").get(),
+    ).toBeUndefined();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("rolls back failed writes and lets the next transaction commit", () => {
   using db = openDatabase(":memory:");
   db.exec("CREATE TABLE transaction_probe (value INTEGER PRIMARY KEY)");
