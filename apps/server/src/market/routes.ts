@@ -1,0 +1,87 @@
+import type { FastifyInstance } from "fastify";
+import type { DatabaseSync } from "node:sqlite";
+import type { Repository } from "../db/repository.js";
+import { requireRoleSession } from "../lobby/session.js";
+import { previewCorrection, settleCorrection } from "./corrections.js";
+import { createGame, listGames, previewGame, settleGame } from "./games.js";
+import { withMarketErrors } from "./http-errors.js";
+import { changeMarketStatus } from "./status.js";
+
+type PartyParams = { partyId: string };
+type GameParams = PartyParams & { gameId: string };
+
+export function registerMarketRoutes(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  repository: Repository,
+) {
+  function asHost<T>(
+    partyId: string,
+    authorization: string | undefined,
+    run: () => T,
+  ) {
+    requireRoleSession(repository.forParty(partyId), authorization, "host");
+    return withMarketErrors(run);
+  }
+
+  app.post<{ Params: PartyParams }>("/:partyId/market/status", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () =>
+      changeMarketStatus(db, partyId, request.body),
+    );
+  });
+
+  app.get<{ Params: PartyParams }>("/:partyId/games", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () =>
+      listGames(db, partyId),
+    );
+  });
+
+  app.post<{ Params: PartyParams }>("/:partyId/games", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () =>
+      createGame(db, partyId, request.body),
+    );
+  });
+
+  app.post<{ Params: GameParams }>(
+    "/:partyId/games/:gameId/preview",
+    (request) => {
+      const { partyId, gameId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        previewGame(db, partyId, gameId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: GameParams }>(
+    "/:partyId/games/:gameId/settle",
+    (request) => {
+      const { partyId, gameId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        settleGame(db, partyId, gameId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/market/corrections/preview",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        previewCorrection(db, partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/market/corrections/settle",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        settleCorrection(db, partyId, request.body),
+      );
+    },
+  );
+}

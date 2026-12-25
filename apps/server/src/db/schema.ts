@@ -247,4 +247,15 @@ export const migrations = [
         CHECK (holding_after BETWEEN 0 AND 9007199254740991);
     `,
   },
+  {
+    version: 5,
+    sql: `
+      ALTER TABLE games ADD COLUMN creation_key TEXT
+        CHECK (creation_key IS NULL OR length(creation_key) BETWEEN 1 AND 128);
+      CREATE UNIQUE INDEX games_creation_key ON games(party_id, creation_key)
+        WHERE creation_key IS NOT NULL;
+      CREATE UNIQUE INDEX market_events_game_settlement ON market_events(party_id, game_id)
+        WHERE kind = 'game' AND game_id IS NOT NULL;
+    `,
+  },
 ] as const;
