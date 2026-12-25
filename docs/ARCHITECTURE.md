@@ -1,0 +1,37 @@
+# Architecture and release plan
+
+## Proposed defaults
+This is a starting point for Codex; keep it simple for a one-night party.
+- React + TypeScript frontend (Vite), original responsive UI.
+- Node.js/TypeScript backend (Fastify or Express) with Socket.IO or a documented
+  equivalent for real-time updates; shared runtime-validated event schemas.
+- SQLite persistent database, migrations, foreign keys, transactional writes.
+- Monorepo with apps/web, apps/server, packages/shared (or equivalent).
+- One deployable container with static frontend + API and WebSocket endpoint on
+  the same origin; persistent volume. Docker Compose for a Mac or homelab.
+- Use stable dependencies, reproducible lockfile, health endpoint and local
+  demo seed. No third-party hosted backend, external auth or cloud required.
+- Separate /host, /play and /tv routes. Scope credentials to session and role.
+  Host secret via environment/config, random opaque player recovery token;
+  QR join code never grants host access. TV projection is read-only and redacts
+  secrets. No telemetry or unnecessary personal data.
+- Prefer server-owned state and typed commands. Commit database transaction
+  before broadcasting updated revision; handle reconnect with fresh snapshot,
+  version tracking, idempotency keys and clear status messages. All state
+  changes validate on server; never trust browser calculations.
+- Single active writer and transactions for quotes, cash, holdings and
+  settlement. Integer minor-unit accounting with safe bounds. Use explicit
+  ledger/audit history with testable invariants rather than in-memory state.
+- Local network access from guests' phones; explicit optional LAN bind address
+  and configurable public base URL for QR codes. Avoid exposing host to WAN.
+  Document guest Wi-Fi/device isolation and trusted local-network assumptions.
+- CI: lint, type checking, unit/integration tests, build, browser smoke tests.
+  Ensure runbook supports a backup/restore and an end-of-evening archive.
+
+## Release sequence
+1. P0 foundation: scaffold, schema, session/identity, domain rules.
+2. P0 core: exchange, game result settlement, player/host/TV views,
+   missions, realtime news and market closing.
+3. P0 release gate: hardening, LAN deployment, rehearsal and recovery.
+4. P1 optional: extra events, dividends, voting, presentation polish and
+   customizable content once core works. Do not block MVP on these.
