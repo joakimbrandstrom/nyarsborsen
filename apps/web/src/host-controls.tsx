@@ -537,8 +537,8 @@ function ActivityControl(props: HostControlProps) {
     const name = String(new FormData(form).get("name") ?? "").trim();
     const input =
       draft?.name === name ? draft : { name, idempotencyKey: commandKey() };
-    setDraft(input);
     void run(async () => {
+      setDraft(input);
       await request("games", input);
       form.reset();
       setDraft(undefined);
