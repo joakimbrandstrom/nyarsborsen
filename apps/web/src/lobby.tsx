@@ -1,4 +1,3 @@
-import type { MarketNews } from "@nyarsborsen/shared/live";
 import type {
   LobbyHost,
   LobbyPlayer,
@@ -130,20 +129,6 @@ function ConnectionStatus({
     unavailable: "Börsen är inte tillgänglig.",
   };
   return <p role="status">{labels[phase]}</p>;
-}
-
-function MarketNewsFeed({ news }: { news: MarketNews[] }) {
-  if (!news.length) return null;
-  return (
-    <section className="lobby-panel">
-      <h2>Börsnyheter</h2>
-      <ul>
-        {news.slice(0, 5).map((item) => (
-          <li key={item.id}>{item.reason}</li>
-        ))}
-      </ul>
-    </section>
-  );
 }
 
 function JoinDetails({ party }: { party: PublicParty }) {
