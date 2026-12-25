@@ -1,10 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import type { Repository } from "../db/repository.js";
+import { LobbyError } from "../lobby/errors.js";
 import { requireRoleSession } from "../lobby/session.js";
 import { previewCorrection, settleCorrection } from "./corrections.js";
 import { createGame, listGames, previewGame, settleGame } from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
+import { configureMarketRules } from "./rules.js";
 import { changeMarketStatus } from "./status.js";
 
 type PartyParams = { partyId: string };
@@ -29,6 +31,24 @@ export function registerMarketRoutes(
     return asHost(partyId, request.headers.authorization, () =>
       changeMarketStatus(db, partyId, request.body),
     );
+  });
+
+  app.post<{ Params: PartyParams }>("/:partyId/market/rules", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () => {
+      try {
+        return configureMarketRules(db, partyId, request.body);
+      } catch (error) {
+        if (error instanceof RangeError) {
+          throw new LobbyError(
+            400,
+            "invalid_rules",
+            "Kontrollera startbelopp, kursgolv och att ändringarna ligger inom de valda gränserna.",
+          );
+        }
+        throw error;
+      }
+    });
   });
 
   app.get<{ Params: PartyParams }>("/:partyId/games", (request) => {

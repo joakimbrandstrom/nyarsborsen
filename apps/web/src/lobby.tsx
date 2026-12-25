@@ -5,6 +5,7 @@ import type {
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
 import { useState, type FormEvent } from "react";
+import { HostControls } from "./host-controls.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import { PlayerMarket } from "./player-market.js";
 
@@ -253,6 +254,17 @@ export function HostLobby() {
             )}
           </div>
         </section>
+        {live.snapshot && session && (
+          <HostControls
+            key={session.partyId}
+            snapshot={live.snapshot}
+            enabled={live.phase === "connected"}
+            refresh={live.refresh}
+            request={(path, payload) =>
+              request(partyPath(session.partyId, path), payload, session.token)
+            }
+          />
+        )}
         {message && <p role="alert">{message}</p>}
         <button type="button" onClick={forget}>
           Byt sällskap
