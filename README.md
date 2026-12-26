@@ -20,6 +20,65 @@ follow their dependency references. The goal is a playable MVP before adding
 optional market mechanics. The app should work on a local network without
 external service dependencies during the party.
 
+## Self-host on a trusted LAN
+
+On a Mac, start Docker Desktop and open a terminal in the repository. On a
+homelab, install and start Docker Engine with Docker Compose v2, then open a
+shell in the repository. Both use the same commands.
+
+```sh
+cp .env.example .env
+chmod 600 .env
+```
+
+Set `HOST_SECRET` in `.env` to a strong passphrase you choose. Compose starts
+on `127.0.0.1:3000` for a rehearsal on the Docker host. To serve phones and a
+TV, use the Docker host's LAN IPv4 address. On Mac, find it under System
+Settings → Network. On Linux, use `ip -4 addr`. This example uses
+`192.168.1.25` and assumes you have set the passphrase.
+
+```dotenv
+NYARSBORSEN_BIND_IP=192.168.1.25
+NYARSBORSEN_PORT=3000
+PUBLIC_BASE_URL=http://192.168.1.25:3000
+```
+
+Match the address and port in `PUBLIC_BASE_URL` to the published address and
+port. Keep this address fixed for the duration of a party so the QR remains
+reachable. Keep the router free of public port forwards for the published port
+and use the local web app on a network you trust.
+
+```sh
+docker compose up --build --detach --wait
+docker compose ps
+```
+
+Open `/health` on the configured origin to check readiness. Open `/host` on
+the same origin, enter the passphrase, and create a party. Use its TV link
+on the TV browser and scan the TV QR with a phone. To join manually, open
+`/play` on the same origin and enter the six-character code. The app serves
+the UI, API, and live updates from this one LAN address.
+
+If phones can use Wi-Fi but cannot open `/health`, check the URL, the host
+firewall, and the devices' network. Guest Wi-Fi often isolates devices from
+the host even when they have internet access. Put the host, phones, and TV
+on a trusted network that allows local device-to-device connections, or
+adjust your guest network policy for the host and published port. Keep the
+host awake during play. Build and rehearse before the party so the image
+and dependencies are already available when internet access is limited.
+
+Run `docker compose stop` for a graceful shutdown. Resume with
+`docker compose up --detach --wait`. The named `party-data` volume keeps the
+SQLite database across restarts, container replacement, and an ordinary
+`docker compose down`. Retain that volume to keep the party records.
+
+The automated deployment smoke uses Node.js 24 and Docker Compose v2. It
+creates and cleans up an isolated project with a fictional party.
+
+```sh
+node scripts/compose-smoke.mjs
+```
+
 ## Local development
 
 Use Node.js 24 and npm. From a clean checkout, install the locked dependencies
