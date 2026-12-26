@@ -90,6 +90,15 @@ snapshot on reconnect and ignore older revisions. Public snapshots include
 company quotes, recent news, chart history and aggregate standings. Only
 player-scoped snapshots include personal cash and individual holdings.
 
+## Self-hosted image
+
+The multi-stage Node.js image builds the locked npm workspaces and ships the
+compiled Fastify server, static UI, and runtime dependencies. Compose runs
+Node directly as an unprivileged user, checks the local HTTP health
+endpoint, and mounts its named SQLite volume at `/data`. The host
+publishes the port on loopback by default. A trusted LAN deployment can
+select its host IP and port independently of the internal port.
+
 ## Proposed defaults
 
 This is a starting point for Codex; keep it simple for a one-night party.
