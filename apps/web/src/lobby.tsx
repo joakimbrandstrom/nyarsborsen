@@ -1,4 +1,3 @@
-import type { MarketNews } from "@nyarsborsen/shared/live";
 import type {
   LobbyHost,
   LobbyPlayer,
@@ -137,20 +136,6 @@ function ConnectionStatus({
     unavailable: "Börsen är inte tillgänglig.",
   };
   return <p role="status">{labels[phase]}</p>;
-}
-
-function MarketNewsFeed({ news }: { news: MarketNews[] }) {
-  if (!news.length) return null;
-  return (
-    <section className="lobby-panel">
-      <h2>Börsnyheter</h2>
-      <ul>
-        {news.slice(0, 5).map((item) => (
-          <li key={item.id}>{item.reason}</li>
-        ))}
-      </ul>
-    </section>
-  );
 }
 
 function JoinDetails({ party }: { party: PublicParty }) {
@@ -512,40 +497,5 @@ export function PlayerLobby() {
         {recover ? "Gå med som ny spelare" : "Jag har redan gått med"}
       </button>
     </section>
-  );
-}
-
-export function TvLobby() {
-  const partyId = new URLSearchParams(window.location.search).get("party");
-  const { snapshot, phase, error } = useLiveSnapshot(partyId, "public");
-  if (!partyId) return <p>Öppna sällskapets börstavla via länken i värdvyn.</p>;
-  if (!snapshot) return <ConnectionStatus phase={phase} error={error} />;
-  const { party, news } = snapshot;
-
-  return (
-    <div className="lobby-stack">
-      <ConnectionStatus phase={phase} error={error} />
-      <p>{marketLabels[party.state]}</p>
-      {party.rosterLocked ? (
-        <p>Anmälan till {party.name} är stängd.</p>
-      ) : (
-        <JoinDetails party={party} />
-      )}
-      <section className="lobby-panel">
-        <h2>Anmälda bolag</h2>
-        {party.companies.length ? (
-          <ul>
-            {party.companies.map((company) => (
-              <li key={company.id}>
-                {company.name} · {showQuote(company.quote)}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>Inga bolag ännu.</p>
-        )}
-      </section>
-      <MarketNewsFeed news={news} />
-    </div>
   );
 }

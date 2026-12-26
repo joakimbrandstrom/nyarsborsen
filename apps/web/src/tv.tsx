@@ -1,0 +1,492 @@
+import type { PublicParty } from "@nyarsborsen/shared/lobby";
+import type {
+  MarketHistory,
+  MarketNews,
+  PublicSnapshot,
+  Standing,
+} from "@nyarsborsen/shared/live";
+import { useEffect, useRef, useState } from "react";
+import { useLiveSnapshot, type LivePhase } from "./live.js";
+import {
+  marketMovers,
+  priceMove,
+  rankStandings,
+  sparkline,
+  tvMoney,
+} from "./tv-data.js";
+import "./tv.css";
+
+const marketLabels: Record<PublicParty["state"], string> = {
+  lobby: "Inväntar börsöppning",
+  open: "Handeln är öppen",
+  halted: "Handeln är pausad",
+  closed: "Handeln är stängd",
+  archived: "Börsen är arkiverad",
+};
+const newsTime = new Intl.DateTimeFormat("sv-SE", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const quotesPerPage = 6;
+const rotateMs = 12000;
+
+function useRotation(pageCount: number) {
+  const [page, setPage] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (pageCount <= 1 || paused) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const advance = () => {
+      if (!reducedMotion.matches)
+        setPage((current) => (current + 1) % pageCount);
+    };
+    const timer = window.setInterval(advance, rotateMs);
+    return () => window.clearInterval(timer);
+  }, [pageCount, paused]);
+
+  return {
+    page: page % pageCount,
+    step(offset: number) {
+      setPaused(true);
+      setPage(
+        (current) => ((current % pageCount) + pageCount + offset) % pageCount,
+      );
+    },
+  };
+}
+
+function Pager({
+  page,
+  pageCount,
+  step,
+}: {
+  page: number;
+  pageCount: number;
+  step: (offset: number) => void;
+}) {
+  if (pageCount === 1) return null;
+  return (
+    <div className="tv-pager">
+      <button
+        type="button"
+        aria-label="Föregående sida"
+        onClick={() => step(-1)}
+      >
+        ‹
+      </button>
+      <span>
+        Sida {page + 1} av {pageCount}
+      </span>
+      <button type="button" aria-label="Nästa sida" onClick={() => step(1)}>
+        ›
+      </button>
+    </div>
+  );
+}
+
+function FullscreenButton() {
+  const [fullscreen, setFullscreen] = useState(
+    Boolean(document.fullscreenElement),
+  );
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const update = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
+  }, []);
+
+  if (!document.fullscreenEnabled) return null;
+
+  async function toggle() {
+    setError("");
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      setError("Det gick inte att ändra helskärmsläge.");
+    }
+  }
+
+  return (
+    <div className="tv-fullscreen">
+      <button type="button" onClick={() => void toggle()}>
+        {fullscreen ? "Avsluta helskärm" : "Helskärm"}
+      </button>
+      {error && <span role="alert">{error}</span>}
+    </div>
+  );
+}
+
+function BoardHeader({
+  party,
+  phase,
+}: {
+  party?: PublicParty;
+  phase?: LivePhase;
+}) {
+  const connection =
+    phase === "connecting"
+      ? "Ansluter…"
+      : phase === "reconnecting"
+        ? "Återansluter…"
+        : phase === "unavailable"
+          ? "Ingen anslutning"
+          : "Direktansluten";
+  return (
+    <header className="tv-header">
+      <div className="tv-heading">
+        <p className="tv-brand">
+          <span aria-hidden="true">✦</span> Nyårsbörsen
+        </p>
+        <h1>{party?.name ?? "Börstavlan"}</h1>
+      </div>
+      <div className="tv-header-actions">
+        {phase && (
+          <div className="tv-status">
+            {party && (
+              <p data-market={party.state}>{marketLabels[party.state]}</p>
+            )}
+            <span role="status">{connection}</span>
+          </div>
+        )}
+        <FullscreenButton />
+      </div>
+    </header>
+  );
+}
+
+function LobbyBoard({ party }: { party: PublicParty }) {
+  const pageCount = Math.max(1, Math.ceil(party.companies.length / 9));
+  const { page, step } = useRotation(pageCount);
+  const companies = party.companies.slice(page * 9, (page + 1) * 9);
+  return (
+    <div className="tv-lobby-board">
+      <section className="tv-panel tv-lobby-roster">
+        <div className="tv-panel-heading">
+          <h2>Anmälda bolag</h2>
+          <span>{party.companies.length}</span>
+        </div>
+        {companies.length ? (
+          <ul className="tv-lobby-companies">
+            {companies.map((company) => (
+              <li key={company.id}>{company.name}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="tv-muted">Bolagen visas här när spelarna går med.</p>
+        )}
+        <Pager page={page} pageCount={pageCount} step={step} />
+      </section>
+
+      <section className="tv-panel tv-join">
+        {party.rosterLocked ? (
+          <div>
+            <h2>Anmälan är stängd</h2>
+            <p>Börsen öppnar när värden startar handeln.</p>
+          </div>
+        ) : (
+          <>
+            <h2>Gå med i börsen</h2>
+            <img
+              src={`/api/parties/${encodeURIComponent(party.id)}/join-qr`}
+              alt="Skanna QR-koden för att gå med i sällskapet"
+              width={384}
+              height={384}
+            />
+            <p>Skanna med mobilen eller ange spelkoden.</p>
+            <strong className="tv-join-code">{party.joinCode}</strong>
+            <a href={party.joinUrl}>{new URL(party.joinUrl).host}/play</a>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Sparkline({
+  points,
+  quote,
+  direction,
+}: {
+  points: MarketHistory["points"];
+  quote: number;
+  direction: number;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const element = canvas.current;
+    const context = element?.getContext("2d");
+    if (!element || !context) return;
+    const { width, height } = element;
+    context.clearRect(0, 0, width, height);
+    context.strokeStyle =
+      direction > 0 ? "#65d6ad" : direction < 0 ? "#ff9a91" : "#b99d66";
+    context.lineWidth = 3;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.beginPath();
+    for (const [index, [x, y]] of sparkline(
+      points,
+      quote,
+      width,
+      height,
+    ).entries()) {
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    }
+    context.stroke();
+  }, [points, quote, direction]);
+
+  return (
+    <canvas
+      ref={canvas}
+      width={280}
+      height={72}
+      role="img"
+      aria-label={`Historik med ${points.length} registrerade kurser`}
+    />
+  );
+}
+
+function Move({ before, after }: { before: number; after: number }) {
+  const { ratio, label } = priceMove(before, after);
+  const direction = ratio > 0 ? "up" : ratio < 0 ? "down" : "flat";
+  return (
+    <span className="tv-move" data-direction={direction}>
+      {label}
+    </span>
+  );
+}
+
+function QuoteBoard({
+  party,
+  history,
+}: Pick<PublicSnapshot, "party" | "history">) {
+  const pageCount = Math.max(
+    1,
+    Math.ceil(party.companies.length / quotesPerPage),
+  );
+  const { page, step } = useRotation(pageCount);
+  const rows = party.companies.slice(
+    page * quotesPerPage,
+    (page + 1) * quotesPerPage,
+  );
+  const histories = new Map(
+    history.map(({ companyId, points }) => [companyId, points]),
+  );
+
+  return (
+    <section className="tv-panel tv-quotes">
+      <div className="tv-panel-heading">
+        <h2>Kurstavla</h2>
+        <span>Virtuella SEK</span>
+      </div>
+      {rows.length ? (
+        <table className="tv-quote-table">
+          <thead>
+            <tr>
+              <th scope="col">Bolag</th>
+              <th scope="col">Kurs</th>
+              <th scope="col">Sedan start</th>
+              <th scope="col">Historik</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((company) => (
+              <tr key={company.id}>
+                <th
+                  scope="row"
+                  className={
+                    company.name.length > 35 ? "tv-long-name" : undefined
+                  }
+                >
+                  {company.name}
+                </th>
+                <td>{tvMoney(company.quote)}</td>
+                <td>
+                  <Move before={company.initialQuote} after={company.quote} />
+                </td>
+                <td>
+                  <Sparkline
+                    points={histories.get(company.id) ?? []}
+                    quote={company.quote}
+                    direction={company.quote - company.initialQuote}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="tv-muted">Inga bolag att visa.</p>
+      )}
+      <Pager page={page} pageCount={pageCount} step={step} />
+    </section>
+  );
+}
+
+function StandingsBoard({
+  standings,
+  final = false,
+}: {
+  standings: Standing[];
+  final?: boolean;
+}) {
+  const ranked = rankStandings(standings);
+  const pageCount = final
+    ? Math.max(1, Math.ceil(standings.length / quotesPerPage))
+    : 1;
+  const { page, step } = useRotation(pageCount);
+  const rows = final
+    ? ranked.slice(page * quotesPerPage, (page + 1) * quotesPerPage)
+    : ranked.slice(0, 5);
+
+  return (
+    <section
+      className={`tv-panel tv-standings${final ? " tv-final-standings" : ""}`}
+    >
+      <div className="tv-panel-heading">
+        <h2>{final ? "Slutställning" : "Ledartavla"}</h2>
+        <span>Portföljvärde</span>
+      </div>
+      {rows.length ? (
+        <ol className="tv-ranking" role="list">
+          {rows.map(({ companyId, companyName, netValue, rank }) => (
+            <li key={companyId} value={rank}>
+              <span className="tv-rank">
+                <span className="tv-sr-only">Plats </span>
+                {rank}
+              </span>
+              <strong>{companyName}</strong>
+              <span className="tv-ranking-value">{tvMoney(netValue)}</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="tv-muted">Inga portföljer att visa.</p>
+      )}
+      <Pager page={page} pageCount={pageCount} step={step} />
+    </section>
+  );
+}
+
+function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
+  const { party, history, standings, announcedGames } = snapshot;
+  const movers = marketMovers(party.companies);
+  const nextGame = announcedGames[0];
+
+  return (
+    <div className="tv-exchange">
+      <QuoteBoard party={party} history={history} />
+      <div className="tv-exchange-side">
+        <StandingsBoard standings={standings} />
+        {movers.length > 0 && (
+          <section className="tv-panel tv-movers">
+            <h2>Största kursrörelser</h2>
+            <ul>
+              {movers.map(({ company }) => (
+                <li key={company.id}>
+                  <span>{company.name}</span>
+                  <Move before={company.initialQuote} after={company.quote} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {nextGame && (
+          <section className="tv-panel tv-activity">
+            <h2>På programmet</h2>
+            <p>{nextGame.name}</p>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function NewsTicker({
+  news,
+  companies,
+}: {
+  news: MarketNews[];
+  companies: PublicParty["companies"];
+}) {
+  const items = news.slice(0, 4);
+  const { page } = useRotation(Math.max(1, items.length));
+  const item = items[page];
+  const change = item?.changes[0];
+  const company = change && companies.find(({ id }) => id === change.companyId);
+
+  return (
+    <section className="tv-news" aria-label="Börsnytt">
+      <h2>Börsnytt</h2>
+      {item ? (
+        <div className="tv-news-content" key={item.id}>
+          <time dateTime={item.createdAt}>
+            {newsTime.format(new Date(item.createdAt))}
+          </time>
+          <p>{item.reason}</p>
+          {company && change && (
+            <span className="tv-news-quote">
+              {company.name}{" "}
+              <Move before={change.beforeQuote} after={change.quote} />
+            </span>
+          )}
+        </div>
+      ) : (
+        <p className="tv-muted">Börsens händelser visas här.</p>
+      )}
+    </section>
+  );
+}
+
+export function TvDashboard() {
+  const partyId = new URLSearchParams(window.location.search).get("party");
+  const { snapshot, phase, error } = useLiveSnapshot(partyId, "public");
+  const { party, standings = [], news = [] } = snapshot ?? {};
+
+  return (
+    <main className="tv-board">
+      <BoardHeader party={party} phase={partyId ? phase : undefined} />
+      <div
+        className="tv-content"
+        key={
+          party?.state === "lobby"
+            ? "lobby"
+            : ["closed", "archived"].includes(party?.state ?? "")
+              ? "final"
+              : "market"
+        }
+      >
+        {!partyId ? (
+          <p className="tv-empty">
+            Öppna sällskapets börstavla via länken i värdvyn.
+          </p>
+        ) : error ? (
+          <p className="tv-empty" role="alert">
+            {error}
+          </p>
+        ) : snapshot && party ? (
+          party.state === "lobby" ? (
+            <LobbyBoard party={party} />
+          ) : party.state === "closed" || party.state === "archived" ? (
+            <div className="tv-final">
+              <StandingsBoard standings={standings} final />
+              <QuoteBoard party={party} history={snapshot.history} />
+            </div>
+          ) : (
+            <ExchangeBoard snapshot={snapshot} />
+          )
+        ) : (
+          <p className="tv-empty">Hämtar sällskapet…</p>
+        )}
+      </div>
+      {party && (
+        <NewsTicker key={news[0]?.id} news={news} companies={party.companies} />
+      )}
+    </main>
+  );
+}
