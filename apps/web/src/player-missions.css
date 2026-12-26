@@ -1,0 +1,43 @@
+.player-missions {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.player-mission-card {
+  padding: 0.85rem;
+  margin: 0.75rem 0;
+  border: 1px solid #625c52;
+  border-radius: 0.4rem;
+  background: #111a28;
+}
+
+.player-mission-card > :last-child {
+  margin-bottom: 0;
+}
+
+.player-mission-state {
+  color: #e3c88a;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.player-mission-content {
+  font-size: 1.1rem;
+}
+
+.player-mission-actions {
+  margin: 0.65rem 0;
+}
+
+.player-mission-history {
+  display: grid;
+  gap: 0.55rem;
+  padding-inline-start: 1.2rem;
+  margin: 0.35rem 0 0;
+}
+
+.player-missions [role="alert"] {
+  color: #ffa8a4;
+}
