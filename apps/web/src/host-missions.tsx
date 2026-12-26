@@ -78,7 +78,7 @@ function describeAction(action: ReviewAction, party: HostSnapshot["party"]) {
     case "rejected":
       return "Avslå uppdraget. Kursen påverkas inte.";
     case "reveal":
-      return "Uppdragets text blir synlig för alla i sällskapet, även på börstavlan.";
+      return "Uppdragets text visas för andra spelare i sällskapet.";
   }
 }
 

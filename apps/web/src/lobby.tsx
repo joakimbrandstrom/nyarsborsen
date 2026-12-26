@@ -248,7 +248,7 @@ export function HostLobby() {
         </section>
         {live.snapshot && session && (
           <HostMissions
-            key={session.partyId}
+            key={`host-missions:${session.partyId}`}
             snapshot={live.snapshot}
             enabled={live.phase === "connected"}
             refresh={live.refresh}
@@ -416,7 +416,7 @@ export function PlayerLobby() {
         )}
         {live.snapshot && (
           <PlayerMissionsPanel
-            key={`${session.partyId}.${live.snapshot.player.id}`}
+            key={`player-missions:${session.partyId}.${live.snapshot.player.id}`}
             snapshot={live.snapshot}
             enabled={live.phase === "connected"}
             refresh={live.refresh}
