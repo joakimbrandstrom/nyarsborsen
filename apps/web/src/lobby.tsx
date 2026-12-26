@@ -5,8 +5,10 @@ import type {
 } from "@nyarsborsen/shared/lobby";
 import { useState, type FormEvent } from "react";
 import { HostControls } from "./host-controls.js";
+import { HostMissions } from "./host-missions.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import { PlayerMarket } from "./player-market.js";
+import { PlayerMissionsPanel } from "./player-missions.js";
 
 type Role = "host" | "player";
 type Session = { partyId: string; joinCode: string; token: string };
@@ -41,6 +43,11 @@ async function request<T>(
     throw new Error(data.message ?? "Begäran kunde inte slutföras.");
   }
   return data as T;
+}
+
+function forSession(session: Session) {
+  return <T,>(path: string, payload: unknown) =>
+    request<T>(partyPath(session.partyId, path), payload, session.token);
 }
 
 function readSession(role: Role, code: string): Session | null {
@@ -240,14 +247,21 @@ export function HostLobby() {
           </div>
         </section>
         {live.snapshot && session && (
+          <HostMissions
+            key={`host-missions:${session.partyId}`}
+            snapshot={live.snapshot}
+            enabled={live.phase === "connected"}
+            refresh={live.refresh}
+            request={forSession(session)}
+          />
+        )}
+        {live.snapshot && session && (
           <HostControls
             key={session.partyId}
             snapshot={live.snapshot}
             enabled={live.phase === "connected"}
             refresh={live.refresh}
-            request={(path, payload) =>
-              request(partyPath(session.partyId, path), payload, session.token)
-            }
+            request={forSession(session)}
           />
         )}
         {message && <p role="alert">{message}</p>}
@@ -398,6 +412,15 @@ export function PlayerLobby() {
             phase={live.phase}
             token={session.token}
             refresh={live.refresh}
+          />
+        )}
+        {live.snapshot && (
+          <PlayerMissionsPanel
+            key={`player-missions:${session.partyId}.${live.snapshot.player.id}`}
+            snapshot={live.snapshot}
+            enabled={live.phase === "connected"}
+            refresh={live.refresh}
+            request={forSession(session)}
           />
         )}
         <section className="lobby-panel">

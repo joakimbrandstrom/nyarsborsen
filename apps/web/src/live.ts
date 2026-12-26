@@ -50,6 +50,7 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
         : undefined;
     let stream: EventSource | undefined;
     let streamOpen = false;
+    let pageActive = true;
     let interrupted = false;
     let streamRetry: number | undefined;
     let snapshotRetry: number | undefined;
@@ -78,7 +79,12 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
     }
 
     function retrySnapshot() {
-      if (controller.signal.aborted || snapshotRetry !== undefined) return;
+      if (
+        !pageActive ||
+        controller.signal.aborted ||
+        snapshotRetry !== undefined
+      )
+        return;
       interrupted = true;
       update({ phase: "reconnecting" });
       snapshotRetry = window.setTimeout(() => {
@@ -89,7 +95,12 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
     }
 
     async function readSnapshot() {
-      if (loading || controller.signal.aborted || snapshotRetry !== undefined)
+      if (
+        !pageActive ||
+        loading ||
+        controller.signal.aborted ||
+        snapshotRetry !== undefined
+      )
         return;
       refreshRequested = false;
       loading = true;
@@ -158,17 +169,21 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
     }
 
     function connect() {
-      if (controller.signal.aborted) return;
+      if (!pageActive || controller.signal.aborted) return;
       const source = new EventSource(`${endpoint}/events`);
       stream = source;
 
       source.onopen = () => {
+        if (!pageActive || controller.signal.aborted || source !== stream)
+          return;
         streamOpen = true;
         streamDelay = firstRetryMs;
         refresh();
       };
 
       source.addEventListener("revision", (event: MessageEvent<string>) => {
+        if (!pageActive || controller.signal.aborted || source !== stream)
+          return;
         let revision: unknown;
         try {
           const message = JSON.parse(event.data) as {
@@ -184,7 +199,8 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
       });
 
       source.onerror = () => {
-        if (controller.signal.aborted) return;
+        if (!pageActive || controller.signal.aborted || source !== stream)
+          return;
         streamOpen = false;
         interrupted = true;
         update({ phase: "reconnecting" });
@@ -197,11 +213,35 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
       };
     }
 
+    function suspendPage() {
+      pageActive = false;
+      streamOpen = false;
+      interrupted = true;
+      stream?.close();
+      stream = undefined;
+      window.clearTimeout(streamRetry);
+      window.clearTimeout(snapshotRetry);
+      streamRetry = undefined;
+      snapshotRetry = undefined;
+    }
+
+    function resumePage() {
+      if (pageActive || controller.signal.aborted) return;
+      pageActive = true;
+      update({ phase: "reconnecting" });
+      connect();
+      refresh();
+    }
+
+    window.addEventListener("pagehide", suspendPage);
+    window.addEventListener("pageshow", resumePage);
     refreshRef.current = { scope, run: refresh };
     connect();
     void readSnapshot();
 
     return () => {
+      window.removeEventListener("pagehide", suspendPage);
+      window.removeEventListener("pageshow", resumePage);
       close();
       if (refreshRef.current?.scope === scope) refreshRef.current = null;
     };

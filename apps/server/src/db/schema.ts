@@ -258,4 +258,25 @@ export const migrations = [
         WHERE kind = 'game' AND game_id IS NOT NULL;
     `,
   },
+  {
+    version: 6,
+    sql: `
+      CREATE TABLE final_market_results (
+        party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+        idempotency_key TEXT NOT NULL,
+        results_json TEXT NOT NULL CHECK (json_valid(results_json) AND json_type(results_json) = 'object')
+      ) STRICT;
+
+      CREATE TRIGGER final_market_results_immutable BEFORE UPDATE ON final_market_results
+      BEGIN
+        SELECT RAISE(ABORT, 'final market results are immutable');
+      END;
+
+      CREATE TRIGGER final_market_results_preserved BEFORE DELETE ON final_market_results
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'final market results are immutable');
+      END;
+    `,
+  },
 ] as const;

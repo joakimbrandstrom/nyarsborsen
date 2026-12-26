@@ -3,7 +3,12 @@ import type {
   PlayerMissions,
   RevealedMission,
 } from "./missions.js";
-import type { LobbyHost, LobbyPlayer, PublicParty } from "./lobby.js";
+import type {
+  LobbyHost,
+  LobbyPlayer,
+  PublicCompany,
+  PublicParty,
+} from "./lobby.js";
 import type { Portfolio } from "./trading.js";
 
 export interface RevisionNotice {
@@ -30,6 +35,27 @@ export interface Standing {
   netValue: string;
 }
 
+export interface FinalResults {
+  closedAt: string;
+  revision: number;
+  companies: PublicCompany[];
+  standings: Standing[];
+  awards: {
+    investor: string[];
+    growth: string[];
+    missions: string[];
+  };
+  mostApprovedMissions: number;
+}
+
+export interface MarketSummary {
+  version: 1;
+  partyId: string;
+  partyName: string;
+  currency: "virtual_SEK";
+  results: FinalResults;
+}
+
 export interface GameSummary {
   id: string;
   name: string;
@@ -45,6 +71,7 @@ export interface PublicSnapshot {
   standings: Standing[];
   announcedGames: GameSummary[];
   revealedMissions: RevealedMission[];
+  finalResults: FinalResults | null;
 }
 
 export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {

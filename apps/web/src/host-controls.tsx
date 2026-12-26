@@ -7,6 +7,7 @@ import type {
   GameSummary,
   HostSnapshot,
   MarketNews,
+  MarketSummary,
 } from "@nyarsborsen/shared/live";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -190,6 +191,109 @@ function StatusControl({
       )}
       {party.state === "lobby" && snapshot.participants.length === 0 && (
         <p>Minst en deltagare behöver gå med.</p>
+      )}
+      {feedback}
+    </ControlPanel>
+  );
+}
+
+function ClosingControl({
+  snapshot,
+  request,
+  refresh,
+  enabled,
+}: HostControlProps) {
+  const { party, finalResults } = snapshot;
+  const { busy, run, feedback } = useHostCommand();
+  const [pending, setPending] = useState<{
+    expectedRevision: number;
+    idempotencyKey: string;
+  }>();
+  if (party.state === "lobby") return null;
+
+  async function download() {
+    const summary = await request<MarketSummary>("market/export", undefined);
+    const file = new Blob([JSON.stringify(summary, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "nyarsborsen-slutresultat.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  if (party.state === "closed" || party.state === "archived") {
+    return (
+      finalResults && (
+        <ControlPanel title="Slutresultat">
+          <p>Slutkurserna och utmärkelserna visas på börstavlan.</p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(download)}
+          >
+            Hämta slutresultat (JSON)
+          </button>
+          {feedback}
+        </ControlPanel>
+      )
+    );
+  }
+
+  const isStale = pending && pending.expectedRevision !== party.revision;
+  return (
+    <ControlPanel title="Stängning">
+      {pending ? (
+        <div className="host-confirm">
+          <p>
+            Handeln stängs permanent. Slutkurser och placeringar låses och
+            utmärkelserna visas på TV.
+          </p>
+          {isStale && (
+            <p role="status">
+              Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
+            </p>
+          )}
+          <div className="lobby-actions">
+            <button
+              type="button"
+              disabled={!enabled || busy || isStale}
+              onClick={() =>
+                void run(async () => {
+                  await request("market/close", pending);
+                  setPending(undefined);
+                  refresh();
+                }, "Börsen stängdes.")
+              }
+            >
+              Bekräfta stängning
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPending(undefined)}
+            >
+              Avbryt
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={!enabled || busy}
+          onClick={() =>
+            setPending({
+              expectedRevision: party.revision,
+              idempotencyKey: commandKey(),
+            })
+          }
+        >
+          Stäng börsen
+        </button>
       )}
       {feedback}
     </ControlPanel>
@@ -726,6 +830,7 @@ export function HostControls(props: HostControlProps) {
   return (
     <div className="lobby-stack host-controls">
       <StatusControl {...props} />
+      <ClosingControl {...props} />
       <ActivityControl {...props} />
       {party.state === "halted" && <CorrectionControl {...props} />}
       <RuleControl {...props} />

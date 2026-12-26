@@ -494,3 +494,91 @@ main.tv-board {
     animation: none;
   }
 }
+
+.tv-ceremony {
+  display: grid;
+  align-content: start;
+  gap: clamp(0.85rem, 1.4vw, 1.8rem);
+}
+
+.tv-ceremony .tv-final {
+  min-height: 0;
+}
+
+.tv-ceremony-awards > h2 {
+  margin-bottom: 0.6em;
+  color: var(--tv-gold);
+}
+
+.tv-awards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.85rem, 1.4vw, 1.8rem);
+}
+
+.tv-award {
+  border-top: 3px solid var(--tv-gold);
+  animation: tv-award-reveal 500ms ease-out both;
+}
+
+.tv-award h3 {
+  margin: 0 0 0.45em;
+  overflow-wrap: anywhere;
+}
+
+.tv-award ul,
+.tv-retrospective ol {
+  list-style: none;
+}
+
+.tv-award li {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.3rem, 1.65vw, 2.15rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.tv-board .tv-award-value {
+  margin-top: 0.55em;
+  color: var(--tv-gold);
+  overflow-wrap: anywhere;
+}
+
+.tv-retrospective ol {
+  margin-top: 0.9em;
+}
+
+.tv-retrospective li {
+  display: flex;
+  gap: 0.75em;
+  padding: 0.6em 0;
+  border-top: 1px solid var(--tv-line);
+  overflow-wrap: anywhere;
+}
+
+.tv-retrospective time {
+  color: var(--tv-muted);
+}
+
+@keyframes tv-award-reveal {
+  from {
+    opacity: 0.25;
+    transform: translateY(0.35em);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 720px) {
+  .tv-awards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-award {
+    animation: none;
+  }
+}
