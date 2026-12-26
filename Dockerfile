@@ -9,7 +9,8 @@ RUN npm ci --no-audit --no-fund \
     && cp -a node_modules /runtime/ \
     && cp -a apps/server/package.json apps/server/dist /runtime/apps/server/ \
     && cp -a apps/web/package.json apps/web/dist /runtime/apps/web/ \
-    && cp -a packages/shared/package.json packages/shared/dist /runtime/packages/shared/
+    && cp -a packages/shared/package.json packages/shared/dist /runtime/packages/shared/ \
+    && chmod -R a+rX /runtime
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app

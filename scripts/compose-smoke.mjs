@@ -165,6 +165,9 @@ try {
   console.log(
     "Compose health, loopback bind, LAN join QR, and persistence verified.",
   );
+} catch (error) {
+  console.error(compose("logs", "--no-color", "--tail", "40", "app"));
+  throw error;
 } finally {
   // This project and its volume exist only for this simulated party.
   compose("down", "--volumes", "--rmi", "local");
