@@ -90,6 +90,16 @@ snapshot on reconnect and ignore older revisions. Public snapshots include
 company quotes, recent news, chart history and aggregate standings. Only
 player-scoped snapshots include personal cash and individual holdings.
 
+## Market closing
+
+The host confirms against the displayed revision. Closing an open or halted
+market commits its terminal state, one public event, and an immutable snapshot
+of official quotes, aggregate portfolio values, and all tied award winners
+in the same SQLite transaction. Company growth is ranked by exact ratios and
+portfolio values are compared as integers. The TV displays the stored results
+with public event history. Only the authenticated host can download the JSON
+summary, which uses integer minor units and excludes private mission records.
+
 ## Proposed defaults
 
 This is a starting point for Codex; keep it simple for a one-night party.

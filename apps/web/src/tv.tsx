@@ -1,5 +1,6 @@
 import type { PublicParty } from "@nyarsborsen/shared/lobby";
 import type {
+  FinalResults,
   MarketHistory,
   MarketNews,
   PublicSnapshot,
@@ -331,17 +332,19 @@ function QuoteBoard({
 function StandingsBoard({
   standings,
   final = false,
+  pageSize = quotesPerPage,
 }: {
   standings: Standing[];
   final?: boolean;
+  pageSize?: number;
 }) {
   const ranked = rankStandings(standings);
   const pageCount = final
-    ? Math.max(1, Math.ceil(standings.length / quotesPerPage))
+    ? Math.max(1, Math.ceil(standings.length / pageSize))
     : 1;
   const { page, step } = useRotation(pageCount);
   const rows = final
-    ? ranked.slice(page * quotesPerPage, (page + 1) * quotesPerPage)
+    ? ranked.slice(page * pageSize, (page + 1) * pageSize)
     : ranked.slice(0, 5);
 
   return (
@@ -402,6 +405,120 @@ function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
             <p>{nextGame.name}</p>
           </section>
         )}
+      </div>
+    </div>
+  );
+}
+
+function AwardCard({
+  title,
+  companyIds,
+  companies,
+  value,
+}: {
+  title: string;
+  companyIds: string[];
+  companies: FinalResults["companies"];
+  value: string;
+}) {
+  const pageSize = 3;
+  const pageCount = Math.max(1, Math.ceil(companyIds.length / pageSize));
+  const { page, step } = useRotation(pageCount);
+  const names = new Map(companies.map(({ id, name }) => [id, name]));
+  const ids = companyIds.slice(page * pageSize, (page + 1) * pageSize);
+
+  return (
+    <section className="tv-panel tv-award">
+      <h3>{title}</h3>
+      {ids.length > 0 ? (
+        <ul role="list">
+          {ids.map((id) => (
+            <li key={id}>{names.get(id)}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="tv-muted">Ingen vinnare</p>
+      )}
+      <p className="tv-award-value">
+        {value}
+        {companyIds.length > 1 && " · Delad utmärkelse"}
+      </p>
+      <Pager page={page} pageCount={pageCount} step={step} />
+    </section>
+  );
+}
+
+function Retrospective({ news }: { news: MarketNews[] }) {
+  const pageSize = 4;
+  const pageCount = Math.max(1, Math.ceil(news.length / pageSize));
+  const { page, step } = useRotation(pageCount);
+  const items = news.slice(page * pageSize, (page + 1) * pageSize);
+
+  return (
+    <section className="tv-panel tv-retrospective">
+      <h2>Kvällens börshändelser</h2>
+      <ol role="list">
+        {items.map((item) => (
+          <li key={item.id}>
+            <time dateTime={item.createdAt}>
+              {newsTime.format(new Date(item.createdAt))}
+            </time>
+            <span>{item.reason}</span>
+          </li>
+        ))}
+      </ol>
+      <Pager page={page} pageCount={pageCount} step={step} />
+    </section>
+  );
+}
+
+function FinalCeremony({
+  results,
+  news,
+}: {
+  results: FinalResults;
+  news: MarketNews[];
+}) {
+  const { awards, companies, standings, mostApprovedMissions } = results;
+  const topInvestor = standings[0];
+  const topGrowth = companies.find(({ id }) => id === awards.growth[0]);
+
+  return (
+    <div className="tv-ceremony">
+      <section className="tv-ceremony-awards" aria-labelledby="award-ceremony">
+        <h2 id="award-ceremony">Prisceremoni</h2>
+        <div className="tv-awards">
+          <AwardCard
+            title="Årets investerare"
+            companyIds={awards.investor}
+            companies={companies}
+            value={
+              topInvestor
+                ? `${tvMoney(topInvestor.netValue)} virtuella SEK`
+                : ""
+            }
+          />
+          <AwardCard
+            title="Kvällens kursraket"
+            companyIds={awards.growth}
+            companies={companies}
+            value={
+              topGrowth
+                ? priceMove(topGrowth.initialQuote, topGrowth.quote).label
+                : ""
+            }
+          />
+          <AwardCard
+            title="Flest godkända uppdrag"
+            companyIds={awards.missions}
+            companies={companies}
+            value={String(mostApprovedMissions)}
+          />
+        </div>
+      </section>
+      <div className="tv-final">
+        <StandingsBoard standings={standings} final pageSize={4} />
+        <Retrospective news={news} />
       </div>
     </div>
   );
@@ -472,6 +589,8 @@ export function TvDashboard() {
         ) : snapshot && party ? (
           party.state === "lobby" ? (
             <LobbyBoard party={party} />
+          ) : snapshot.finalResults ? (
+            <FinalCeremony results={snapshot.finalResults} news={news} />
           ) : party.state === "closed" || party.state === "archived" ? (
             <div className="tv-final">
               <StandingsBoard standings={standings} final />
@@ -484,7 +603,7 @@ export function TvDashboard() {
           <p className="tv-empty">Hämtar sällskapet…</p>
         )}
       </div>
-      {party && (
+      {party && !snapshot?.finalResults && (
         <NewsTicker key={news[0]?.id} news={news} companies={party.companies} />
       )}
     </main>

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Repository } from "../db/repository.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireRoleSession } from "../lobby/session.js";
+import { createClosingService } from "./closing.js";
 import { previewCorrection, settleCorrection } from "./corrections.js";
 import { createGame, listGames, previewGame, settleGame } from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
@@ -17,6 +18,8 @@ export function registerMarketRoutes(
   db: DatabaseSync,
   repository: Repository,
 ) {
+  const closing = createClosingService(db);
+
   function asHost<T>(
     partyId: string,
     authorization: string | undefined,
@@ -32,6 +35,30 @@ export function registerMarketRoutes(
       changeMarketStatus(db, partyId, request.body),
     );
   });
+
+  app.post<{ Params: PartyParams }>("/:partyId/market/close", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () =>
+      closing.close(repository.forParty(partyId), request.body),
+    );
+  });
+
+  app.get<{ Params: PartyParams }>(
+    "/:partyId/market/export",
+    (request, reply) => {
+      const { partyId } = request.params;
+      const exportData = asHost(partyId, request.headers.authorization, () =>
+        closing.export(repository.forParty(partyId)),
+      );
+      return reply
+        .header(
+          "Content-Disposition",
+          'attachment; filename="nyarsborsen-slutresultat.json"',
+        )
+        .type("application/json")
+        .send(exportData);
+    },
+  );
 
   app.post<{ Params: PartyParams }>("/:partyId/market/rules", (request) => {
     const { partyId } = request.params;
