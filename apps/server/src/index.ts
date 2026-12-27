@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
 import { openDatabase } from "./db/database.js";
+import { readRateLimitConfig } from "./lobby/rate-limit.js";
 
 const development = process.argv.includes("--dev");
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -12,13 +13,19 @@ const databasePath = resolve(
 );
 
 async function start() {
+  const rateLimitConfig = readRateLimitConfig();
   const database = openDatabase(databasePath);
-  const app = createApp(development ? undefined : webRoot, database, {
-    hostSecret: process.env.HOST_SECRET,
-    publicBaseUrl:
-      process.env.PUBLIC_BASE_URL ??
-      `http://127.0.0.1:${development ? 5173 : (process.env.PORT ?? "3000")}`,
-  });
+  const app = createApp(
+    development ? undefined : webRoot,
+    database,
+    {
+      hostSecret: process.env.HOST_SECRET,
+      publicBaseUrl:
+        process.env.PUBLIC_BASE_URL ??
+        `http://127.0.0.1:${development ? 5173 : (process.env.PORT ?? "3000")}`,
+    },
+    rateLimitConfig,
+  );
 
   try {
     const address = await app.listen({

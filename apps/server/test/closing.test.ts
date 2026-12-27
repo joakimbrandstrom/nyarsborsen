@@ -153,6 +153,15 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
 
     const before = await snapshot(app, path);
     expect(before.finalResults).toBeNull();
+    const archivePath = `${path}/archive`;
+    expect(
+      (
+        await post(app, archivePath, host.token, {
+          expectedRevision: before.party.revision,
+          idempotencyKey: "too-early-archive",
+        })
+      ).json(),
+    ).toMatchObject({ error: "archive_unavailable" });
     const close = {
       expectedRevision: before.party.revision,
       idempotencyKey: "test-close",
@@ -180,9 +189,14 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
       error: "stale_market_revision",
     });
 
-    const response = await post(app, closePath, host.token, close);
+    const [response, concurrentRetry] = await Promise.all([
+      post(app, closePath, host.token, close),
+      post(app, closePath, host.token, close),
+    ]);
     expect(response.statusCode).toBe(200);
     const results = response.json<FinalResults>();
+    expect(concurrentRetry.statusCode).toBe(200);
+    expect(concurrentRetry.json()).toEqual(results);
     expect(results.revision).toBe(before.party.revision + 1);
     expect(results.standings.map(({ netValue }) => netValue)).toEqual([
       "1003000",
@@ -306,6 +320,57 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
       results,
     });
     expect(exported.body).not.toContain(firstMission.content);
+
+    const archive = {
+      expectedRevision: results.revision,
+      idempotencyKey: "test-archive",
+    };
+    expect(
+      (await post(app, archivePath, first.token, archive)).statusCode,
+    ).toBe(403);
+    expect(
+      (await post(app, archivePath, foreignHost.token, archive)).statusCode,
+    ).toBe(401);
+    expect((await post(app, archivePath, undefined, archive)).statusCode).toBe(
+      401,
+    );
+    const staleArchive = await post(app, archivePath, host.token, {
+      ...archive,
+      expectedRevision: results.revision - 1,
+      idempotencyKey: "stale-archive",
+    });
+    expect(staleArchive.statusCode).toBe(409);
+    expect(staleArchive.json()).toMatchObject({
+      error: "stale_market_revision",
+    });
+
+    const [archived, concurrentArchiveRetry] = await Promise.all([
+      post(app, archivePath, host.token, archive),
+      post(app, archivePath, host.token, archive),
+    ]);
+    expect(archived.statusCode).toBe(200);
+    expect(concurrentArchiveRetry.statusCode).toBe(200);
+    expect(concurrentArchiveRetry.json()).toEqual(archived.json());
+    expect(archived.json()).toEqual({
+      state: "archived",
+      revision: results.revision + 1,
+    });
+    const conflictingArchiveRetry = await post(app, archivePath, host.token, {
+      ...archive,
+      expectedRevision: results.revision + 1,
+    });
+    expect(conflictingArchiveRetry.statusCode).toBe(409);
+    expect(conflictingArchiveRetry.json()).toMatchObject({
+      error: "request_conflict",
+    });
+    expect((await snapshot(app, path)).party.state).toBe("archived");
+    expect(
+      app.db
+        ?.prepare(
+          "SELECT COUNT(*) AS count FROM market_events WHERE party_id = ? AND idempotency_key = 'archive:test-archive'",
+        )
+        .get(host.party.id)?.count,
+    ).toBe(1);
   } finally {
     await app.close();
     await rm(directory, { recursive: true, force: true });
