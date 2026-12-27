@@ -376,4 +376,136 @@ describe("party lobby HTTP contracts", () => {
     expect(recovered.token).not.toBe(host.token);
     expect(recovered.party.id).toBe(host.party.id);
   });
+
+  it("throttles repeated unauthenticated join attempts", async () => {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const response = await joinRequest("ABC234", "Frost", "Frost AB");
+      expect(response.statusCode).toBe(404);
+    }
+
+    const limited = await app.inject({
+      method: "POST",
+      url: `${endpoint}/%6Aoin`,
+      payload: {
+        joinCode: "ABC234",
+        name: "Frost",
+        companyName: "Frost AB",
+      },
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers["retry-after"]).toBeDefined();
+    expect(limited.json()).toMatchObject({ error: "rate_limited" });
+  });
+
+  it("applies the strict recovery limit to unauthenticated requests", async () => {
+    const host = await createParty("Återbörsen");
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await app.inject({
+        method: "POST",
+        url: `${endpoint}/recover`,
+        payload: { joinCode: host.party.joinCode },
+      });
+      expect(response.statusCode).toBe(401);
+    }
+
+    const limited = await app.inject({
+      method: "POST",
+      url: `${endpoint}/recover`,
+      payload: { joinCode: host.party.joinCode },
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ error: "rate_limited" });
+  });
+
+  it("throttles repeated mutation commands even when they are unauthorized", async () => {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const response = await app.inject({
+        method: "POST",
+        url: `${endpoint}/unknown-party/market/status`,
+        payload: {},
+      });
+      expect(response.statusCode).toBe(401);
+    }
+
+    const limited = await app.inject({
+      method: "POST",
+      url: `${endpoint}/unknown-party/market/status`,
+      payload: {},
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ error: "rate_limited" });
+  });
+
+  it("restores a consistent party from a SQLite online backup", async () => {
+    const host = await createParty("Backupbörsen");
+    const player = await joinParty(
+      host.party.joinCode,
+      "Snöfall",
+      "Snöfall AB",
+    );
+    const seller = await joinParty(
+      host.party.joinCode,
+      "Norrsken",
+      "Norrsken AB",
+    );
+    const base = `${endpoint}/${host.party.id}`;
+    const opened = await app.inject({
+      method: "POST",
+      url: `${base}/market/status`,
+      headers: auth(host.token),
+      payload: { state: "open", idempotencyKey: "backup-open" },
+    });
+    expect(opened.statusCode).toBe(200);
+    const trade = await app.inject({
+      method: "POST",
+      url: `${base}/trades`,
+      headers: auth(player.token),
+      payload: {
+        companyId: seller.player.company.id,
+        side: "buy",
+        quantity: 1,
+        expectedQuote: seller.player.company.quote,
+        expectedQuoteRevision: seller.player.company.quoteRevision,
+        idempotencyKey: "backup-trade",
+      },
+    });
+    expect(trade.statusCode).toBe(200);
+    const before = await app.inject({
+      url: `${base}/snapshot/public`,
+    });
+    const beforePortfolio = await app.inject({
+      url: `${base}/portfolio`,
+      headers: auth(player.token),
+    });
+    const beforeHost = await app.inject({
+      url: `${base}/host`,
+      headers: auth(host.token),
+    });
+    const backupPath = join(directory, "backup.sqlite");
+    const escapedPath = backupPath.replaceAll("'", "''");
+    app.db?.exec(`VACUUM INTO '${escapedPath}'`);
+
+    await app.close();
+    app = createApp(undefined, openDatabase(backupPath), supportConfig);
+    const restoredSnapshot = await app.inject({
+      url: `${base}/snapshot/public`,
+    });
+    const restoredPortfolio = await app.inject({
+      url: `${base}/portfolio`,
+      headers: auth(player.token),
+    });
+    const restoredHost = await app.inject({
+      url: `${base}/host`,
+      headers: auth(host.token),
+    });
+
+    expect(restoredSnapshot.statusCode).toBe(200);
+    expect(restoredSnapshot.json()).toEqual(before.json());
+    expect(restoredPortfolio.statusCode).toBe(200);
+    expect(restoredPortfolio.json()).toEqual(beforePortfolio.json());
+    expect(restoredHost.statusCode).toBe(200);
+    expect(restoredHost.json<LobbyHost>().party).toEqual(
+      beforeHost.json<LobbyHost>().party,
+    );
+  });
 });

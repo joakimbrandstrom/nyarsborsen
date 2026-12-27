@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import fastifyStatic from "@fastify/static";
 import { appRoutes, type HealthResponse } from "@nyarsborsen/shared";
 import Fastify from "fastify";
+import { defaultRateLimits, type RateLimitConfig } from "./lobby/rate-limit.js";
 import { registerLobbyRoutes } from "./lobby/routes.js";
 import type { LobbyConfig } from "./lobby/service.js";
 
@@ -15,6 +16,7 @@ export function createApp(
   webRoot?: string,
   database?: DatabaseSync,
   lobbyConfig: LobbyConfig = {},
+  rateLimitConfig: RateLimitConfig = defaultRateLimits,
 ) {
   const app = Fastify();
 
@@ -22,10 +24,9 @@ export function createApp(
     app.decorate("db", database);
     app.addHook("onClose", async () => database.close());
     app.register(
-      async (scope) => registerLobbyRoutes(scope, database, lobbyConfig),
-      {
-        prefix: "/api/parties",
-      },
+      async (scope) =>
+        registerLobbyRoutes(scope, database, lobbyConfig, rateLimitConfig),
+      { prefix: "/api/parties" },
     );
   }
 

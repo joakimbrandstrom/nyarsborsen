@@ -164,4 +164,83 @@ describe("trading HTTP contracts", () => {
     });
     expect(portfolio.json()).toMatchObject({ cash: 1_000_000, holdings: [] });
   });
+
+  it("rejects malformed trades and rejects a replay key reused for another order", async () => {
+    const { app, base, buyer, command, db } = world;
+    const trade = (payload: unknown) =>
+      app.inject({
+        method: "POST",
+        url: `${base}/trades`,
+        headers: authorization(buyer.token),
+        payload,
+      });
+
+    expect((await trade({ ...command, quantity: 0 })).statusCode).toBe(400);
+    expect(
+      (await trade({ ...command, expectedQuoteRevision: 1.5 })).statusCode,
+    ).toBe(400);
+    expect((await trade(null)).statusCode).toBe(400);
+
+    const committed = await trade(command);
+    expect(committed.statusCode).toBe(200);
+    const conflictingReplay = await trade({ ...command, quantity: 3 });
+    expect(conflictingReplay.statusCode).toBe(409);
+    expect(conflictingReplay.json()).toMatchObject({
+      error: "request_conflict",
+    });
+    expect(
+      db.prepare("SELECT COUNT(*) AS count FROM trades").get()?.count,
+    ).toBe(1);
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM cash_entries WHERE kind = 'trade'",
+        )
+        .get()?.count,
+    ).toBe(1);
+  });
+
+  it("keeps trade cash, holdings and ledger consistent for concurrent retries", async () => {
+    const { app, base, buyer, command, db } = world;
+    const buy = () =>
+      app.inject({
+        method: "POST",
+        url: `${base}/trades`,
+        headers: authorization(buyer.token),
+        payload: command,
+      });
+
+    const [first, retry] = await Promise.all([buy(), buy()]);
+    expect(first.statusCode).toBe(200);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toEqual(first.json());
+    expect(
+      db.prepare("SELECT COUNT(*) AS count FROM trades").get()?.count,
+    ).toBe(1);
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM cash_entries WHERE kind = 'trade'",
+        )
+        .get()?.count,
+    ).toBe(1);
+    expect(
+      db
+        .prepare(
+          "SELECT quantity FROM holdings WHERE party_id = ? AND participant_id = ? AND company_id = ?",
+        )
+        .get(
+          world.host.party.id,
+          buyer.session.participantId,
+          command.companyId,
+        )?.quantity,
+    ).toBe(command.quantity);
+    expect(
+      db
+        .prepare(
+          "SELECT SUM(delta) AS cash FROM cash_entries WHERE party_id = ? AND participant_id = ?",
+        )
+        .get(world.host.party.id, buyer.session.participantId)?.cash,
+    ).toBe(980_000);
+  });
 });
