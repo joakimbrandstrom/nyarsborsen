@@ -136,6 +136,15 @@ discarding the source. Backups contain personal display names, game history and
 token hashes and therefore need restricted offline storage. See the README
 recovery steps.
 
+## Self-hosted image
+
+The multi-stage Node.js image builds the locked npm workspaces and ships the
+compiled Fastify server, static UI, and runtime dependencies. Compose runs
+Node directly as an unprivileged user, checks the local HTTP health
+endpoint, and mounts its named SQLite volume at `/data`. The host
+publishes the port on loopback by default. A trusted LAN deployment can
+select its host IP and port independently of the internal port.
+
 ## Proposed defaults
 
 This is a starting point for Codex; keep it simple for a one-night party.
