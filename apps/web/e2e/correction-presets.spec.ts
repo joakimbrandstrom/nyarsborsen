@@ -1,156 +1,17 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
-
-const repositoryRoot = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
-let serverUrl = "";
-let databaseDirectory = "";
-let hostSecret = "";
-let serverProcess: ChildProcess | undefined;
-let serverStartError: Error | undefined;
-
-async function reservePort(): Promise<number> {
-  const listener = createServer();
-  await new Promise<void>((resolveListen, reject) => {
-    listener.once("error", reject);
-    listener.listen(0, "127.0.0.1", resolveListen);
-  });
-  const address = listener.address();
-  if (!address || typeof address === "string") {
-    throw new Error("Could not reserve a local port for the test server.");
-  }
-  await new Promise<void>((resolveClose, reject) => {
-    listener.close((error) => (error ? reject(error) : resolveClose()));
-  });
-  return address.port;
-}
-
-function startServer(port: number): ChildProcess {
-  serverStartError = undefined;
-  const child = spawn(
-    process.execPath,
-    [join(repositoryRoot, "apps/server/dist/index.js")],
-    {
-      cwd: repositoryRoot,
-      env: {
-        PATH: process.env.PATH ?? "",
-        HOST: "127.0.0.1",
-        PORT: String(port),
-        DB_PATH: join(databaseDirectory, "correction-presets.sqlite"),
-        HOST_SECRET: hostSecret,
-        PUBLIC_BASE_URL: serverUrl,
-      },
-      stdio: "ignore",
-    },
-  );
-  child.once("error", (error) => {
-    serverStartError = error;
-  });
-  return child;
-}
-
-function requireServer(): ChildProcess {
-  if (!serverProcess) throw new Error("Test server was not started.");
-  return serverProcess;
-}
-
-async function waitForServer(child: ChildProcess): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  let lastFailure = "no health response";
-
-  while (Date.now() < deadline) {
-    if (serverStartError) {
-      throw new Error(
-        `Could not start the test server: ${serverStartError.message}`,
-      );
-    }
-    if (child.exitCode !== null || child.signalCode !== null) {
-      throw new Error(
-        `Test server exited before becoming healthy (code ${child.exitCode}, signal ${child.signalCode}).`,
-      );
-    }
-    try {
-      const response = await fetch(new URL("/health", serverUrl), {
-        signal: AbortSignal.timeout(500),
-      });
-      if (response.ok) return;
-      lastFailure = `health endpoint returned HTTP ${response.status}`;
-    } catch (error) {
-      lastFailure =
-        error instanceof Error ? error.message : "health request failed";
-    }
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
-  }
-
-  throw new Error(`Test server did not become healthy: ${lastFailure}.`);
-}
-
-async function stopServer(child: ChildProcess): Promise<void> {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null)
-    return;
-  const exited = new Promise<{
-    code: number | null;
-    signal: NodeJS.Signals | null;
-  }>((resolveExit) => {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      resolveExit({ code: child.exitCode, signal: child.signalCode });
-      return;
-    }
-    child.once("exit", (code, signal) => resolveExit({ code, signal }));
-  });
-  child.kill("SIGTERM");
-  let forced = false;
-  const escalation = setTimeout(() => {
-    forced = true;
-    child.kill("SIGKILL");
-  }, 5_000);
-  try {
-    const result = await exited;
-    if (!forced && (result.code !== 0 || result.signal !== null)) {
-      throw new Error(
-        `Test server did not stop cleanly (code ${result.code}, signal ${result.signal}).`,
-      );
-    }
-  } finally {
-    clearTimeout(escalation);
-  }
-  if (forced) {
-    throw new Error("Test server did not stop gracefully after SIGTERM.");
-  }
-}
-
-async function openPage(page: Page, path: string): Promise<void> {
-  const response = await page.goto(new URL(path, serverUrl).toString(), {
-    waitUntil: "domcontentloaded",
-  });
-  expect(response?.ok()).toBe(true);
-}
+import { expect, test } from "@playwright/test";
+import {
+  getHostSecret,
+  openPage,
+  startTestServer,
+  stopTestServer,
+} from "./test-server.js";
 
 test.beforeAll(async () => {
-  databaseDirectory = await mkdtemp(join(tmpdir(), "nyarsborsen-presets-"));
-  const port = await reservePort();
-  serverUrl = `http://127.0.0.1:${port}`;
-  hostSecret = randomBytes(32).toString("base64url");
-  serverProcess = startServer(port);
-  await waitForServer(requireServer());
+  await startTestServer("correction-presets.sqlite");
 });
 
 test.afterAll(async () => {
-  try {
-    if (serverProcess) await stopServer(serverProcess);
-  } finally {
-    if (databaseDirectory) {
-      await rm(databaseDirectory, { recursive: true, force: true });
-    }
-  }
+  await stopTestServer();
 });
 
 test("course presets fill the editable impact, respect bounds, and keep preview/confirmation semantics", async ({
@@ -168,7 +29,7 @@ test("course presets fill the editable impact, respect bounds, and keep preview/
     await test.step("create a party, join one fictional player, and narrow the impact bounds", async () => {
       await openPage(hostPage, "/host");
       await hostPage.getByLabel("Sällskapets namn").fill("Pressträning AB");
-      await hostPage.getByLabel("Värdlösenord").fill(hostSecret);
+      await hostPage.getByLabel("Värdlösenord").fill(getHostSecret());
       await hostPage.getByRole("button", { name: "Skapa sällskap" }).click();
       await expect(
         hostPage.getByRole("heading", { name: "Deltagare" }),
