@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  companyAwardWinners,
+  companyCeoName,
+  investorAwardNames,
   marketMovers,
   priceMove,
   rankStandings,
   sparkline,
+  standingInvestorName,
   tvMoney,
 } from "../src/tv-data.js";
 
@@ -22,6 +26,7 @@ describe("TV market formatting", () => {
     const companies = [12500, 6000, 10000].map((quote) => ({
       id: String(quote),
       name: String(quote),
+      ceoName: `Vd ${quote}`,
       initialQuote: 10000,
       quote,
       quoteRevision: 1,
@@ -32,9 +37,102 @@ describe("TV market formatting", () => {
     const standings = ["90000", "90000", "60000"].map((netValue, index) => ({
       companyId: String(index),
       companyName: String(index),
+      investorName: `Investerare ${index}`,
       netValue,
     }));
     expect(rankStandings(standings).map(({ rank }) => rank)).toEqual([1, 1, 3]);
+  });
+
+  it("keeps company CEO labels and investor names separate, including legacy results", () => {
+    const results = {
+      awards: {
+        investor: ["company-a"],
+        investorNames: ["Snöflingan"],
+        growth: ["company-a"],
+        missions: [],
+      },
+      standings: [
+        {
+          companyId: "company-a",
+          companyName: "Flinga AB",
+          investorName: "Snöflingan",
+          netValue: "1003000",
+        },
+      ],
+      companies: [
+        {
+          id: "company-a",
+          name: "Flinga AB",
+          ceoName: "Snöflingan",
+          initialQuote: 10000,
+          quote: 11500,
+          quoteRevision: 1,
+        },
+      ],
+    };
+    expect(companyCeoName(results.companies[0]!)).toBe("Snöflingan");
+    expect(standingInvestorName(results.standings[0]!)).toBe("Snöflingan");
+    expect(investorAwardNames(results)).toEqual(["Snöflingan"]);
+    expect(companyAwardWinners(["company-a"], results.companies)).toEqual([
+      { name: "Flinga AB", detail: "Vd: Snöflingan" },
+    ]);
+
+    const legacyResults = {
+      awards: { investor: ["company-a"], growth: ["company-a"], missions: [] },
+      standings: [
+        {
+          companyId: "company-a",
+          companyName: "Flinga AB",
+          investorName: "Snöflingan",
+          netValue: "1003000",
+        },
+      ],
+      companies: results.companies,
+    };
+    expect(investorAwardNames(legacyResults)).toEqual(["Snöflingan"]);
+
+    expect(
+      investorAwardNames({
+        ...results,
+        awards: {
+          ...results.awards,
+          investorNames: ["Fel antal", "Extra namn"],
+        },
+      }),
+    ).toEqual(["Snöflingan"]);
+    expect(
+      investorAwardNames({
+        ...results,
+        awards: { ...results.awards, investorNames: ["Fel namn"] },
+      }),
+    ).toEqual(["Snöflingan"]);
+
+    const rawLegacyResults = {
+      awards: { investor: ["company-a"], growth: ["company-a"], missions: [] },
+      standings: [
+        {
+          companyId: "company-a",
+          companyName: "Flinga AB",
+          netValue: "1003000",
+        },
+      ],
+      companies: [
+        {
+          id: "company-a",
+          name: "Flinga AB",
+          initialQuote: 10000,
+          quote: 11500,
+          quoteRevision: 1,
+        },
+      ],
+    };
+    expect(standingInvestorName(rawLegacyResults.standings[0]!)).toBe(
+      "Flinga AB",
+    );
+    expect(investorAwardNames(rawLegacyResults)).toEqual(["Flinga AB"]);
+    expect(
+      companyAwardWinners(["company-a"], rawLegacyResults.companies),
+    ).toEqual([{ name: "Flinga AB", detail: "Vd: Flinga AB" }]);
   });
 
   it("renders a flat fallback and scales real price history inside the chart", () => {

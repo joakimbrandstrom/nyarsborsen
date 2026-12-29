@@ -32,6 +32,8 @@ export interface MarketHistory {
 export interface Standing {
   companyId: string;
   companyName: string;
+  /** Public display name of the participant as a personal investor. */
+  investorName: string;
   netValue: string;
 }
 
@@ -41,7 +43,10 @@ export interface FinalResults {
   companies: PublicCompany[];
   standings: Standing[];
   awards: {
+    /** Winning company IDs in standings order, for compatibility with stored results. */
     investor: string[];
+    /** Winning investor display names, aligned with `investor`. */
+    investorNames: string[];
     growth: string[];
     missions: string[];
   };

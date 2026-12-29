@@ -15,6 +15,72 @@ export function tvMoney(minor: number | string): string {
   return `${wholeNumber.format(amount / 100n)},${fraction}`;
 }
 
+export function companyCeoName(company: {
+  name: string;
+  ceoName?: string;
+}): string {
+  return company.ceoName?.trim() || company.name;
+}
+
+export function standingInvestorName(standing: {
+  companyName: string;
+  investorName?: string;
+}): string {
+  return standing.investorName?.trim() || standing.companyName;
+}
+
+export function investorAwardNames(results: {
+  awards: { investor: string[]; investorNames?: string[] };
+  standings: {
+    companyId: string;
+    companyName: string;
+    investorName?: string;
+  }[];
+  companies: { id: string; name: string; ceoName?: string }[];
+}): string[] {
+  const standingsByCompany = new Map(
+    results.standings.map((standing) => [standing.companyId, standing]),
+  );
+  const companiesById = new Map(
+    results.companies.map((company) => [company.id, company]),
+  );
+  const expectedNames = results.awards.investor.map((companyId) => {
+    const standing = standingsByCompany.get(companyId);
+    if (standing) return standingInvestorName(standing);
+    const company = companiesById.get(companyId);
+    return company ? companyCeoName(company) : companyId;
+  });
+  const storedNames = results.awards.investorNames;
+  return Array.isArray(storedNames) &&
+    storedNames.length === expectedNames.length &&
+    storedNames.every(
+      (name, index) =>
+        typeof name === "string" && name === expectedNames[index],
+    )
+    ? (storedNames as string[])
+    : expectedNames;
+}
+
+export interface AwardWinner {
+  name: string;
+  detail?: string;
+}
+
+export function companyAwardWinners(
+  companyIds: readonly string[],
+  companies: readonly { id: string; name: string; ceoName?: string }[],
+): AwardWinner[] {
+  const companiesById = new Map(
+    companies.map((company) => [company.id, company]),
+  );
+  return companyIds.flatMap((companyId) => {
+    const company = companiesById.get(companyId);
+    return company
+      ? [{ name: company.name, detail: `Vd: ${companyCeoName(company)}` }]
+      : [];
+  });
+}
+
 export function priceMove(before: number, after: number) {
   const ratio = (after - before) / before;
   return { ratio, label: signedPercent.format(ratio) };

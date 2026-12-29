@@ -32,10 +32,26 @@ function highestGrowth(companies: readonly PublicCompany[]): string[] {
   return winners;
 }
 
-function topInvestors(standings: readonly Standing[]): string[] {
-  return standings
-    .filter((standing) => standing.netValue === standings[0]?.netValue)
-    .map(({ companyId }) => companyId);
+type StoredCompany = Omit<PublicCompany, "ceoName"> & { ceoName?: unknown };
+type StoredStanding = Omit<Standing, "investorName"> & {
+  investorName?: unknown;
+};
+type StoredResults = Omit<
+  FinalResults,
+  "companies" | "standings" | "awards"
+> & {
+  companies: StoredCompany[];
+  standings: StoredStanding[];
+  awards: Omit<FinalResults["awards"], "investorNames"> & {
+    investorNames?: unknown;
+  };
+};
+
+function topInvestors(standings: readonly Standing[]): Standing[] {
+  const top = standings[0]?.netValue;
+  return top === undefined
+    ? []
+    : standings.filter((standing) => standing.netValue === top);
 }
 
 function missionLeaders(
@@ -81,6 +97,77 @@ export function createClosingService(db: DatabaseSync) {
   const read = db.prepare(`
     SELECT idempotency_key AS key, results_json AS json FROM final_market_results WHERE party_id = ?
   `);
+  const readParticipants = db.prepare(
+    "SELECT id, name FROM participants WHERE party_id = ?",
+  );
+  const readCompanyOwners = db.prepare(
+    "SELECT id, owner_id AS ownerId FROM companies WHERE party_id = ?",
+  );
+
+  function participantNames(partyId: string) {
+    return new Map(
+      (readParticipants.all(partyId) as { id: string; name: string }[]).map(
+        ({ id, name }) => [id, name],
+      ),
+    );
+  }
+
+  function normalizeStored(partyId: string, raw: StoredResults): FinalResults {
+    const names = participantNames(partyId);
+    const owners = new Map(
+      (
+        readCompanyOwners.all(partyId) as {
+          id: string;
+          ownerId: string;
+        }[]
+      ).map(({ id, ownerId }) => [id, ownerId]),
+    );
+    const companies = raw.companies.map((company) => ({
+      ...company,
+      ceoName:
+        typeof company.ceoName === "string" && company.ceoName.trim()
+          ? company.ceoName
+          : (names.get(owners.get(company.id) ?? "") ?? company.name),
+    }));
+    const standings = raw.standings.map((standing) => ({
+      ...standing,
+      investorName:
+        typeof standing.investorName === "string" &&
+        standing.investorName.trim()
+          ? standing.investorName
+          : (names.get(owners.get(standing.companyId) ?? "") ??
+            standing.companyName),
+    }));
+    const standingsByCompany = new Map(
+      standings.map((standing) => [standing.companyId, standing]),
+    );
+    const companiesById = new Map(
+      companies.map((company) => [company.id, company]),
+    );
+    const expectedInvestorNames = raw.awards.investor.map(
+      (companyId) =>
+        standingsByCompany.get(companyId)?.investorName ??
+        companiesById.get(companyId)?.ceoName ??
+        companiesById.get(companyId)?.name ??
+        companyId,
+    );
+    const storedInvestorNames = raw.awards.investorNames;
+    const investorNames: string[] =
+      Array.isArray(storedInvestorNames) &&
+      storedInvestorNames.length === expectedInvestorNames.length &&
+      storedInvestorNames.every(
+        (name, index) =>
+          typeof name === "string" && name === expectedInvestorNames[index],
+      )
+        ? (storedInvestorNames as string[])
+        : expectedInvestorNames;
+    return {
+      ...raw,
+      companies,
+      standings,
+      awards: { ...raw.awards, investorNames },
+    };
+  }
 
   function readStored(partyId: string) {
     const stored = read.get(partyId) as
@@ -88,7 +175,10 @@ export function createClosingService(db: DatabaseSync) {
     return (
       stored && {
         key: stored.key,
-        results: JSON.parse(stored.json) as FinalResults,
+        results: normalizeStored(
+          partyId,
+          JSON.parse(stored.json) as StoredResults,
+        ),
       }
     );
   }
@@ -139,16 +229,19 @@ export function createClosingService(db: DatabaseSync) {
         }
 
         const records = scoped.listCompanies();
-        const companies = records.map(
-          ({ id, name, initialQuote, quote, quoteRevision }) => ({
+        const names = participantNames(party.id);
+        const companies: PublicCompany[] = records.map(
+          ({ id, ownerId, name, initialQuote, quote, quoteRevision }) => ({
             id,
             name,
+            ceoName: names.get(ownerId) ?? name,
             initialQuote,
             quote,
             quoteRevision,
           }),
         );
         const standings = readStandings(party.id, records);
+        const investorWinners = topInvestors(standings);
         const { mostApprovedMissions, winners } = missionLeaders(
           db,
           party.id,
@@ -160,7 +253,10 @@ export function createClosingService(db: DatabaseSync) {
           companies,
           standings,
           awards: {
-            investor: topInvestors(standings),
+            investor: investorWinners.map(({ companyId }) => companyId),
+            investorNames: investorWinners.map(
+              ({ investorName }) => investorName,
+            ),
             growth: highestGrowth(companies),
             missions: winners,
           },

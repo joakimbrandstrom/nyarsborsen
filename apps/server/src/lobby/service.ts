@@ -46,6 +46,9 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
   ): PublicParty {
     const joinUrl = new URL("/play", party.publicBaseUrl ?? fallbackBaseUrl);
     joinUrl.searchParams.set("code", party.joinCode);
+    const participantNames = new Map(
+      scoped.listParticipants().map(({ id, name }) => [id, name]),
+    );
     return {
       id: party.id,
       name: party.name,
@@ -57,9 +60,10 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
       marketRules: readMarketRules(party.rulesJson),
       companies: scoped
         .listCompanies()
-        .map(({ id, name, initialQuote, quote, quoteRevision }) => ({
+        .map(({ id, ownerId, name, initialQuote, quote, quoteRevision }) => ({
           id,
           name,
+          ceoName: participantNames.get(ownerId) ?? name,
           initialQuote,
           quote,
           quoteRevision,
@@ -110,7 +114,14 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
         player: {
           id: participant.id,
           name: participant.name,
-          company: { id, name, initialQuote, quote, quoteRevision },
+          company: {
+            id,
+            name,
+            ceoName: participant.name,
+            initialQuote,
+            quote,
+            quoteRevision,
+          },
         },
       };
     },
