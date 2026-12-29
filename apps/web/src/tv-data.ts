@@ -1,5 +1,12 @@
+import {
+  companyCeoName,
+  investorAwardNames,
+  standingInvestorName,
+} from "@nyarsborsen/shared";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import type { MarketHistory, Standing } from "@nyarsborsen/shared/live";
+
+export { companyCeoName, investorAwardNames, standingInvestorName };
 
 const wholeNumber = new Intl.NumberFormat("sv-SE");
 const signedPercent = new Intl.NumberFormat("sv-SE", {
@@ -13,52 +20,6 @@ export function tvMoney(minor: number | string): string {
   const amount = BigInt(minor);
   const fraction = (amount % 100n).toString().padStart(2, "0");
   return `${wholeNumber.format(amount / 100n)},${fraction}`;
-}
-
-export function companyCeoName(company: {
-  name: string;
-  ceoName?: string;
-}): string {
-  return company.ceoName?.trim() || company.name;
-}
-
-export function standingInvestorName(standing: {
-  companyName: string;
-  investorName?: string;
-}): string {
-  return standing.investorName?.trim() || standing.companyName;
-}
-
-export function investorAwardNames(results: {
-  awards: { investor: string[]; investorNames?: string[] };
-  standings: {
-    companyId: string;
-    companyName: string;
-    investorName?: string;
-  }[];
-  companies: { id: string; name: string; ceoName?: string }[];
-}): string[] {
-  const standingsByCompany = new Map(
-    results.standings.map((standing) => [standing.companyId, standing]),
-  );
-  const companiesById = new Map(
-    results.companies.map((company) => [company.id, company]),
-  );
-  const expectedNames = results.awards.investor.map((companyId) => {
-    const standing = standingsByCompany.get(companyId);
-    if (standing) return standingInvestorName(standing);
-    const company = companiesById.get(companyId);
-    return company ? companyCeoName(company) : companyId;
-  });
-  const storedNames = results.awards.investorNames;
-  return Array.isArray(storedNames) &&
-    storedNames.length === expectedNames.length &&
-    storedNames.every(
-      (name, index) =>
-        typeof name === "string" && name === expectedNames[index],
-    )
-    ? (storedNames as string[])
-    : expectedNames;
 }
 
 export interface AwardWinner {

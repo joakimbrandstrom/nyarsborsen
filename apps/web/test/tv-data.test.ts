@@ -135,6 +135,24 @@ describe("TV market formatting", () => {
     ).toEqual([{ name: "Flinga AB", detail: "Vd: Flinga AB" }]);
   });
 
+  it("keeps trimming padded legacy names for TV display", () => {
+    const padded = {
+      awards: { investor: ["company-a"], investorNames: ["  Bo  "] },
+      standings: [
+        {
+          companyId: "company-a",
+          companyName: "Flinga AB",
+          investorName: "  Bo  ",
+          netValue: "1003000",
+        },
+      ],
+      companies: [{ id: "company-a", name: "Flinga AB", ceoName: " Anna " }],
+    };
+    expect(companyCeoName(padded.companies[0]!)).toBe("Anna");
+    expect(standingInvestorName(padded.standings[0]!)).toBe("Bo");
+    expect(investorAwardNames(padded)).toEqual(["Bo"]);
+  });
+
   it("renders a flat fallback and scales real price history inside the chart", () => {
     const points = [10000, 12000, 9000].map((quote, revision) => ({
       quote,

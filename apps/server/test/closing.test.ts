@@ -73,6 +73,160 @@ async function claimMission(app: App, path: string, player: Player) {
   return mission;
 }
 
+type Database = ReturnType<typeof openDatabase>;
+
+function persistedClosedResults(
+  prefix: string,
+  {
+    secondQuote,
+    secondNetValue = "1000000",
+    investor = [`${prefix}-company-a`],
+    investorNames,
+    missions = [`${prefix}-company-b`],
+    mostApprovedMissions = 1,
+  }: {
+    secondQuote: number;
+    secondNetValue?: string;
+    investor?: string[];
+    investorNames?: string[];
+    missions?: string[];
+    mostApprovedMissions?: number;
+  },
+) {
+  const companyA = `${prefix}-company-a`;
+  const companyB = `${prefix}-company-b`;
+  return {
+    closedAt: "2026-12-31T23:00:00.000Z",
+    revision: 2,
+    companies: [
+      {
+        id: companyA,
+        name: "Gammalt Bolag AB",
+        initialQuote: 10000,
+        quote: 12000,
+        quoteRevision: 1,
+      },
+      {
+        id: companyB,
+        name: "Nytt Bolag AB",
+        initialQuote: 10000,
+        quote: secondQuote,
+        quoteRevision: 1,
+      },
+    ],
+    standings: [
+      {
+        companyId: companyA,
+        companyName: "Gammalt Bolag AB",
+        netValue: "1200000",
+      },
+      {
+        companyId: companyB,
+        companyName: "Nytt Bolag AB",
+        netValue: secondNetValue,
+      },
+    ],
+    awards: {
+      investor,
+      ...(investorNames === undefined ? {} : { investorNames }),
+      growth: [companyA],
+      missions,
+    },
+    mostApprovedMissions,
+  };
+}
+
+function readPersistedResultsJson(db: Database, partyId: string) {
+  return (
+    db
+      .prepare(
+        "SELECT results_json AS json FROM final_market_results WHERE party_id = ?",
+      )
+      .get(partyId) as { json: string }
+  ).json;
+}
+
+function seedPersistedClosedParty(
+  db: Database,
+  {
+    partyId,
+    joinCode,
+    partyName,
+    prefix,
+    now,
+    storedKey,
+    storedResults,
+    secondQuote,
+  }: {
+    partyId: string;
+    joinCode: string;
+    partyName: string;
+    prefix: string;
+    now: string;
+    storedKey: string;
+    storedResults: object;
+    secondQuote: number;
+  },
+) {
+  const participantA = `${prefix}-participant-a`;
+  const participantB = `${prefix}-participant-b`;
+  const companyA = `${prefix}-company-a`;
+  const companyB = `${prefix}-company-b`;
+  db.prepare(
+    "INSERT INTO parties (id, join_code, name, state, roster_locked, rules_json, revision, created_at, closed_at) VALUES (?, ?, ?, 'closed', 1, '{}', 2, ?, ?)",
+  ).run(partyId, joinCode, partyName, now, now);
+  const participant = db.prepare(
+    "INSERT INTO participants (party_id, id, name, name_key, joined_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  participant.run(
+    partyId,
+    participantA,
+    "Gammal Investerare",
+    "gammal investerare",
+    now,
+  );
+  participant.run(
+    partyId,
+    participantB,
+    "Nya Investeraren",
+    "nya investeraren",
+    now,
+  );
+  const company = db.prepare(
+    "INSERT INTO companies (party_id, id, owner_id, name, name_key, initial_quote, quote, quote_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  company.run(
+    partyId,
+    companyA,
+    participantA,
+    "Gammalt Bolag AB",
+    "gammalt bolag ab",
+    10000,
+    12000,
+    1,
+  );
+  company.run(
+    partyId,
+    companyB,
+    participantB,
+    "Nytt Bolag AB",
+    "nytt bolag ab",
+    10000,
+    secondQuote,
+    1,
+  );
+  const price = db.prepare(
+    "INSERT INTO price_points (party_id, company_id, revision, quote, created_at) VALUES (?, ?, 0, ?, ?)",
+  );
+  price.run(partyId, companyA, 10000, now);
+  price.run(partyId, companyB, 10000, now);
+  const storedJson = JSON.stringify(storedResults);
+  db.prepare(
+    "INSERT INTO final_market_results (party_id, idempotency_key, results_json) VALUES (?, ?, ?)",
+  ).run(partyId, storedKey, storedJson);
+  return { participantA, participantB, companyA, companyB, storedJson };
+}
+
 it("snapshots tied awards once, freezes trade and valuation, and authorizes export after restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nyarsborsen-closing-"));
   const file = join(directory, "test.sqlite");
@@ -428,97 +582,23 @@ it("enriches previously persisted closed results without rewriting stored JSON",
   const app = createApp(undefined, db, { hostSecret });
   const now = "2026-12-31T23:00:00.000Z";
   const partyId = "legacy-party";
-  const legacyResults = {
-    closedAt: now,
-    revision: 2,
-    companies: [
-      {
-        id: "legacy-company-a",
-        name: "Gammalt Bolag AB",
-        initialQuote: 10000,
-        quote: 12000,
-        quoteRevision: 1,
-      },
-      {
-        id: "legacy-company-b",
-        name: "Nytt Bolag AB",
-        initialQuote: 10000,
-        quote: 9000,
-        quoteRevision: 1,
-      },
-    ],
-    standings: [
-      {
-        companyId: "legacy-company-a",
-        companyName: "Gammalt Bolag AB",
-        netValue: "1200000",
-      },
-      {
-        companyId: "legacy-company-b",
-        companyName: "Nytt Bolag AB",
-        netValue: "1000000",
-      },
-    ],
-    awards: {
-      investor: ["legacy-company-a"],
-      growth: ["legacy-company-a"],
-      missions: ["legacy-company-b"],
-    },
-    mostApprovedMissions: 1,
-  };
+  const legacyResults = persistedClosedResults("legacy", {
+    secondQuote: 9000,
+  });
   try {
-    db.prepare(
-      "INSERT INTO parties (id, join_code, name, state, roster_locked, rules_json, revision, created_at, closed_at) VALUES (?, ?, ?, 'closed', 1, '{}', 2, ?, ?)",
-    ).run(partyId, "LEGACY", "Gammelbörsen", now, now);
-    const participant = db.prepare(
-      "INSERT INTO participants (party_id, id, name, name_key, joined_at) VALUES (?, ?, ?, ?, ?)",
+    const { participantA, participantB, storedJson } = seedPersistedClosedParty(
+      db,
+      {
+        partyId,
+        joinCode: "LEGACY",
+        partyName: "Gammelbörsen",
+        prefix: "legacy",
+        now,
+        storedKey: "legacy-close",
+        storedResults: legacyResults,
+        secondQuote: 9000,
+      },
     );
-    participant.run(
-      partyId,
-      "legacy-participant-a",
-      "Gammal Investerare",
-      "gammal investerare",
-      now,
-    );
-    participant.run(
-      partyId,
-      "legacy-participant-b",
-      "Nya Investeraren",
-      "nya investeraren",
-      now,
-    );
-    const company = db.prepare(
-      "INSERT INTO companies (party_id, id, owner_id, name, name_key, initial_quote, quote, quote_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    );
-    company.run(
-      partyId,
-      "legacy-company-a",
-      "legacy-participant-a",
-      "Gammalt Bolag AB",
-      "gammalt bolag ab",
-      10000,
-      12000,
-      1,
-    );
-    company.run(
-      partyId,
-      "legacy-company-b",
-      "legacy-participant-b",
-      "Nytt Bolag AB",
-      "nytt bolag ab",
-      10000,
-      9000,
-      1,
-    );
-    const price = db.prepare(
-      "INSERT INTO price_points (party_id, company_id, revision, quote, created_at) VALUES (?, ?, 0, ?, ?)",
-    );
-    price.run(partyId, "legacy-company-a", 10000, now);
-    price.run(partyId, "legacy-company-b", 10000, now);
-    const storedJson = JSON.stringify(legacyResults);
-    db.prepare(
-      "INSERT INTO final_market_results (party_id, idempotency_key, results_json) VALUES (?, ?, ?)",
-    ).run(partyId, "legacy-close", storedJson);
 
     const hostSession = await post(app, `${endpoint}/host-session`, undefined, {
       joinCode: "LEGACY",
@@ -567,8 +647,8 @@ it("enriches previously persisted closed results without rewriting stored JSON",
     for (const secret of [hostSecret, hostToken]) {
       expect(JSON.stringify(final)).not.toContain(secret);
     }
-    expect(JSON.stringify(final)).not.toContain("legacy-participant-a");
-    expect(JSON.stringify(final)).not.toContain("legacy-participant-b");
+    expect(JSON.stringify(final)).not.toContain(participantA);
+    expect(JSON.stringify(final)).not.toContain(participantB);
 
     const exportPath = `${endpoint}/${partyId}/market/export`;
     const exported = await app.inject({
@@ -594,12 +674,7 @@ it("enriches previously persisted closed results without rewriting stored JSON",
       ).statusCode,
     ).toBe(409);
 
-    const stored = db
-      .prepare(
-        "SELECT results_json AS json FROM final_market_results WHERE party_id = ?",
-      )
-      .get(partyId) as { json: string };
-    expect(stored.json).toBe(storedJson);
+    expect(readPersistedResultsJson(db, partyId)).toBe(storedJson);
   } finally {
     await app.close();
   }
@@ -610,98 +685,28 @@ it("repairs misaligned stored investorNames without rewriting stored JSON", asyn
   const app = createApp(undefined, db, { hostSecret });
   const now = "2026-12-31T23:00:00.000Z";
   const partyId = "corrupt-party";
-  const storedResults = {
-    closedAt: now,
-    revision: 2,
-    companies: [
-      {
-        id: "corrupt-company-a",
-        name: "Gammalt Bolag AB",
-        initialQuote: 10000,
-        quote: 12000,
-        quoteRevision: 1,
-      },
-      {
-        id: "corrupt-company-b",
-        name: "Nytt Bolag AB",
-        initialQuote: 10000,
-        quote: 11000,
-        quoteRevision: 1,
-      },
-    ],
-    standings: [
-      {
-        companyId: "corrupt-company-a",
-        companyName: "Gammalt Bolag AB",
-        netValue: "1200000",
-      },
-      {
-        companyId: "corrupt-company-b",
-        companyName: "Nytt Bolag AB",
-        netValue: "1200000",
-      },
-    ],
-    awards: {
-      investor: ["corrupt-company-a", "corrupt-company-b"],
-      investorNames: ["Endast en"],
-      growth: ["corrupt-company-a"],
-      missions: [],
-    },
+  const storedResults = persistedClosedResults("corrupt", {
+    secondQuote: 11000,
+    secondNetValue: "1200000",
+    investor: ["corrupt-company-a", "corrupt-company-b"],
+    investorNames: ["Endast en"],
+    missions: [],
     mostApprovedMissions: 0,
-  };
+  });
   try {
-    db.prepare(
-      "INSERT INTO parties (id, join_code, name, state, roster_locked, rules_json, revision, created_at, closed_at) VALUES (?, ?, ?, 'closed', 1, '{}', 2, ?, ?)",
-    ).run(partyId, "CORRUP", "Korruptbörsen", now, now);
-    const participant = db.prepare(
-      "INSERT INTO participants (party_id, id, name, name_key, joined_at) VALUES (?, ?, ?, ?, ?)",
+    const { participantA, participantB, storedJson } = seedPersistedClosedParty(
+      db,
+      {
+        partyId,
+        joinCode: "CORRUP",
+        partyName: "Korruptbörsen",
+        prefix: "corrupt",
+        now,
+        storedKey: "corrupt-close",
+        storedResults,
+        secondQuote: 11000,
+      },
     );
-    participant.run(
-      partyId,
-      "corrupt-participant-a",
-      "Gammal Investerare",
-      "gammal investerare",
-      now,
-    );
-    participant.run(
-      partyId,
-      "corrupt-participant-b",
-      "Nya Investeraren",
-      "nya investeraren",
-      now,
-    );
-    const company = db.prepare(
-      "INSERT INTO companies (party_id, id, owner_id, name, name_key, initial_quote, quote, quote_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    );
-    company.run(
-      partyId,
-      "corrupt-company-a",
-      "corrupt-participant-a",
-      "Gammalt Bolag AB",
-      "gammalt bolag ab",
-      10000,
-      12000,
-      1,
-    );
-    company.run(
-      partyId,
-      "corrupt-company-b",
-      "corrupt-participant-b",
-      "Nytt Bolag AB",
-      "nytt bolag ab",
-      10000,
-      11000,
-      1,
-    );
-    const price = db.prepare(
-      "INSERT INTO price_points (party_id, company_id, revision, quote, created_at) VALUES (?, ?, 0, ?, ?)",
-    );
-    price.run(partyId, "corrupt-company-a", 10000, now);
-    price.run(partyId, "corrupt-company-b", 10000, now);
-    const storedJson = JSON.stringify(storedResults);
-    db.prepare(
-      "INSERT INTO final_market_results (party_id, idempotency_key, results_json) VALUES (?, ?, ?)",
-    ).run(partyId, "corrupt-close", storedJson);
 
     const publicResponse = await app.inject(
       `${endpoint}/${partyId}/snapshot/public`,
@@ -732,15 +737,72 @@ it("repairs misaligned stored investorNames without rewriting stored JSON", asyn
       ["Gammal Investerare", "Nya Investeraren"],
     );
     expect(JSON.stringify(final)).not.toContain(hostSecret);
-    expect(JSON.stringify(final)).not.toContain("corrupt-participant-a");
-    expect(JSON.stringify(final)).not.toContain("corrupt-participant-b");
+    expect(JSON.stringify(final)).not.toContain(participantA);
+    expect(JSON.stringify(final)).not.toContain(participantB);
 
-    const stored = db
-      .prepare(
-        "SELECT results_json AS json FROM final_market_results WHERE party_id = ?",
-      )
-      .get(partyId) as { json: string };
-    expect(stored.json).toBe(storedJson);
+    expect(readPersistedResultsJson(db, partyId)).toBe(storedJson);
+  } finally {
+    await app.close();
+  }
+});
+
+it.each([
+  {
+    label: "preserves padded stored CEO, investor and award names",
+    storedInvestorNames: ["  Bo  "],
+    expectedInvestorNames: ["  Bo  "],
+  },
+  {
+    label:
+      "derives padded legacy award names when stored investorNames are missing",
+    storedInvestorNames: undefined,
+    expectedInvestorNames: ["  Bo  "],
+  },
+])("$label", async ({ storedInvestorNames, expectedInvestorNames }) => {
+  const db = openDatabase(":memory:");
+  const app = createApp(undefined, db, { hostSecret });
+  const now = "2026-12-31T23:00:00.000Z";
+  const partyId = "padded-party";
+  const base = persistedClosedResults("padded", {
+    secondQuote: 9000,
+    ...(storedInvestorNames === undefined
+      ? {}
+      : { investorNames: storedInvestorNames }),
+  });
+  const storedResults = {
+    ...base,
+    companies: [
+      { ...base.companies[0]!, ceoName: " Anna " },
+      base.companies[1]!,
+    ],
+    standings: [
+      { ...base.standings[0]!, investorName: "  Bo  " },
+      base.standings[1]!,
+    ],
+  };
+  try {
+    const { storedJson } = seedPersistedClosedParty(db, {
+      partyId,
+      joinCode: "PADDED",
+      partyName: "Paddbörsen",
+      prefix: "padded",
+      now,
+      storedKey: "padded-close",
+      storedResults,
+      secondQuote: 9000,
+    });
+
+    const publicResponse = await app.inject(
+      `${endpoint}/${partyId}/snapshot/public`,
+    );
+    expect(publicResponse.statusCode).toBe(200);
+    const final = publicResponse.json<PublicSnapshot>();
+    expect(final.finalResults?.companies[0]?.ceoName).toBe(" Anna ");
+    expect(final.finalResults?.standings[0]?.investorName).toBe("  Bo  ");
+    expect(final.finalResults?.awards.investorNames).toEqual(
+      expectedInvestorNames,
+    );
+    expect(readPersistedResultsJson(db, partyId)).toBe(storedJson);
   } finally {
     await app.close();
   }

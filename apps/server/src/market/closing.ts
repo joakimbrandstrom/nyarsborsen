@@ -1,3 +1,4 @@
+import { investorAwardNames, storedDisplayName } from "@nyarsborsen/shared";
 import type {
   FinalResults,
   MarketSummary,
@@ -124,43 +125,22 @@ export function createClosingService(db: DatabaseSync) {
     );
     const companies = raw.companies.map((company) => ({
       ...company,
-      ceoName:
-        typeof company.ceoName === "string" && company.ceoName.trim()
-          ? company.ceoName
-          : (names.get(owners.get(company.id) ?? "") ?? company.name),
+      ceoName: storedDisplayName(
+        company.ceoName,
+        names.get(owners.get(company.id) ?? "") ?? company.name,
+      ),
     }));
     const standings = raw.standings.map((standing) => ({
       ...standing,
-      investorName:
-        typeof standing.investorName === "string" &&
-        standing.investorName.trim()
-          ? standing.investorName
-          : (names.get(owners.get(standing.companyId) ?? "") ??
-            standing.companyName),
+      investorName: storedDisplayName(
+        standing.investorName,
+        names.get(owners.get(standing.companyId) ?? "") ?? standing.companyName,
+      ),
     }));
-    const standingsByCompany = new Map(
-      standings.map((standing) => [standing.companyId, standing]),
+    const investorNames = investorAwardNames(
+      { awards: raw.awards, standings, companies },
+      { preserveWhitespace: true },
     );
-    const companiesById = new Map(
-      companies.map((company) => [company.id, company]),
-    );
-    const expectedInvestorNames = raw.awards.investor.map(
-      (companyId) =>
-        standingsByCompany.get(companyId)?.investorName ??
-        companiesById.get(companyId)?.ceoName ??
-        companiesById.get(companyId)?.name ??
-        companyId,
-    );
-    const storedInvestorNames = raw.awards.investorNames;
-    const investorNames: string[] =
-      Array.isArray(storedInvestorNames) &&
-      storedInvestorNames.length === expectedInvestorNames.length &&
-      storedInvestorNames.every(
-        (name, index) =>
-          typeof name === "string" && name === expectedInvestorNames[index],
-      )
-        ? (storedInvestorNames as string[])
-        : expectedInvestorNames;
     return {
       ...raw,
       companies,
