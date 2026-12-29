@@ -66,6 +66,28 @@ the validated per-party LAN origin and join code. Refresh restores locally
 stored role sessions, and a player can use the recovery token on a second
 device with the join code.
 
+The LAN is trusted against untrusted network participants; the app is not an
+internet-facing authentication service. The server binds to loopback by
+default, does not trust forwarded IP headers, and rate-limits join requests to
+30/minute/IP, player recovery and host authentication to 10/minute/IP each,
+and other POST commands to 120/minute/IP. Buckets use the canonical matched
+Fastify route, not the raw URL spelling. The client IP is the socket peer
+address, so clients sharing Docker/NAT or reverse-proxy egress also share a
+bucket. Proxy trust is disabled by default; only enable it with an explicit
+trusted-proxy configuration so clients cannot spoof forwarded addresses.
+Self-hosters can set `RATE_LIMIT_JOIN_PER_MINUTE`,
+`RATE_LIMIT_HOST_AUTH_PER_MINUTE`, `RATE_LIMIT_RECOVERY_PER_MINUTE`, and
+`RATE_LIMIT_MUTATION_PER_MINUTE`; unset values use the defaults above. Each
+configured value must be a finite positive safe integer or startup fails.
+Increasing limits can accommodate guests sharing a NAT address, but also
+increases the attempts allowed from that address. These process-local limits
+reset on restart and are not a distributed denial-of-service defense. The
+browser keeps bearer tokens in local storage; shared devices must be protected
+and cleared after the party. Display strings are rendered as ordinary text by
+React, not inserted as HTML. Request credentials and bodies must not be logged.
+The default Fastify setup does not enable request logging, and the server's
+operational logs contain no host secret or session token.
+
 ## Private missions
 
 The server ships a fixed Swedish mission catalog and assigns a random task
@@ -99,6 +121,20 @@ in the same SQLite transaction. Company growth is ranked by exact ratios and
 portfolio values are compared as integers. The TV displays the stored results
 with public event history. Only the authenticated host can download the JSON
 summary, which uses integer minor units and excludes private mission records.
+
+Once closed, the authenticated host can archive the party with a
+revision-checked, idempotent command. Archive is a terminal state transition
+that preserves the final results and immutable event history. There is no
+per-party delete endpoint: the schema deliberately protects committed audit
+records. The operator can perform a whole-database reset offline after backup;
+this is not a selective party deletion.
+
+SQLite online backups should use SQLite's backup API/CLI rather than copying a
+live database file, because committed data may still be in the WAL. Verify
+backup integrity and restore to a separate database path before replacing or
+discarding the source. Backups contain personal display names, game history and
+token hashes and therefore need restricted offline storage. See the README
+recovery steps.
 
 ## Self-hosted image
 

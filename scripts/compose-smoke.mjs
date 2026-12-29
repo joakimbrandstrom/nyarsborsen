@@ -14,6 +14,10 @@ const env = {
   HOST_SECRET: hostSecret,
   PUBLIC_BASE_URL: publicBaseUrl,
   NYARSBORSEN_PORT: "0",
+  RATE_LIMIT_JOIN_PER_MINUTE: "30",
+  RATE_LIMIT_HOST_AUTH_PER_MINUTE: "10",
+  RATE_LIMIT_RECOVERY_PER_MINUTE: "1",
+  RATE_LIMIT_MUTATION_PER_MINUTE: "120",
 };
 delete env.NYARSBORSEN_BIND_IP;
 
@@ -69,6 +73,8 @@ try {
   });
 
   const root = "/api/parties";
+  await request(base, `${root}/recover`, { payload: {}, status: 400 });
+  await request(base, `${root}/recover`, { payload: {}, status: 429 });
   const host = await (
     await request(base, root, {
       payload: { name: "Compose-repetition", hostSecret },

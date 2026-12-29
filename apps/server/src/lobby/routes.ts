@@ -7,6 +7,7 @@ import { registerMarketRoutes } from "../market/routes.js";
 import { registerMissionRoutes } from "../missions/routes.js";
 import { registerTradingRoutes } from "../trading/routes.js";
 import { LobbyError } from "./errors.js";
+import { registerRateLimit, type RateLimitConfig } from "./rate-limit.js";
 import { createLobby, type LobbyConfig } from "./service.js";
 import {
   issueSession,
@@ -28,6 +29,7 @@ export function registerLobbyRoutes(
   app: FastifyInstance,
   db: DatabaseSync,
   config: LobbyConfig,
+  rateLimitConfig: RateLimitConfig,
 ) {
   const defaultBaseUrl = requirePublicBaseUrl(
     config.publicBaseUrl ?? "http://127.0.0.1:3000",
@@ -38,6 +40,7 @@ export function registerLobbyRoutes(
   app.addHook("onRequest", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
   });
+  registerRateLimit(app, rateLimitConfig);
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof LobbyError) {
       return reply

@@ -4,6 +4,7 @@ import type { Repository } from "../db/repository.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireRoleSession } from "../lobby/session.js";
 import { createClosingService } from "./closing.js";
+import { archiveParty } from "./archive.js";
 import { previewCorrection, settleCorrection } from "./corrections.js";
 import { createGame, listGames, previewGame, settleGame } from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
@@ -40,6 +41,13 @@ export function registerMarketRoutes(
     const { partyId } = request.params;
     return asHost(partyId, request.headers.authorization, () =>
       closing.close(repository.forParty(partyId), request.body),
+    );
+  });
+
+  app.post<{ Params: PartyParams }>("/:partyId/archive", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () =>
+      archiveParty(db, repository.forParty(partyId), request.body),
     );
   });
 
