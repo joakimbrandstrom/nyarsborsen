@@ -8,23 +8,31 @@ import { URL } from "node:url";
 
 const project = `nyarsborsen-smoke-${randomUUID().slice(0, 8)}`;
 const hostSecret = randomUUID();
-const publicBaseUrl = "http://192.168.10.25:3200";
+const publicBaseUrl = "https://party.example.invalid:3200";
+const dockerCommand = process.env.DOCKER_BIN ?? "docker";
+const rateLimitOverrides = {
+  RATE_LIMIT_JOIN_PER_MINUTE: "30",
+  RATE_LIMIT_HOST_AUTH_PER_MINUTE: "10",
+  RATE_LIMIT_RECOVERY_PER_MINUTE: "1",
+  RATE_LIMIT_MUTATION_PER_MINUTE: "120",
+};
 const env = {
   ...process.env,
   HOST_SECRET: hostSecret,
   PUBLIC_BASE_URL: publicBaseUrl,
   NYARSBORSEN_PORT: "0",
-  RATE_LIMIT_JOIN_PER_MINUTE: "30",
-  RATE_LIMIT_HOST_AUTH_PER_MINUTE: "10",
-  RATE_LIMIT_RECOVERY_PER_MINUTE: "1",
-  RATE_LIMIT_MUTATION_PER_MINUTE: "120",
+  ...rateLimitOverrides,
+  PATH:
+    process.platform === "darwin"
+      ? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+      : "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 };
 delete env.NYARSBORSEN_BIND_IP;
 
 function compose(...args) {
   const stdout = args[0] === "up" || args[0] === "down" ? "inherit" : "pipe";
   const result = spawnSync(
-    "docker",
+    dockerCommand,
     [
       "compose",
       "--file",
@@ -44,7 +52,7 @@ function compose(...args) {
 
 function origin() {
   const address = compose("port", "app", "3000");
-  assert.match(address, /^127\.0\.0\.1:[1-9][0-9]*$/u);
+  assert.match(address, /^127\.0\.0\.1:\d+$/u);
   return `http://${address}`;
 }
 
@@ -71,6 +79,21 @@ try {
   assert.deepEqual(await (await request(base, "/health")).json(), {
     status: "ok",
   });
+
+  for (const [key, value] of Object.entries(rateLimitOverrides)) {
+    assert.equal(
+      compose(
+        "exec",
+        "-T",
+        "app",
+        "node",
+        "-e",
+        "process.stdout.write(process.env[process.argv[1]])",
+        key,
+      ),
+      value,
+    );
+  }
 
   const root = "/api/parties";
   await request(base, `${root}/recover`, { payload: {}, status: 400 });

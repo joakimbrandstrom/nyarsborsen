@@ -73,7 +73,9 @@ SQLite database across restarts, container replacement, and an ordinary
 `docker compose down`. Retain that volume to keep the party records.
 
 The automated deployment smoke uses Node.js 24 and Docker Compose v2. It
-creates and cleans up an isolated project with a fictional party.
+creates and cleans up an isolated project with a fictional party. If Docker
+is outside the script's standard search path, set `DOCKER_BIN` to its
+executable path.
 
 ```sh
 node scripts/compose-smoke.mjs

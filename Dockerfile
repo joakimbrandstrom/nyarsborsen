@@ -2,9 +2,9 @@ FROM node:24-bookworm-slim AS build
 WORKDIR /app
 
 COPY . .
-RUN npm ci --no-audit --no-fund \
+RUN npm ci --ignore-scripts --no-audit --no-fund \
     && npm run build \
-    && npm prune --omit=dev --no-audit --no-fund \
+    && npm prune --omit=dev --ignore-scripts --no-audit --no-fund \
     && mkdir -p /runtime/apps/server /runtime/apps/web /runtime/packages/shared \
     && cp -a node_modules /runtime/ \
     && cp -a apps/server/package.json apps/server/dist /runtime/apps/server/ \
