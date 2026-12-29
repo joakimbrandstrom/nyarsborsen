@@ -23,8 +23,18 @@ advantages.
   game mechanics. Suggested defaults: first place +20%, second +10%, last
   -10%, approved secret mission +15%, exposed mission -5%, personal record
   +10%, duel victory +5%. Last-place penalties are optional; ties are handled
-  explicitly by the host rather than inferred. There is no automatic stacking:
-  the host previews every effect before confirming the settlement.
+  explicitly by the host rather than inferred. Each activity has a host-selected
+  difficulty that scales preset result effects: easy ×0.25, normal ×0.5 and hard
+  ×1. The host result screen preselects normal for new results, while API callers
+  that omit difficulty keep the legacy hard/1× behavior for compatibility. This
+  includes an enabled last-place penalty. Scaled preset impacts are rounded to
+  the nearest whole basis point, half away from zero; preview, settlement and
+  the immutable audit record all use that same integer impact. Manually entered
+  custom percentages remain exact and are not scaled, and the host result form
+  states explicitly that custom percentages ignore difficulty. There is no
+  automatic stacking: the host previews every effective effect before confirming
+  the settlement, and the result form shows each configured percentage with an
+  example of its price effect.
 - Calculate percentage changes sequentially on current price, using integer
   minor currency units, round half-up to the nearest minor unit. Default
   positive price floor is 1.00 virtual SEK. Event bounds and rules are
@@ -47,8 +57,10 @@ advantages.
 2. Players join by scanning a TV QR code, choose company names; names must be
    unique within a session. Host can lock the roster and open the market.
 3. Guests invest in others between activities; host announces a real-world
-   game, freezes the market before outcomes, records results, previews effects,
-   confirms all changes atomically, and then can reopen trading.
+   game, freezes the market before outcomes, records results and chooses the
+   activity difficulty on the fly, previews the scaled effects, confirms all
+   changes atomically, and then can reopen trading. Committed results keep the
+   effects that were settled.
 4. Players receive private missions and submit claims. Host approves, rejects
    or records an exposure. Mission status is private; only the approved
    resulting price event is public unless the host explicitly reveals it.

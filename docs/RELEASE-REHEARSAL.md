@@ -33,9 +33,12 @@ The test owns and removes its temporary database directory.
 3. Open trading. Buy and sell a small number of shares. Confirm the virtual
    cash, holdings and quote history update, then halt trading and confirm a
    player cannot trade while halted.
-4. Announce a physical game, record each fictional company's result, preview
-   the price changes, and settle. Confirm the host, players and TV show the
-   resulting market state.
+4. Announce a physical game, check that the result form shows each configured
+   result percentage with an example price effect and explains that custom
+   percentages ignore difficulty, choose a difficulty (normal is preselected;
+   easy, normal or hard) for preset results or enter an exact custom percentage,
+   preview the price changes, and settle. Confirm the host, players and TV show
+   the resulting market state.
 5. Reopen trading. Assign a voluntary mission, claim it, and approve it from
    the host. Confirm the text stays private to that player and the host unless
    the host explicitly reveals it.

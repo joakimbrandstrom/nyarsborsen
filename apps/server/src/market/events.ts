@@ -1,4 +1,8 @@
-import { calculateQuote } from "@nyarsborsen/shared";
+import {
+  calculateQuote,
+  isActivityDifficulty,
+  type ActivityDifficulty,
+} from "@nyarsborsen/shared";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
@@ -17,6 +21,7 @@ export type QuoteEventCommand = {
   reason: string;
   changes: readonly QuoteImpact[];
   expectedRevision?: number;
+  difficulty?: ActivityDifficulty;
 } & (
   | { kind: "game" | "mission"; sourceId: string }
   | { kind: "correction"; sourceId?: string }
@@ -149,7 +154,9 @@ export function applyQuoteEventInTransaction(
     !reason ||
     reason.length > 240 ||
     !command.idempotencyKey.trim() ||
-    command.idempotencyKey.length > 128
+    command.idempotencyKey.length > 128 ||
+    (command.difficulty !== undefined &&
+      !isActivityDifficulty(command.difficulty))
   ) {
     throw new MarketError("invalid_event");
   }
@@ -163,6 +170,9 @@ export function applyQuoteEventInTransaction(
       impactBps,
     ]),
     expectedRevision: command.expectedRevision,
+    ...(command.difficulty === undefined
+      ? {}
+      : { difficulty: command.difficulty }),
   });
 
   const previous = db

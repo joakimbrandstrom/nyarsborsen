@@ -43,6 +43,23 @@ quote changes and history together under a single writer transaction while
 the market is halted. Corrections can reference a prior market event and follow
 the same preview and confirmation protocol. The market can reopen after settlement.
 
+The host result screen preselects normal for new activity results and states
+that custom percentages ignore difficulty. Activity difficulty applies only at
+preview and settlement time: easy scales preset outcomes (first, second, an
+enabled last-place penalty, personal record and duel) by 0.25, normal by 0.5 and
+hard by 1. Manually entered custom percentages are exact and receive no scale.
+Scaled preset impacts are rounded to the nearest whole basis point, half away
+from zero, before the existing exact integer quote calculation and half-up
+minor-unit rounding. Preview, settlement and the immutable event audit use that
+same integer basis point impact; effective impacts are validated against the
+configured bounds and are never silently clamped. Explicit selected difficulty
+is stored in the event request key, so retries must match the committed
+difficulty, outcomes and rounded impacts. A caller that omits difficulty keeps
+the previous 1x behavior and legacy request shape for compatibility, including
+replaying previously settled requests; omission is interpreted as hard/1×.
+Previously committed results, price points and game result rows are not migrated
+or recalculated.
+
 ## Trading and portfolios
 
 The player-scoped portfolio endpoint values whole-share holdings against

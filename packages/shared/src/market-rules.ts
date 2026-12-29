@@ -10,6 +10,23 @@ export const MARKET_IMPACT_KEYS = [
 
 export type MarketImpact = (typeof MARKET_IMPACT_KEYS)[number];
 
+export const ACTIVITY_DIFFICULTIES = ["easy", "normal", "hard"] as const;
+export type ActivityDifficulty = (typeof ACTIVITY_DIFFICULTIES)[number];
+
+export interface ImpactScale {
+  numerator: number;
+  denominator: number;
+}
+
+export const ACTIVITY_DIFFICULTY_SCALES = Object.freeze({
+  easy: Object.freeze({ numerator: 1, denominator: 4 }),
+  normal: Object.freeze({ numerator: 1, denominator: 2 }),
+  hard: Object.freeze({ numerator: 1, denominator: 1 }),
+}) satisfies Record<ActivityDifficulty, ImpactScale>;
+
+/** Missing difficulty keeps the legacy 1x behavior. */
+export const DEFAULT_ACTIVITY_DIFFICULTY: ActivityDifficulty = "hard";
+
 export interface MarketRules {
   initialQuote: number;
   initialCash: number;
@@ -146,6 +163,48 @@ export function validateMarketRules(input: unknown): MarketRules {
   };
 }
 
+export function isActivityDifficulty(
+  value: unknown,
+): value is ActivityDifficulty {
+  return (
+    typeof value === "string" &&
+    (ACTIVITY_DIFFICULTIES as readonly string[]).includes(value)
+  );
+}
+
+export function activityDifficultyScale(
+  difficulty: ActivityDifficulty,
+): ImpactScale {
+  if (!isActivityDifficulty(difficulty)) {
+    throw new RangeError("Invalid activity difficulty");
+  }
+  return ACTIVITY_DIFFICULTY_SCALES[difficulty];
+}
+
+/**
+ * Scales a preset impact to an integer basis point, rounding half away from
+ * zero so preview, settlement and audit all use the same exact value.
+ */
+export function scaledImpactBps(
+  impactBps: number,
+  difficulty: ActivityDifficulty,
+): number {
+  if (!Number.isSafeInteger(impactBps)) {
+    throw new RangeError("Impact must be a safe integer");
+  }
+  const scale = activityDifficultyScale(difficulty);
+  const scaled = BigInt(impactBps) * BigInt(scale.numerator);
+  const denominator = BigInt(scale.denominator);
+  const negative = scaled < 0n;
+  const magnitude = negative ? -scaled : scaled;
+  const rounded = (magnitude * 2n + denominator) / (2n * denominator);
+  const result = Number(negative ? -rounded : rounded);
+  if (!Number.isSafeInteger(result)) {
+    throw new RangeError("Scaled impact exceeds the safe integer range");
+  }
+  return result;
+}
+
 export function calculateQuote(
   quote: number,
   impactBps: number,
@@ -166,4 +225,13 @@ export function calculateQuote(
     throw new RangeError(`Resulting quote exceeds ${MAX_QUOTE}`);
   }
   return Math.max(rules.floor, Number(roundedQuote));
+}
+
+export function calculateQuoteForDifficulty(
+  quote: number,
+  impactBps: number,
+  difficulty: ActivityDifficulty,
+  rules: MarketRules,
+): number {
+  return calculateQuote(quote, scaledImpactBps(impactBps, difficulty), rules);
 }

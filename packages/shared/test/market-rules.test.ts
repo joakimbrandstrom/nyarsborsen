@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTIVITY_DIFFICULTY_SCALES,
   calculateQuote,
+  calculateQuoteForDifficulty,
   DEFAULT_MARKET_RULES,
+  isActivityDifficulty,
   MAX_QUOTE,
+  scaledImpactBps,
   validateMarketRules,
 } from "../src/market-rules.js";
 
@@ -125,6 +129,74 @@ describe("quote calculation", () => {
   ])("rejects invalid quote %s or impact %s", (quote, impact) => {
     expect(() => calculateQuote(quote, impact, DEFAULT_MARKET_RULES)).toThrow(
       RangeError,
+    );
+  });
+});
+
+describe("activity difficulty", () => {
+  it("scales preset effects by easy 0.25x, normal 0.5x and hard 1x", () => {
+    expect(ACTIVITY_DIFFICULTY_SCALES).toEqual({
+      easy: { numerator: 1, denominator: 4 },
+      normal: { numerator: 1, denominator: 2 },
+      hard: { numerator: 1, denominator: 1 },
+    });
+    expect(isActivityDifficulty("easy")).toBe(true);
+    expect(isActivityDifficulty("extreme")).toBe(false);
+    expect(scaledImpactBps(2_000, "easy")).toBe(500);
+    expect(scaledImpactBps(2_000, "normal")).toBe(1_000);
+    expect(scaledImpactBps(2_000, "hard")).toBe(2_000);
+    expect(
+      calculateQuoteForDifficulty(10_000, 2_000, "easy", DEFAULT_MARKET_RULES),
+    ).toBe(10_500);
+    expect(
+      calculateQuoteForDifficulty(
+        10_000,
+        2_000,
+        "normal",
+        DEFAULT_MARKET_RULES,
+      ),
+    ).toBe(11_000);
+    expect(
+      calculateQuoteForDifficulty(10_000, 2_000, "hard", DEFAULT_MARKET_RULES),
+    ).toBe(12_000);
+  });
+
+  it("rounds scaled impacts to whole basis points half away from zero", () => {
+    expect(scaledImpactBps(2_001, "normal")).toBe(1_001);
+    expect(scaledImpactBps(-2_001, "normal")).toBe(-1_001);
+    expect(scaledImpactBps(2_002, "easy")).toBe(501);
+    expect(scaledImpactBps(-2_002, "easy")).toBe(-501);
+    expect(scaledImpactBps(2_001, "easy")).toBe(500);
+    expect(scaledImpactBps(-2_001, "easy")).toBe(-500);
+    expect(scaledImpactBps(2_003, "easy")).toBe(501);
+    expect(scaledImpactBps(-2_003, "easy")).toBe(-501);
+    expect(Number.isSafeInteger(scaledImpactBps(2_001, "normal"))).toBe(true);
+    expect(Number.isSafeInteger(scaledImpactBps(-2_001, "normal"))).toBe(true);
+    expect(scaledImpactBps(2_001, "hard")).toBe(2_001);
+    expect(scaledImpactBps(-2_001, "hard")).toBe(-2_001);
+  });
+
+  it("uses the rounded integer impact for quote and negative half-up rounding", () => {
+    const rules = validateMarketRules({
+      ...DEFAULT_MARKET_RULES,
+      initialQuote: 100,
+      floor: 1,
+      lastPlacePenalty: true,
+      impacts: {
+        ...DEFAULT_MARKET_RULES.impacts,
+        first: 2_001,
+        last: -2_001,
+      },
+    });
+    expect(calculateQuoteForDifficulty(100, -1_000, "easy", rules)).toBe(98);
+    expect(calculateQuoteForDifficulty(20_000, 2_001, "easy", rules)).toBe(
+      21_000,
+    );
+    expect(calculateQuoteForDifficulty(20_000, 2_001, "normal", rules)).toBe(
+      22_002,
+    );
+    expect(calculateQuoteForDifficulty(20_000, -2_001, "normal", rules)).toBe(
+      17_998,
     );
   });
 });

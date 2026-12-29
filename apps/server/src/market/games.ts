@@ -1,4 +1,10 @@
-import type { MarketRules } from "@nyarsborsen/shared";
+import {
+  DEFAULT_ACTIVITY_DIFFICULTY,
+  isActivityDifficulty,
+  scaledImpactBps,
+  type ActivityDifficulty,
+  type MarketRules,
+} from "@nyarsborsen/shared";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
@@ -67,6 +73,18 @@ function requireRequestKey(value: unknown): string {
   return value;
 }
 
+function requireDifficulty(value: unknown): ActivityDifficulty | undefined {
+  if (value === undefined) return undefined;
+  if (!isActivityDifficulty(value)) {
+    throw new LobbyError(
+      400,
+      "invalid_difficulty",
+      "Välj en giltig svårighetsgrad för aktiviteten.",
+    );
+  }
+  return value;
+}
+
 function requireRevision(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new LobbyError(
@@ -122,7 +140,22 @@ function requireOutcomes(value: unknown): Outcome[] {
   return outcomes;
 }
 
-function quoteImpacts(rules: MarketRules, outcomes: readonly Outcome[]) {
+type ResolvedImpact = {
+  companyId: string;
+  outcome: Outcome["outcome"];
+  impactBps: number;
+};
+
+function impactWithinBounds(impactBps: number, rules: MarketRules): boolean {
+  return impactBps >= rules.minImpactBps && impactBps <= rules.maxImpactBps;
+}
+
+function quoteImpacts(
+  rules: MarketRules,
+  outcomes: readonly Outcome[],
+  difficulty?: ActivityDifficulty,
+): ResolvedImpact[] {
+  const resolvedDifficulty = difficulty ?? DEFAULT_ACTIVITY_DIFFICULTY;
   return outcomes.map((entry) => {
     if (entry.outcome === "last" && !rules.lastPlacePenalty) {
       throw new LobbyError(
@@ -132,18 +165,38 @@ function quoteImpacts(rules: MarketRules, outcomes: readonly Outcome[]) {
       );
     }
 
-    const impactBps =
-      entry.outcome === "custom"
-        ? entry.impactBps
-        : rules.impacts[entry.outcome];
-    if (impactBps < rules.minImpactBps || impactBps > rules.maxImpactBps) {
+    if (entry.outcome === "custom") {
+      if (!impactWithinBounds(entry.impactBps, rules)) {
+        throw new LobbyError(
+          400,
+          "invalid_outcomes",
+          "Kursändringen ligger utanför sällskapets gränser.",
+        );
+      }
+      return {
+        companyId: entry.companyId,
+        outcome: entry.outcome,
+        impactBps: entry.impactBps,
+      };
+    }
+
+    const configuredImpactBps = rules.impacts[entry.outcome];
+    const impactBps = scaledImpactBps(configuredImpactBps, resolvedDifficulty);
+    if (
+      !impactWithinBounds(configuredImpactBps, rules) ||
+      !impactWithinBounds(impactBps, rules)
+    ) {
       throw new LobbyError(
         400,
         "invalid_outcomes",
         "Kursändringen ligger utanför sällskapets gränser.",
       );
     }
-    return { companyId: entry.companyId, outcome: entry.outcome, impactBps };
+    return {
+      companyId: entry.companyId,
+      outcome: entry.outcome,
+      impactBps,
+    };
   });
 }
 
@@ -275,11 +328,17 @@ export function previewGame(
   gameId: string,
   input: unknown,
 ) {
-  const outcomes = requireOutcomes(requireFields(input).outcomes);
+  const body = requireFields(input);
+  const outcomes = requireOutcomes(body.outcomes);
+  const difficulty = requireDifficulty(body.difficulty);
   requireUnsettled(getGame(db, partyId, gameId));
   const party = getParty(db, partyId);
   requireHalted(party.state);
-  const impacts = quoteImpacts(readMarketRules(party.rulesJson), outcomes);
+  const impacts = quoteImpacts(
+    readMarketRules(party.rulesJson),
+    outcomes,
+    difficulty,
+  );
   const impactByCompany = new Map(
     impacts.map((impact) => [impact.companyId, impact]),
   );
@@ -302,6 +361,7 @@ export function settleGame(
 ): QuoteEvent {
   const body = requireFields(input);
   const outcomes = requireOutcomes(body.outcomes);
+  const difficulty = requireDifficulty(body.difficulty);
   const idempotencyKey = requireRequestKey(body.idempotencyKey);
   const expectedRevision = requireRevision(body.expectedRevision);
 
@@ -316,12 +376,17 @@ export function settleGame(
       requireHalted(party.state);
     }
 
-    const impacts = quoteImpacts(readMarketRules(party.rulesJson), outcomes);
+    const impacts = quoteImpacts(
+      readMarketRules(party.rulesJson),
+      outcomes,
+      difficulty,
+    );
     const event = applyQuoteEventInTransaction(db, partyId, {
       kind: "game",
       sourceId: gameId,
       reason: `Resultat för ${game.name}`,
       changes: impacts,
+      difficulty,
       expectedRevision,
       idempotencyKey,
     });
