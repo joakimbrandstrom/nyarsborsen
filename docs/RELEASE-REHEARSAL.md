@@ -1,0 +1,70 @@
+# Release rehearsal
+
+Run this checklist against a disposable database before a real event. Use
+fictional names and virtual money only. Do not seed or rehearse against a live
+party database.
+
+## Automated rehearsal
+
+The Playwright scenario builds the application, starts the production server
+against a temporary SQLite database, and creates a host, TV view and three
+fictional players. It exercises joining, trading, halting, game settlement,
+reopening, private mission approval, refresh, closing, awards and server
+restart recovery. It also checks mobile/TV horizontal overflow, accessible
+names for key controls, QR alternative text and a 10-second page-navigation
+smoke limit. Assertions wait for application state; they do not use fixed
+delays as proof of correctness.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run test:e2e
+```
+
+CI installs Chromium and its Linux dependencies before running the same test.
+The test owns and removes its temporary database directory.
+
+## Manual party rehearsal
+
+1. Use a disposable database and a trusted local network. Start the server and
+   check `/health` from the host, a phone and the TV browser.
+2. Create a party from `/host`. Join from at least three separate player
+   sessions. Confirm the TV shows each company and the host sees each player.
+3. Open trading. Buy and sell a small number of shares. Confirm the virtual
+   cash, holdings and quote history update, then halt trading and confirm a
+   player cannot trade while halted.
+4. Announce a physical game, record each fictional company's result, preview
+   the price changes, and settle. Confirm the host, players and TV show the
+   resulting market state.
+5. Reopen trading. Assign a voluntary mission, claim it, and approve it from
+   the host. Confirm the text stays private to that player and the host unless
+   the host explicitly reveals it.
+6. Refresh host and player views. Close the market and confirm the TV shows
+   final standings and awards.
+7. Restart the server against the same database. Recover the host and player
+   sessions; confirm the closed market, mission decision, history and final
+   awards remain available.
+8. Check the host and player views at phone width and the TV view at the
+   display's actual resolution. Use keyboard-only navigation, verify visible
+   focus, readable zoomed text, labeled controls and meaningful QR alternative
+   text. The automated test is a smoke check, not a full WCAG audit.
+9. Record the browser/device, app commit, rehearsal date, failures and follow-up
+   actions. Do not mark the release ready while a P0 acceptance check fails.
+
+## Release gate
+
+- [ ] `npm run lint`
+- [ ] `npm run format:check`
+- [ ] `npm run typecheck`
+- [ ] `npm audit --omit=dev`
+- [ ] `npm test`
+- [ ] `npm run build`
+- [ ] `npm run test:e2e`
+- [ ] `node scripts/compose-smoke.mjs`
+- [ ] Manual LAN, phone, TV, keyboard and restart rehearsal completed.
+- [ ] Backup and restore tested using a copy; original party data left intact.
+- [ ] No unresolved P0 issues or private mission text exposed without approval.
+
+For a manual seeded lobby, follow the guarded `seed-demo.mjs` command in the
+README. It creates a new party and three fictional participants and does not
+delete or modify existing parties.

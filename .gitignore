@@ -4,3 +4,5 @@ dist/
 .env
 coverage/
 data/
+playwright-report/
+test-results/
