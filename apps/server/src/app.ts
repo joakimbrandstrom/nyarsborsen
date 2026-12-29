@@ -1,3 +1,4 @@
+import type { Socket } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
 import fastifyStatic from "@fastify/static";
 import { appRoutes, type HealthResponse } from "@nyarsborsen/shared";
@@ -19,6 +20,16 @@ export function createApp(
   rateLimitConfig: RateLimitConfig = defaultRateLimits,
 ) {
   const app = Fastify();
+
+  const unrequested = new Set<Socket>();
+  app.server.on("connection", (socket) => {
+    unrequested.add(socket);
+    socket.once("close", () => unrequested.delete(socket));
+  });
+  app.server.on("request", (request) => unrequested.delete(request.socket));
+  app.addHook("preClose", async () => {
+    for (const socket of unrequested) socket.destroy();
+  });
 
   if (database) {
     app.decorate("db", database);
