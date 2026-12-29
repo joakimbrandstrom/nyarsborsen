@@ -1,8 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
@@ -12,130 +8,6 @@ const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../..",
 );
-let serverUrl = "";
-let databaseDirectory = "";
-let hostSecret = "";
-let serverProcess: ChildProcess | undefined;
-let serverStartError: Error | undefined;
-
-async function reservePort(): Promise<number> {
-  const listener = createServer();
-  await new Promise<void>((resolveListen, reject) => {
-    listener.once("error", reject);
-    listener.listen(0, "127.0.0.1", resolveListen);
-  });
-  const address = listener.address();
-  if (!address || typeof address === "string") {
-    throw new Error("Could not reserve a local port for the rehearsal server.");
-  }
-  await new Promise<void>((resolveClose, reject) => {
-    listener.close((error) => (error ? reject(error) : resolveClose()));
-  });
-  return address.port;
-}
-
-function startServer(port: number): ChildProcess {
-  serverStartError = undefined;
-  const child = spawn(
-    process.execPath,
-    [join(repositoryRoot, "apps/server/dist/index.js")],
-    {
-      cwd: repositoryRoot,
-      env: {
-        PATH: process.env.PATH ?? "",
-        HOST: "127.0.0.1",
-        PORT: String(port),
-        DB_PATH: join(databaseDirectory, "rehearsal.sqlite"),
-        HOST_SECRET: hostSecret,
-        PUBLIC_BASE_URL: serverUrl,
-      },
-      stdio: "ignore",
-    },
-  );
-  child.once("error", (error) => {
-    serverStartError = error;
-  });
-  return child;
-}
-
-function requireServer(): ChildProcess {
-  if (!serverProcess) throw new Error("Rehearsal server was not started.");
-  return serverProcess;
-}
-
-async function waitForServer(child: ChildProcess): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  let lastFailure = "no health response";
-
-  while (Date.now() < deadline) {
-    if (serverStartError) {
-      throw new Error(
-        `Could not start the rehearsal server: ${serverStartError.message}`,
-      );
-    }
-    if (child.exitCode !== null || child.signalCode !== null) {
-      throw new Error(
-        `Rehearsal server exited before becoming healthy (code ${child.exitCode}, signal ${child.signalCode}).`,
-      );
-    }
-    try {
-      const response = await fetch(new URL("/health", serverUrl), {
-        signal: AbortSignal.timeout(500),
-      });
-      if (response.ok) return;
-      lastFailure = `health endpoint returned HTTP ${response.status}`;
-    } catch (error) {
-      lastFailure =
-        error instanceof Error ? error.message : "health request failed";
-    }
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
-  }
-
-  throw new Error(`Rehearsal server did not become healthy: ${lastFailure}.`);
-}
-
-async function stopServer(child: ChildProcess): Promise<void> {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null)
-    return;
-  const exited = new Promise<{
-    code: number | null;
-    signal: NodeJS.Signals | null;
-  }>((resolveExit) => {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      resolveExit({ code: child.exitCode, signal: child.signalCode });
-      return;
-    }
-    child.once("exit", (code, signal) => resolveExit({ code, signal }));
-  });
-  child.kill("SIGTERM");
-  let forced = false;
-  const escalation = setTimeout(() => {
-    forced = true;
-    child.kill("SIGKILL");
-  }, 5_000);
-  try {
-    const result = await exited;
-    if (!forced && (result.code !== 0 || result.signal !== null)) {
-      throw new Error(
-        `Rehearsal server did not stop cleanly (code ${result.code}, signal ${result.signal}).`,
-      );
-    }
-  } finally {
-    clearTimeout(escalation);
-  }
-  if (forced) {
-    throw new Error("Rehearsal server did not stop gracefully after SIGTERM.");
-  }
-}
-
-async function openPage(page: Page, path: string): Promise<void> {
-  const startedAt = Date.now();
-  const response = await page.goto(new URL(path, serverUrl).toString(), {
-    waitUntil: "domcontentloaded",
-  });
-  expect(response?.ok()).toBe(true);
-  expect(Date.now() - startedAt).toBeLessThan(10_000);
-}
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const dimensions = await page.evaluate(() => ({
@@ -146,30 +18,19 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 }
 
 test.beforeAll(async () => {
-  databaseDirectory = await mkdtemp(join(tmpdir(), "nyarsborsen-e2e-"));
-  const port = await reservePort();
-  serverUrl = `http://127.0.0.1:${port}`;
-  hostSecret = randomBytes(32).toString("base64url");
-  serverProcess = startServer(port);
-  await waitForServer(requireServer());
+  await startTestServer("rehearsal.sqlite");
 });
 
 test.afterAll(async () => {
-  try {
-    if (serverProcess) await stopServer(serverProcess);
-  } finally {
-    if (databaseDirectory) {
-      await rm(databaseDirectory, { recursive: true, force: true });
-    }
-  }
+  await stopTestServer();
 });
 
 test("demo seed is guarded and creates a fictional three-player lobby", async () => {
   const script = join(repositoryRoot, "scripts/seed-demo.mjs");
   const seedEnvironment = {
     PATH: process.env.PATH ?? "",
-    HOST_SECRET: hostSecret,
-    NYARSBORSEN_URL: serverUrl,
+    HOST_SECRET: getHostSecret(),
+    NYARSBORSEN_URL: getServerUrl(),
   };
   const runSeed = (extraEnvironment: NodeJS.ProcessEnv = {}) =>
     spawnSync(process.execPath, [script], {
@@ -211,11 +72,11 @@ test("demo seed is guarded and creates a fictional three-player lobby", async ()
     throw new Error("Demo seed did not print a host recovery code.");
 
   const response = await fetch(
-    new URL("/api/parties/host-session", serverUrl),
+    new URL("/api/parties/host-session", getServerUrl()),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ joinCode, hostSecret }),
+      body: JSON.stringify({ joinCode, hostSecret: getHostSecret() }),
     },
   );
   expect(response.ok).toBe(true);
@@ -267,7 +128,7 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await hostPage.keyboard.press("Tab");
       await expect(hostPage.getByLabel("Adress på nätverket")).toBeFocused();
       await hostPage.getByLabel("Sällskapets namn").fill(partyName);
-      await hostPage.getByLabel("Värdlösenord").fill(hostSecret);
+      await hostPage.getByLabel("Värdlösenord").fill(getHostSecret());
       await hostPage.getByRole("button", { name: "Skapa sällskap" }).click();
       await expect(
         hostPage.getByRole("heading", { name: "Deltagare" }),
@@ -303,6 +164,16 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         await expect(
           page.getByRole("heading", { name: "Gå med i sällskapet" }),
         ).toBeVisible();
+        await expect(
+          page.getByText(
+            "Ditt namn visas offentligt på TV:n och är synligt för andra deltagare.",
+            { exact: true },
+          ),
+        ).toBeVisible();
+        await expect(page.getByLabel("Spelarnamn")).toHaveAttribute(
+          "aria-describedby",
+          "player-name-public-notice",
+        );
         await page.getByLabel("Spelkod").fill(joinCode);
         await page.getByLabel("Spelarnamn").fill(player.name);
         await page.getByLabel("Bolagsnamn").fill(player.companyName);
@@ -319,6 +190,9 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       for (const player of players) {
         await expect(
           tvPage.getByText(player.companyName, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          tvPage.getByText(`Vd: ${player.name}`, { exact: true }),
         ).toBeVisible();
         await expect(
           hostPage.getByText(`${player.name} · ${player.companyName}`, {
@@ -340,6 +214,16 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await hostPage.getByRole("button", { name: "Bekräfta öppning" }).click();
       await expect(
         hostPage.getByText("Handeln är öppen", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-quote-table")
+          .getByText(`Vd: ${players[0].name}`, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-standings")
+          .getByText(players[0].name, { exact: true }),
       ).toBeVisible();
 
       const buyerPage = getPlayerPage(0);
@@ -518,20 +402,41 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         tvPage.getByRole("heading", { name: "Prisceremoni" }),
       ).toBeVisible();
       await expect(tvPage.getByText("Flest godkända uppdrag")).toBeVisible();
+      const investorAward = tvPage
+        .locator(".tv-award")
+        .filter({ hasText: "Årets investerare" });
+      await expect(
+        investorAward.getByText(players[0].name, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        investorAward.getByText(players[0].companyName, { exact: true }),
+      ).toHaveCount(0);
+      const growthAward = tvPage
+        .locator(".tv-award")
+        .filter({ hasText: "Kvällens kursraket" });
+      await expect(
+        growthAward.getByText(players[0].companyName, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        growthAward.getByText(`Vd: ${players[0].name}`, { exact: true }),
+      ).toBeVisible();
       const missionAward = tvPage
         .locator(".tv-award")
         .filter({ hasText: "Flest godkända uppdrag" });
       await expect(missionAward.getByText("1", { exact: true })).toBeVisible();
+      await expect(
+        missionAward.getByText(players[0].companyName, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        missionAward.getByText(`Vd: ${players[0].name}`, { exact: true }),
+      ).toBeVisible();
 
       await Promise.all([
         hostPage.close(),
         tvPage.close(),
         ...playerPages.map((page) => page.close()),
       ]);
-      await stopServer(requireServer());
-      const port = new URL(serverUrl).port;
-      serverProcess = startServer(Number(port));
-      await waitForServer(requireServer());
+      await restartTestServer();
 
       hostPage = await hostContext.newPage();
       tvPage = await tvContext.newPage();
@@ -553,6 +458,23 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await openPage(tvPage, tvHref);
       await expect(
         tvPage.getByRole("heading", { name: "Prisceremoni" }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-award")
+          .filter({ hasText: "Årets investerare" })
+          .getByText(players[0].name, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-final-standings")
+          .getByText(players[0].name, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-award")
+          .filter({ hasText: "Kvällens kursraket" })
+          .getByText(`Vd: ${players[0].name}`, { exact: true }),
       ).toBeVisible();
       await expect(tvPage.getByText(missionText, { exact: true })).toHaveCount(
         0,

@@ -574,6 +574,7 @@ describe("live party synchronization", () => {
     expect(afterSettlement.standings[0]).toMatchObject({
       companyId: third.player.company.id,
       companyName: third.player.company.name,
+      investorName: third.player.name,
       netValue: "1004000",
     });
     expect((await playerSnapshot(third)).portfolio.netValue).toBe("1004000");
@@ -592,9 +593,17 @@ describe("live party synchronization", () => {
     const publicResponse = await read("public");
     expect(publicResponse.statusCode).toBe(200);
     expect(publicResponse.headers["cache-control"]).toContain("no-store");
-    expect(publicResponse.json()).not.toHaveProperty("participants");
-    expect(publicResponse.json()).not.toHaveProperty("portfolio");
-    expect(publicResponse.body).not.toContain(first.player.name);
+    const publicSnapshot = publicResponse.json<PublicSnapshot>();
+    expect(publicSnapshot).not.toHaveProperty("participants");
+    expect(publicSnapshot).not.toHaveProperty("portfolio");
+    expect(
+      publicSnapshot.party.companies.map(({ ceoName }) => ceoName),
+    ).toEqual(expect.arrayContaining([first.player.name, second.player.name]));
+    expect(
+      publicSnapshot.standings.map(({ investorName }) => investorName),
+    ).toEqual(expect.arrayContaining([first.player.name, second.player.name]));
+    expect(publicResponse.body).not.toContain(first.player.id);
+    expect(publicResponse.body).not.toContain(second.player.id);
     expect(publicResponse.body).not.toContain(otherPlayer.player.company.name);
 
     const playerResponse = await read("player", first.token);
@@ -604,6 +613,14 @@ describe("live party synchronization", () => {
     );
     expect(playerResponse.json()).not.toHaveProperty("participants");
     expect(playerResponse.body).not.toContain(second.player.id);
+    expect(playerResponse.json<PlayerSnapshot>().party.companies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: second.player.company.id,
+          ceoName: second.player.name,
+        }),
+      ]),
+    );
 
     const hostResponse = await read("host", host.token);
     expect(hostResponse.statusCode).toBe(200);

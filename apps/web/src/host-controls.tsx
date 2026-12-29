@@ -11,6 +11,7 @@ import type {
 } from "@nyarsborsen/shared/live";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { correctionPresetOptions } from "./correction-presets.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -704,7 +705,15 @@ function CorrectionControl({
   const { party, news } = snapshot;
   const { busy, run, feedback } = useHostCommand();
   const [pending, setPending] = useState<Pending<Correction>>();
+  const impactInput = useRef<HTMLInputElement>(null);
   if (party.companies.length === 0) return null;
+
+  function applyPreset(percent: number) {
+    const input = impactInput.current;
+    if (!input) return;
+    input.value = String(percent);
+    input.focus();
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -752,8 +761,34 @@ function CorrectionControl({
               step="0.01"
               min={party.marketRules.minImpactBps / 100}
               max={party.marketRules.maxImpactBps / 100}
+              ref={impactInput}
             />
           </label>
+          <div
+            className="host-preset-group"
+            role="group"
+            aria-label="Förvalda kursändringar"
+          >
+            <span>Snabbval:</span>
+            {correctionPresetOptions(
+              party.marketRules.minImpactBps,
+              party.marketRules.maxImpactBps,
+            ).map((preset) => (
+              <button
+                key={preset.percent}
+                type="button"
+                disabled={preset.disabled}
+                title={
+                  preset.disabled
+                    ? "Utanför tillåtet intervall för kursändring"
+                    : undefined
+                }
+                onClick={() => applyPreset(preset.percent)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
           <label>
             Anledning
             <input name="reason" required maxLength={240} />

@@ -38,6 +38,8 @@ export interface CompanyTradeTotals {
 export interface Standing {
   companyId: string;
   companyName: string;
+  /** Public display name of the participant as a personal investor. */
+  investorName: string;
   netValue: string;
 }
 
@@ -47,11 +49,89 @@ export interface FinalResults {
   companies: PublicCompany[];
   standings: Standing[];
   awards: {
+    /** Winning company IDs in standings order, for compatibility with stored results. */
     investor: string[];
+    /** Winning investor display names, aligned with `investor`. */
+    investorNames: string[];
     growth: string[];
     missions: string[];
   };
   mostApprovedMissions: number;
+}
+
+export interface AwardCompanyName {
+  id: string;
+  name: string;
+  ceoName?: string;
+}
+
+export interface AwardStandingName {
+  companyId: string;
+  companyName: string;
+  investorName?: string;
+}
+
+export interface InvestorAwardSource {
+  awards: { investor: readonly string[]; investorNames?: unknown };
+  standings: readonly AwardStandingName[];
+  companies: readonly AwardCompanyName[];
+}
+
+export function companyCeoName(company: {
+  name: string;
+  ceoName?: string;
+}): string {
+  return company.ceoName?.trim() || company.name;
+}
+
+export function standingInvestorName(standing: {
+  companyName: string;
+  investorName?: string;
+}): string {
+  return standing.investorName?.trim() || standing.companyName;
+}
+
+export function storedDisplayName(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+export interface InvestorAwardOptions {
+  /** Preserve stored display strings exactly; TV defaults to trimming for presentation. */
+  preserveWhitespace?: boolean;
+}
+
+export function investorAwardNames(
+  results: InvestorAwardSource,
+  { preserveWhitespace = false }: InvestorAwardOptions = {},
+): string[] {
+  const standingsByCompany = new Map(
+    results.standings.map((standing) => [standing.companyId, standing]),
+  );
+  const companiesById = new Map(
+    results.companies.map((company) => [company.id, company]),
+  );
+  const expectedNames = results.awards.investor.map((companyId) => {
+    const standing = standingsByCompany.get(companyId);
+    if (standing) {
+      return preserveWhitespace
+        ? (standing.investorName ?? standing.companyName)
+        : standingInvestorName(standing);
+    }
+    const company = companiesById.get(companyId);
+    if (!company) return companyId;
+    return preserveWhitespace
+      ? (company.ceoName ?? company.name)
+      : companyCeoName(company);
+  });
+  const storedNames = results.awards.investorNames;
+  return Array.isArray(storedNames) &&
+    storedNames.length === expectedNames.length &&
+    storedNames.every(
+      (name: unknown, index: number) =>
+        typeof name === "string" && name === expectedNames[index],
+    )
+    ? (storedNames as string[])
+    : expectedNames;
 }
 
 export interface MarketSummary {

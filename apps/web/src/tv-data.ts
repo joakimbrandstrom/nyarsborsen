@@ -1,5 +1,12 @@
+import {
+  companyCeoName,
+  investorAwardNames,
+  standingInvestorName,
+} from "@nyarsborsen/shared";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import type { MarketHistory, Standing } from "@nyarsborsen/shared/live";
+
+export { companyCeoName, investorAwardNames, standingInvestorName };
 
 const wholeNumber = new Intl.NumberFormat("sv-SE");
 const signedPercent = new Intl.NumberFormat("sv-SE", {
@@ -13,6 +20,26 @@ export function tvMoney(minor: number | string): string {
   const amount = BigInt(minor);
   const fraction = (amount % 100n).toString().padStart(2, "0");
   return `${wholeNumber.format(amount / 100n)},${fraction}`;
+}
+
+export interface AwardWinner {
+  name: string;
+  detail?: string;
+}
+
+export function companyAwardWinners(
+  companyIds: readonly string[],
+  companies: readonly { id: string; name: string; ceoName?: string }[],
+): AwardWinner[] {
+  const companiesById = new Map(
+    companies.map((company) => [company.id, company]),
+  );
+  return companyIds.flatMap((companyId) => {
+    const company = companiesById.get(companyId);
+    return company
+      ? [{ name: company.name, detail: `Vd: ${companyCeoName(company)}` }]
+      : [];
+  });
 }
 
 export function priceMove(before: number, after: number) {

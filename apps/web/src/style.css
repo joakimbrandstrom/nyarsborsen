@@ -75,9 +75,17 @@ nav a[aria-current="page"] {
   margin-bottom: 1rem;
 }
 
-.lobby-form label {
+.lobby-form label,
+.lobby-field {
   display: grid;
   gap: 0.35rem;
+}
+
+.field-notice {
+  margin: 0;
+  color: #e3c88a;
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 
 .lobby-form input {
