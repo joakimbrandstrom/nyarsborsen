@@ -1,9 +1,13 @@
+import { DEFAULT_MARKET_RULES, type MarketRules } from "@nyarsborsen/shared";
 import type {
   LobbyHost,
   LobbyPlayer,
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
 import type { TradeReceipt } from "@nyarsborsen/shared/trading";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { openDatabase } from "../src/db/database.js";
@@ -33,7 +37,7 @@ describe("physical-game settlement through HTTP", () => {
     await app.close();
   });
 
-  async function setup() {
+  async function setup(rules?: MarketRules) {
     const created = await app.inject({
       method: "POST",
       url: endpoint,
@@ -72,6 +76,10 @@ describe("physical-game settlement through HTTP", () => {
       return response.json<PublicParty>();
     }
 
+    if (rules) {
+      const configured = await hostPost("/market/rules", rules);
+      expect(configured.statusCode).toBe(200);
+    }
     const locked = await hostPost("/roster", { locked: true });
     expect(locked.statusCode).toBe(200);
     const opening = await hostPost("/market/status", {
@@ -246,6 +254,18 @@ describe("physical-game settlement through HTTP", () => {
         )
         .get(host.party.id, event.id)?.reason,
     ).toContain(gameName);
+    const legacyRequest = db
+      .prepare(
+        "SELECT request_json AS requestJson FROM market_events WHERE party_id = ? AND id = ?",
+      )
+      .get(host.party.id, event.id) as { requestJson: string };
+    expect(JSON.parse(legacyRequest.requestJson)).toEqual({
+      kind: "game",
+      sourceId: game.id,
+      reason: `Resultat för ${gameName}`,
+      changes: outcomes.map(({ companyId }) => [companyId, 2_000]),
+      expectedRevision: preview.revision,
+    });
 
     const reopened = await hostPost("/market/status", {
       state: "open",
@@ -380,5 +400,557 @@ describe("physical-game settlement through HTTP", () => {
     expect(
       db.prepare("SELECT count(*) AS total FROM game_results").get()?.total,
     ).toBe(0);
+  });
+
+  it("scales preset effects for tied results and an enabled last-place penalty", async () => {
+    const rules = { ...DEFAULT_MARKET_RULES, lastPlacePenalty: true };
+    const {
+      host,
+      third,
+      game,
+      gamePath,
+      outcomes,
+      halt,
+      hostPost,
+      readPublic,
+    } = await setup(rules);
+    expect((await hostPost("/market/status", halt)).statusCode).toBe(200);
+    const allOutcomes = [
+      ...outcomes,
+      { companyId: third.player.company.id, outcome: "last" },
+    ];
+    const previewResponse = await hostPost(`${gamePath}/preview`, {
+      outcomes: allOutcomes,
+      difficulty: "easy",
+    });
+    expect(previewResponse.statusCode).toBe(200);
+    const preview = previewResponse.json<Preview>();
+    const expected = [
+      {
+        companyId: outcomes[0].companyId,
+        beforeQuote: 10_000,
+        quote: 10_500,
+        outcome: "first",
+        impactBps: 500,
+      },
+      {
+        companyId: outcomes[1].companyId,
+        beforeQuote: 10_000,
+        quote: 10_500,
+        outcome: "first",
+        impactBps: 500,
+      },
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 10_000,
+        quote: 9_750,
+        outcome: "last",
+        impactBps: -250,
+      },
+    ];
+    expect(preview.changes).toEqual(expected);
+
+    const settle = {
+      outcomes: allOutcomes,
+      difficulty: "easy",
+      expectedRevision: preview.revision,
+      idempotencyKey: "settle-easy",
+    };
+    const result = await hostPost(`${gamePath}/settle`, settle);
+    expect(result.statusCode).toBe(200);
+    const event = result.json<Settlement>();
+    expect(event.changes).toEqual(
+      expected.map(({ companyId, beforeQuote, quote }) => ({
+        companyId,
+        beforeQuote,
+        quote,
+      })),
+    );
+    const retry = await hostPost(`${gamePath}/settle`, settle);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json<Settlement>()).toEqual(event);
+    const conflict = await hostPost(`${gamePath}/settle`, {
+      ...settle,
+      difficulty: "normal",
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({ error: "request_conflict" });
+    const duplicateKey = await hostPost(`${gamePath}/settle`, {
+      ...settle,
+      idempotencyKey: "another-settlement-key",
+    });
+    expect(duplicateKey.statusCode).toBe(409);
+    expect(duplicateKey.json()).toMatchObject({
+      error: "game_already_settled",
+    });
+    expect(
+      db
+        .prepare(
+          "SELECT count(*) AS total FROM game_results WHERE party_id = ? AND game_id = ?",
+        )
+        .get(host.party.id, game.id)?.total,
+    ).toBe(3);
+    expect(
+      db
+        .prepare(
+          "SELECT count(*) AS total FROM market_events WHERE party_id = ? AND game_id = ?",
+        )
+        .get(host.party.id, game.id)?.total,
+    ).toBe(1);
+    const stored = db
+      .prepare(
+        "SELECT request_json AS requestJson FROM market_events WHERE party_id = ? AND id = ?",
+      )
+      .get(host.party.id, event.id) as { requestJson: string };
+    expect(JSON.parse(stored.requestJson)).toMatchObject({
+      difficulty: "easy",
+      changes: [
+        [outcomes[0].companyId, 500],
+        [outcomes[1].companyId, 500],
+        [third.player.company.id, -250],
+      ],
+    });
+    const publicAfter = await readPublic();
+    for (const { companyId, quote } of expected) {
+      expect(
+        publicAfter.companies.find(({ id }) => id === companyId),
+      ).toMatchObject({ quote, quoteRevision: event.revision });
+    }
+  });
+
+  it("applies normal and hard presets while keeping custom percentages exact", async () => {
+    const { third, gamePath, outcomes, halt, hostPost } = await setup();
+    expect((await hostPost("/market/status", halt)).statusCode).toBe(200);
+    const requestOutcomes = [
+      outcomes[0],
+      {
+        companyId: outcomes[1].companyId,
+        outcome: "custom",
+        impactBps: -333,
+      },
+      { companyId: third.player.company.id, outcome: "duel" },
+    ];
+    const hard = await hostPost(`${gamePath}/preview`, {
+      outcomes: requestOutcomes,
+      difficulty: "hard",
+    });
+    expect(hard.statusCode).toBe(200);
+    expect(hard.json<Preview>().changes).toEqual([
+      {
+        companyId: outcomes[0].companyId,
+        beforeQuote: 10_000,
+        quote: 12_000,
+        outcome: "first",
+        impactBps: 2_000,
+      },
+      {
+        companyId: outcomes[1].companyId,
+        beforeQuote: 10_000,
+        quote: 9_667,
+        outcome: "custom",
+        impactBps: -333,
+      },
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 10_000,
+        quote: 10_500,
+        outcome: "duel",
+        impactBps: 500,
+      },
+    ]);
+
+    const easy = await hostPost(`${gamePath}/preview`, {
+      outcomes: requestOutcomes,
+      difficulty: "easy",
+    });
+    expect(easy.statusCode).toBe(200);
+    expect(easy.json<Preview>().changes).toEqual([
+      {
+        companyId: outcomes[0].companyId,
+        beforeQuote: 10_000,
+        quote: 10_500,
+        outcome: "first",
+        impactBps: 500,
+      },
+      {
+        companyId: outcomes[1].companyId,
+        beforeQuote: 10_000,
+        quote: 9_667,
+        outcome: "custom",
+        impactBps: -333,
+      },
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 10_000,
+        quote: 10_125,
+        outcome: "duel",
+        impactBps: 125,
+      },
+    ]);
+
+    const normal = await hostPost(`${gamePath}/preview`, {
+      outcomes: requestOutcomes,
+      difficulty: "normal",
+    });
+    expect(normal.statusCode).toBe(200);
+    const preview = normal.json<Preview>();
+    expect(preview.changes).toEqual([
+      {
+        companyId: outcomes[0].companyId,
+        beforeQuote: 10_000,
+        quote: 11_000,
+        outcome: "first",
+        impactBps: 1_000,
+      },
+      {
+        companyId: outcomes[1].companyId,
+        beforeQuote: 10_000,
+        quote: 9_667,
+        outcome: "custom",
+        impactBps: -333,
+      },
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 10_000,
+        quote: 10_250,
+        outcome: "duel",
+        impactBps: 250,
+      },
+    ]);
+    const settled = await hostPost(`${gamePath}/settle`, {
+      outcomes: requestOutcomes,
+      difficulty: "normal",
+      expectedRevision: preview.revision,
+      idempotencyKey: "settle-normal-custom",
+    });
+    expect(settled.statusCode).toBe(200);
+    expect(settled.json<Settlement>().changes).toEqual(
+      preview.changes.map(({ companyId, beforeQuote, quote }) => ({
+        companyId,
+        beforeQuote,
+        quote,
+      })),
+    );
+  });
+
+  it("rejects invalid difficulty and out-of-range outcomes without clamping", async () => {
+    const { game, third, gamePath, outcomes, halt, hostPost, readPublic } =
+      await setup();
+    expect((await hostPost("/market/status", halt)).statusCode).toBe(200);
+    const before = await readPublic();
+    for (const difficulty of [null, "", "extreme", 0, {}]) {
+      const preview = await hostPost(`${gamePath}/preview`, {
+        outcomes,
+        difficulty,
+      });
+      expect(preview.statusCode).toBe(400);
+      expect(preview.json()).toMatchObject({ error: "invalid_difficulty" });
+      const settle = await hostPost(`${gamePath}/settle`, {
+        outcomes,
+        difficulty,
+        expectedRevision: before.revision,
+        idempotencyKey: "invalid-difficulty-settlement",
+      });
+      expect(settle.statusCode).toBe(400);
+      expect(settle.json()).toMatchObject({ error: "invalid_difficulty" });
+    }
+
+    const disabledPenalty = await hostPost(`${gamePath}/preview`, {
+      outcomes: [
+        ...outcomes,
+        { companyId: third.player.company.id, outcome: "last" },
+      ],
+      difficulty: "easy",
+    });
+    expect(disabledPenalty.statusCode).toBe(400);
+    expect(disabledPenalty.json()).toMatchObject({
+      error: "last_place_disabled",
+    });
+
+    for (const impactBps of [5_001, -5_001]) {
+      const outOfBounds = await hostPost(`${gamePath}/preview`, {
+        outcomes: [
+          { companyId: outcomes[0].companyId, outcome: "custom", impactBps },
+        ],
+        difficulty: "easy",
+      });
+      expect(outOfBounds.statusCode).toBe(400);
+      expect(outOfBounds.json()).toMatchObject({
+        error: "invalid_outcomes",
+      });
+    }
+    expect(await readPublic()).toEqual(before);
+    expect(
+      db.prepare("SELECT state FROM games WHERE id = ?").get(game.id)?.state,
+    ).toBe("announced");
+    expect(
+      db.prepare("SELECT count(*) AS total FROM game_results").get()?.total,
+    ).toBe(0);
+  });
+
+  it("rounds negative scaled effects half-up", async () => {
+    const rules = {
+      ...DEFAULT_MARKET_RULES,
+      initialQuote: 100,
+      floor: 1,
+      lastPlacePenalty: true,
+    };
+    const { third, gamePath, halt, hostPost } = await setup(rules);
+    expect((await hostPost("/market/status", halt)).statusCode).toBe(200);
+    const resultOutcomes = [
+      { companyId: third.player.company.id, outcome: "last" },
+    ];
+    const previewResponse = await hostPost(`${gamePath}/preview`, {
+      outcomes: resultOutcomes,
+      difficulty: "easy",
+    });
+    expect(previewResponse.statusCode).toBe(200);
+    const preview = previewResponse.json<Preview>();
+    expect(preview.changes).toEqual([
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 100,
+        quote: 98,
+        outcome: "last",
+        impactBps: -250,
+      },
+    ]);
+    const settled = await hostPost(`${gamePath}/settle`, {
+      outcomes: resultOutcomes,
+      difficulty: "easy",
+      expectedRevision: preview.revision,
+      idempotencyKey: "settle-negative-rounding",
+    });
+    expect(settled.statusCode).toBe(200);
+    expect(settled.json<Settlement>().changes).toEqual([
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 100,
+        quote: 98,
+      },
+    ]);
+  });
+
+  it("rounds positive and negative half-boundary impacts to integer basis points and audits difficulty", async () => {
+    const rules = {
+      ...DEFAULT_MARKET_RULES,
+      lastPlacePenalty: true,
+      impacts: {
+        ...DEFAULT_MARKET_RULES.impacts,
+        first: 2_001,
+        last: -2_001,
+      },
+    };
+    const { host, third, gamePath, outcomes, halt, hostPost, readPublic } =
+      await setup(rules);
+    expect((await hostPost("/market/status", halt)).statusCode).toBe(200);
+    const resultOutcomes = [
+      { companyId: outcomes[0].companyId, outcome: "first" },
+      { companyId: third.player.company.id, outcome: "last" },
+    ];
+    const previewResponse = await hostPost(`${gamePath}/preview`, {
+      outcomes: resultOutcomes,
+      difficulty: "normal",
+    });
+    expect(previewResponse.statusCode).toBe(200);
+    const preview = previewResponse.json<Preview>();
+    expect(preview.changes).toEqual([
+      {
+        companyId: outcomes[0].companyId,
+        beforeQuote: 10_000,
+        quote: 11_001,
+        outcome: "first",
+        impactBps: 1_001,
+      },
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 10_000,
+        quote: 8_999,
+        outcome: "last",
+        impactBps: -1_001,
+      },
+    ]);
+    for (const change of preview.changes) {
+      expect(Number.isSafeInteger(change.impactBps)).toBe(true);
+    }
+
+    const settle = {
+      outcomes: resultOutcomes,
+      difficulty: "normal",
+      expectedRevision: preview.revision,
+      idempotencyKey: "settle-half-boundary",
+    };
+    const response = await hostPost(`${gamePath}/settle`, settle);
+    expect(response.statusCode).toBe(200);
+    const event = response.json<Settlement>();
+    expect(event.changes).toEqual([
+      {
+        companyId: outcomes[0].companyId,
+        beforeQuote: 10_000,
+        quote: 11_001,
+      },
+      {
+        companyId: third.player.company.id,
+        beforeQuote: 10_000,
+        quote: 8_999,
+      },
+    ]);
+    const retry = await hostPost(`${gamePath}/settle`, settle);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json<Settlement>()).toEqual(event);
+    const conflict = await hostPost(`${gamePath}/settle`, {
+      ...settle,
+      difficulty: "easy",
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({ error: "request_conflict" });
+
+    const stored = db
+      .prepare(
+        "SELECT request_json AS requestJson FROM market_events WHERE party_id = ? AND id = ?",
+      )
+      .get(host.party.id, event.id) as { requestJson: string };
+    expect(JSON.parse(stored.requestJson)).toMatchObject({
+      difficulty: "normal",
+      changes: [
+        [outcomes[0].companyId, 1_001],
+        [third.player.company.id, -1_001],
+      ],
+    });
+    const publicAfter = await readPublic();
+    expect(
+      publicAfter.companies.find(({ id }) => id === outcomes[0].companyId),
+    ).toMatchObject({ quote: 11_001, quoteRevision: event.revision });
+    expect(
+      publicAfter.companies.find(({ id }) => id === third.player.company.id),
+    ).toMatchObject({ quote: 8_999, quoteRevision: event.revision });
+  });
+});
+
+describe("activity difficulty persistence", () => {
+  it("preserves committed scaled results and idempotent retries after restart", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-difficulty-"));
+    const file = join(directory, "party.sqlite");
+    let app = createApp(undefined, openDatabase(file), { hostSecret });
+    try {
+      const created = await app.inject({
+        method: "POST",
+        url: endpoint,
+        payload: { name: "Vinterbörsen", hostSecret },
+      });
+      expect(created.statusCode).toBe(201);
+      const host = created.json<LobbyHost & { token: string }>();
+      const partyPath = `${endpoint}/${host.party.id}`;
+      const joined = await app.inject({
+        method: "POST",
+        url: `${endpoint}/join`,
+        payload: {
+          joinCode: host.party.joinCode,
+          name: "Snöflingan",
+          companyName: "Flinga AB",
+        },
+      });
+      expect(joined.statusCode).toBe(201);
+      const player = joined.json<LobbyPlayer & { token: string }>();
+      const send = (path: string, payload: object) =>
+        app.inject({
+          method: "POST",
+          url: `${partyPath}${path}`,
+          headers: auth(host.token),
+          payload,
+        });
+      expect((await send("/roster", { locked: true })).statusCode).toBe(200);
+      expect(
+        (
+          await send("/market/status", {
+            state: "open",
+            idempotencyKey: "persist-open",
+          })
+        ).statusCode,
+      ).toBe(200);
+      const gameResponse = await send("/games", {
+        name: gameName,
+        idempotencyKey: "persist-game",
+      });
+      expect(gameResponse.statusCode).toBe(200);
+      const game = gameResponse.json<Game>();
+      expect(
+        (
+          await send("/market/status", {
+            state: "halted",
+            reason: "Pappersstafetten börjar",
+            idempotencyKey: "persist-halt",
+          })
+        ).statusCode,
+      ).toBe(200);
+      const outcomes = [
+        { companyId: player.player.company.id, outcome: "first" },
+      ];
+      const previewResponse = await send(`/games/${game.id}/preview`, {
+        outcomes,
+        difficulty: "easy",
+      });
+      expect(previewResponse.statusCode).toBe(200);
+      const preview = previewResponse.json<Preview>();
+      const settle = {
+        outcomes,
+        difficulty: "easy",
+        expectedRevision: preview.revision,
+        idempotencyKey: "persist-settle",
+      };
+      const settledResponse = await send(`/games/${game.id}/settle`, settle);
+      expect(settledResponse.statusCode).toBe(200);
+      const event = settledResponse.json<Settlement>();
+      expect(event.changes).toEqual([
+        {
+          companyId: player.player.company.id,
+          beforeQuote: 10_000,
+          quote: 10_500,
+        },
+      ]);
+
+      await app.close();
+      app = createApp(undefined, openDatabase(file), { hostSecret });
+      const retry = await app.inject({
+        method: "POST",
+        url: `${partyPath}/games/${game.id}/settle`,
+        headers: auth(host.token),
+        payload: settle,
+      });
+      expect(retry.statusCode).toBe(200);
+      expect(retry.json<Settlement>()).toEqual(event);
+      const publicSnapshot = await app.inject(`${partyPath}/public`);
+      expect(publicSnapshot.statusCode).toBe(200);
+      expect(
+        publicSnapshot
+          .json<PublicParty>()
+          .companies.find(({ id }) => id === player.player.company.id),
+      ).toMatchObject({ quote: 10_500, quoteRevision: event.revision });
+      expect(
+        app.db?.prepare("SELECT state FROM games WHERE id = ?").get(game.id),
+      ).toEqual({ state: "settled" });
+      expect(
+        app.db?.prepare("SELECT count(*) AS total FROM game_results").get(),
+      ).toEqual({ total: 1 });
+      expect(
+        app.db
+          ?.prepare(
+            "SELECT count(*) AS total FROM market_events WHERE game_id = ?",
+          )
+          .get(game.id),
+      ).toEqual({ total: 1 });
+      const storedAudit = app.db
+        ?.prepare(
+          "SELECT request_json AS requestJson FROM market_events WHERE id = ?",
+        )
+        .get(event.id) as { requestJson: string } | undefined;
+      expect(JSON.parse(storedAudit?.requestJson ?? "{}")).toMatchObject({
+        difficulty: "easy",
+        changes: [[player.player.company.id, 500]],
+      });
+    } finally {
+      await app.close().catch(() => {});
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

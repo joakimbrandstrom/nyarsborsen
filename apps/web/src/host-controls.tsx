@@ -1,5 +1,6 @@
 import {
   MARKET_IMPACT_KEYS,
+  type ActivityDifficulty,
   type MarketImpact,
   type MarketRules,
 } from "@nyarsborsen/shared";
@@ -11,7 +12,15 @@ import type {
 } from "@nyarsborsen/shared/live";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { correctionPresetOptions } from "./correction-presets.js";
+import {
+  activityDifficultyOptions,
+  activityRankingExamples,
+  availableRankingOutcomes,
+  DEFAULT_HOST_ACTIVITY_DIFFICULTY,
+  difficultyLabels,
+  formatActivityPercent,
+  rankingLabels,
+} from "./activity-results.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -494,16 +503,21 @@ function GameResults({
   const [selections, setSelections] = useState<Record<string, Outcome | "">>(
     {},
   );
+  const [difficulty, setDifficulty] = useState<ActivityDifficulty>(
+    DEFAULT_HOST_ACTIVITY_DIFFICULTY,
+  );
   const [pending, setPending] =
-    useState<Pending<{ outcomes: GameOutcome[] }>>();
+    useState<
+      Pending<{ outcomes: GameOutcome[]; difficulty: ActivityDifficulty }>
+    >();
   const outcomes: Outcome[] = [
-    "first",
-    "second",
-    "personal_record",
-    "duel",
+    ...availableRankingOutcomes(party.marketRules),
     "custom",
   ];
-  if (party.marketRules.lastPlacePenalty) outcomes.splice(2, 0, "last");
+  const rankingExamples = activityRankingExamples(
+    party.marketRules,
+    difficulty,
+  );
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -518,6 +532,7 @@ function GameResults({
             : undefined;
         return [{ companyId: id, outcome, impactBps }];
       }),
+      difficulty,
     };
     void run(async () => {
       const preview = await request<Preview>(`games/${game.id}/preview`, input);
@@ -533,6 +548,49 @@ function GameResults({
           <legend>
             Välj resultat per bolag. Flera bolag kan dela en placering.
           </legend>
+          <label>
+            Svårighetsgrad
+            <select
+              name="difficulty"
+              value={difficulty}
+              onChange={(event) =>
+                setDifficulty(event.currentTarget.value as ActivityDifficulty)
+              }
+            >
+              {activityDifficultyOptions.map((option) => (
+                <option key={option} value={option}>
+                  {difficultyLabels[option]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="host-hint">
+            Svårighetsgraden påverkar bara förvalda resultat. Egen ändring anges
+            i exakta procent och påverkas inte av svårighetsgraden.
+          </p>
+          <div className="host-ranking-reference">
+            <p>
+              Resultat och kursverkan (konfigurerade procent och exempel från
+              startkursen):
+            </p>
+            <ul className="host-records">
+              {rankingExamples.map((row) => (
+                <li key={row.outcome}>
+                  <span>
+                    {rankingLabels[row.outcome]}:{" "}
+                    {formatActivityPercent(row.configuredImpactBps)}
+                    {row.effectiveImpactBps !== row.configuredImpactBps
+                      ? ` → ${formatActivityPercent(row.effectiveImpactBps)}`
+                      : ""}{" "}
+                    · {difficultyLabels[difficulty]}
+                    {row.example
+                      ? ` · exempel ${units.format(row.example.beforeQuote / 100)} → ${units.format(row.example.afterQuote / 100)} virtuella SEK`
+                      : " · exempel saknas"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
           <div className="host-grid">
             {party.companies.map((company) => (
               <div key={company.id}>
@@ -589,6 +647,7 @@ function GameResults({
       {pending && (
         <div className="host-confirm">
           <h3>Förhandsgranskade kurser</h3>
+          <p>Svårighetsgrad: {difficultyLabels[pending.input.difficulty]}</p>
           <PriceChanges
             companies={party.companies}
             changes={pending.preview.changes}

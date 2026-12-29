@@ -306,6 +306,23 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         hasText: "Stjärnbanan",
       });
       await game.locator("summary").click();
+      await expect(game.getByLabel("Svårighetsgrad")).toHaveValue("normal");
+      await expect(
+        game.getByText(
+          /Egen ändring anges i exakta procent och påverkas inte av svårighetsgraden/,
+        ),
+      ).toBeVisible();
+      await expect(
+        game.getByText(
+          /Förstaplats: \+20,00 % → \+10,00 % .* exempel 100,00 → 110,00/,
+        ),
+      ).toBeVisible();
+      await game.getByLabel("Svårighetsgrad").selectOption("easy");
+      await expect(
+        game.getByText(
+          /Förstaplats: \+20,00 % → \+5,00 % .* exempel 100,00 → 105,00/,
+        ),
+      ).toBeVisible();
       await game.getByLabel(players[0].companyName).selectOption("first");
       await game.getByLabel(players[1].companyName).selectOption("second");
       await game
@@ -317,6 +334,19 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await expect(
         hostPage.getByRole("heading", { name: "Förhandsgranskade kurser" }),
       ).toBeVisible();
+      await expect(hostPage.locator(".host-confirm")).toContainText(
+        "Svårighetsgrad: Lätt (0,25×)",
+      );
+      await expect(hostPage.locator(".host-confirm")).toContainText("105,00");
+      await hostPage.getByRole("button", { name: "Ändra resultat" }).click();
+      await game.getByLabel("Svårighetsgrad").selectOption("hard");
+      await hostPage
+        .getByRole("button", { name: "Förhandsgranska resultat" })
+        .click();
+      await expect(hostPage.locator(".host-confirm")).toContainText(
+        "Svårighetsgrad: Svår (1×)",
+      );
+      await expect(hostPage.locator(".host-confirm")).toContainText("120,00");
       await hostPage
         .getByRole("button", { name: "Fastställ resultat" })
         .click();

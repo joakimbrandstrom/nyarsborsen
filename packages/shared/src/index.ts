@@ -5,11 +5,20 @@ export interface HealthResponse {
 }
 
 export {
+  ACTIVITY_DIFFICULTIES,
+  ACTIVITY_DIFFICULTY_SCALES,
+  activityDifficultyScale,
   calculateQuote,
+  calculateQuoteForDifficulty,
+  DEFAULT_ACTIVITY_DIFFICULTY,
   DEFAULT_MARKET_RULES,
+  isActivityDifficulty,
+  scaledImpactBps,
   MARKET_IMPACT_KEYS,
   MAX_QUOTE,
   validateMarketRules,
+  type ActivityDifficulty,
+  type ImpactScale,
   type MarketImpact,
   type MarketRules,
 } from "./market-rules.js";
