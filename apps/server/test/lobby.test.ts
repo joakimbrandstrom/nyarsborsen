@@ -105,8 +105,13 @@ describe("party lobby HTTP contracts", () => {
     });
     expect(playerView.statusCode).toBe(200);
     expect(playerView.json<LobbyPlayer>().player).toEqual(first.player);
-    expect(playerView.body).not.toContain(second.player.name);
+    expect(playerView.body).not.toContain(second.player.id);
     expect(playerView.body).not.toContain(second.token);
+    expect(
+      playerView
+        .json<LobbyPlayer>()
+        .party.companies.map(({ ceoName }) => ceoName),
+    ).toEqual(expect.arrayContaining([first.player.name, second.player.name]));
 
     const publicView = await app.inject(`${sessionPath}/public`);
     expect(publicView.statusCode).toBe(200);
@@ -115,12 +120,13 @@ describe("party lobby HTTP contracts", () => {
     expect(party.companies).toEqual(
       expect.arrayContaining([first.player.company, second.player.company]),
     );
+    expect(party.companies.map(({ ceoName }) => ceoName)).toEqual(
+      expect.arrayContaining([first.player.name, second.player.name]),
+    );
     expect(party).not.toHaveProperty("participants");
     for (const privateValue of [
-      first.player.name,
       first.player.id,
       first.token,
-      second.player.name,
       second.player.id,
       second.token,
       host.token,

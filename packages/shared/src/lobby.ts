@@ -3,6 +3,8 @@ import type { MarketRules } from "./market-rules.js";
 export interface PublicCompany {
   id: string;
   name: string;
+  /** Public display name of the participant who is CEO of this company. */
+  ceoName: string;
   initialQuote: number;
   quote: number;
   quoteRevision: number;

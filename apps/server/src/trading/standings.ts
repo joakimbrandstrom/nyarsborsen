@@ -21,8 +21,16 @@ export function createStandingsReader(db: DatabaseSync) {
     WHERE holding.party_id = ? AND holding.quantity > 0
   `);
   valuationRows.setReadBigInts(true);
+  const participants = db.prepare(
+    "SELECT id, name FROM participants WHERE party_id = ?",
+  );
 
   return (partyId: string, companies: readonly CompanyRecord[]): Standing[] => {
+    const names = new Map(
+      (participants.all(partyId) as { id: string; name: string }[]).map(
+        ({ id, name }) => [id, name],
+      ),
+    );
     const values = new Map<string, bigint>();
     for (const row of valuationRows.all(partyId, partyId) as ValuationRow[]) {
       const { participantId, cash, quantity, quote } = row;
@@ -36,6 +44,7 @@ export function createStandingsReader(db: DatabaseSync) {
       .map(({ id, name, ownerId }) => ({
         companyId: id,
         companyName: name,
+        investorName: names.get(ownerId) ?? name,
         value: values.get(ownerId) ?? 0n,
       }))
       .sort((left, right) =>

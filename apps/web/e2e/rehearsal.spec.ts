@@ -171,6 +171,16 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         await expect(
           page.getByRole("heading", { name: "Gå med i sällskapet" }),
         ).toBeVisible();
+        await expect(
+          page.getByText(
+            "Ditt namn visas offentligt på TV:n och är synligt för andra deltagare.",
+            { exact: true },
+          ),
+        ).toBeVisible();
+        await expect(page.getByLabel("Spelarnamn")).toHaveAttribute(
+          "aria-describedby",
+          "player-name-public-notice",
+        );
         await page.getByLabel("Spelkod").fill(joinCode);
         await page.getByLabel("Spelarnamn").fill(player.name);
         await page.getByLabel("Bolagsnamn").fill(player.companyName);
@@ -187,6 +197,9 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       for (const player of players) {
         await expect(
           tvPage.getByText(player.companyName, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          tvPage.getByText(`Vd: ${player.name}`, { exact: true }),
         ).toBeVisible();
         await expect(
           hostPage.getByText(`${player.name} · ${player.companyName}`, {
@@ -208,6 +221,16 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await hostPage.getByRole("button", { name: "Bekräfta öppning" }).click();
       await expect(
         hostPage.getByText("Handeln är öppen", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-quote-table")
+          .getByText(`Vd: ${players[0].name}`, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-standings")
+          .getByText(players[0].name, { exact: true }),
       ).toBeVisible();
 
       const buyerPage = getPlayerPage(0);
@@ -343,10 +366,34 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         tvPage.getByRole("heading", { name: "Prisceremoni" }),
       ).toBeVisible();
       await expect(tvPage.getByText("Flest godkända uppdrag")).toBeVisible();
+      const investorAward = tvPage
+        .locator(".tv-award")
+        .filter({ hasText: "Årets investerare" });
+      await expect(
+        investorAward.getByText(players[0].name, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        investorAward.getByText(players[0].companyName, { exact: true }),
+      ).toHaveCount(0);
+      const growthAward = tvPage
+        .locator(".tv-award")
+        .filter({ hasText: "Kvällens kursraket" });
+      await expect(
+        growthAward.getByText(players[0].companyName, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        growthAward.getByText(`Vd: ${players[0].name}`, { exact: true }),
+      ).toBeVisible();
       const missionAward = tvPage
         .locator(".tv-award")
         .filter({ hasText: "Flest godkända uppdrag" });
       await expect(missionAward.getByText("1", { exact: true })).toBeVisible();
+      await expect(
+        missionAward.getByText(players[0].companyName, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        missionAward.getByText(`Vd: ${players[0].name}`, { exact: true }),
+      ).toBeVisible();
 
       await Promise.all([
         hostPage.close(),
@@ -375,6 +422,23 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await openPage(tvPage, tvHref);
       await expect(
         tvPage.getByRole("heading", { name: "Prisceremoni" }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-award")
+          .filter({ hasText: "Årets investerare" })
+          .getByText(players[0].name, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-final-standings")
+          .getByText(players[0].name, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        tvPage
+          .locator(".tv-award")
+          .filter({ hasText: "Kvällens kursraket" })
+          .getByText(`Vd: ${players[0].name}`, { exact: true }),
       ).toBeVisible();
       await expect(tvPage.getByText(missionText, { exact: true })).toHaveCount(
         0,

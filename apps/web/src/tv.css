@@ -204,6 +204,22 @@ main.tv-board {
   overflow-wrap: anywhere;
 }
 
+.tv-lobby-companies strong,
+.tv-company-name,
+.tv-company-ceo,
+.tv-ranking-name,
+.tv-ranking-company {
+  display: block;
+}
+
+.tv-company-ceo,
+.tv-ranking-company {
+  color: var(--tv-muted);
+  font-size: 0.78em;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
 .tv-join {
   display: grid;
   justify-items: center;
@@ -278,6 +294,10 @@ main.tv-board {
   padding-block: 0.45em;
   font-size: clamp(1.08rem, 1.55vw, 2rem);
   line-height: 1.15;
+}
+
+.tv-quote-table tbody th {
+  text-align: start;
 }
 
 .tv-quote-table tbody .tv-long-name {
@@ -536,6 +556,18 @@ main.tv-board {
   font-size: clamp(1.3rem, 1.65vw, 2.15rem);
   line-height: 1.15;
   overflow-wrap: anywhere;
+}
+
+.tv-award-name,
+.tv-award-detail {
+  display: block;
+}
+
+.tv-award-detail {
+  color: var(--tv-muted);
+  font-family: system-ui, sans-serif;
+  font-size: 0.68em;
+  line-height: 1.3;
 }
 
 .tv-board .tv-award-value {

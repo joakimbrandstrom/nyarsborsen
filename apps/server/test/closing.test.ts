@@ -73,6 +73,160 @@ async function claimMission(app: App, path: string, player: Player) {
   return mission;
 }
 
+type Database = ReturnType<typeof openDatabase>;
+
+function persistedClosedResults(
+  prefix: string,
+  {
+    secondQuote,
+    secondNetValue = "1000000",
+    investor = [`${prefix}-company-a`],
+    investorNames,
+    missions = [`${prefix}-company-b`],
+    mostApprovedMissions = 1,
+  }: {
+    secondQuote: number;
+    secondNetValue?: string;
+    investor?: string[];
+    investorNames?: string[];
+    missions?: string[];
+    mostApprovedMissions?: number;
+  },
+) {
+  const companyA = `${prefix}-company-a`;
+  const companyB = `${prefix}-company-b`;
+  return {
+    closedAt: "2026-12-31T23:00:00.000Z",
+    revision: 2,
+    companies: [
+      {
+        id: companyA,
+        name: "Gammalt Bolag AB",
+        initialQuote: 10000,
+        quote: 12000,
+        quoteRevision: 1,
+      },
+      {
+        id: companyB,
+        name: "Nytt Bolag AB",
+        initialQuote: 10000,
+        quote: secondQuote,
+        quoteRevision: 1,
+      },
+    ],
+    standings: [
+      {
+        companyId: companyA,
+        companyName: "Gammalt Bolag AB",
+        netValue: "1200000",
+      },
+      {
+        companyId: companyB,
+        companyName: "Nytt Bolag AB",
+        netValue: secondNetValue,
+      },
+    ],
+    awards: {
+      investor,
+      ...(investorNames === undefined ? {} : { investorNames }),
+      growth: [companyA],
+      missions,
+    },
+    mostApprovedMissions,
+  };
+}
+
+function readPersistedResultsJson(db: Database, partyId: string) {
+  return (
+    db
+      .prepare(
+        "SELECT results_json AS json FROM final_market_results WHERE party_id = ?",
+      )
+      .get(partyId) as { json: string }
+  ).json;
+}
+
+function seedPersistedClosedParty(
+  db: Database,
+  {
+    partyId,
+    joinCode,
+    partyName,
+    prefix,
+    now,
+    storedKey,
+    storedResults,
+    secondQuote,
+  }: {
+    partyId: string;
+    joinCode: string;
+    partyName: string;
+    prefix: string;
+    now: string;
+    storedKey: string;
+    storedResults: object;
+    secondQuote: number;
+  },
+) {
+  const participantA = `${prefix}-participant-a`;
+  const participantB = `${prefix}-participant-b`;
+  const companyA = `${prefix}-company-a`;
+  const companyB = `${prefix}-company-b`;
+  db.prepare(
+    "INSERT INTO parties (id, join_code, name, state, roster_locked, rules_json, revision, created_at, closed_at) VALUES (?, ?, ?, 'closed', 1, '{}', 2, ?, ?)",
+  ).run(partyId, joinCode, partyName, now, now);
+  const participant = db.prepare(
+    "INSERT INTO participants (party_id, id, name, name_key, joined_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  participant.run(
+    partyId,
+    participantA,
+    "Gammal Investerare",
+    "gammal investerare",
+    now,
+  );
+  participant.run(
+    partyId,
+    participantB,
+    "Nya Investeraren",
+    "nya investeraren",
+    now,
+  );
+  const company = db.prepare(
+    "INSERT INTO companies (party_id, id, owner_id, name, name_key, initial_quote, quote, quote_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  company.run(
+    partyId,
+    companyA,
+    participantA,
+    "Gammalt Bolag AB",
+    "gammalt bolag ab",
+    10000,
+    12000,
+    1,
+  );
+  company.run(
+    partyId,
+    companyB,
+    participantB,
+    "Nytt Bolag AB",
+    "nytt bolag ab",
+    10000,
+    secondQuote,
+    1,
+  );
+  const price = db.prepare(
+    "INSERT INTO price_points (party_id, company_id, revision, quote, created_at) VALUES (?, ?, 0, ?, ?)",
+  );
+  price.run(partyId, companyA, 10000, now);
+  price.run(partyId, companyB, 10000, now);
+  const storedJson = JSON.stringify(storedResults);
+  db.prepare(
+    "INSERT INTO final_market_results (party_id, idempotency_key, results_json) VALUES (?, ?, ?)",
+  ).run(partyId, storedKey, storedJson);
+  return { participantA, participantB, companyA, companyB, storedJson };
+}
+
 it("snapshots tied awards once, freezes trade and valuation, and authorizes export after restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "nyarsborsen-closing-"));
   const file = join(directory, "test.sqlite");
@@ -198,16 +352,52 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
     expect(concurrentRetry.statusCode).toBe(200);
     expect(concurrentRetry.json()).toEqual(results);
     expect(results.revision).toBe(before.party.revision + 1);
-    expect(results.standings.map(({ netValue }) => netValue)).toEqual([
-      "1003000",
-      "1003000",
-      "1000000",
+    expect(results.standings).toEqual([
+      {
+        companyId: firstId,
+        companyName: first.player.company.name,
+        investorName: first.player.name,
+        netValue: "1003000",
+      },
+      {
+        companyId: secondId,
+        companyName: second.player.company.name,
+        investorName: second.player.name,
+        netValue: "1003000",
+      },
+      {
+        companyId: third.player.company.id,
+        companyName: third.player.company.name,
+        investorName: third.player.name,
+        netValue: "1000000",
+      },
     ]);
-    expect(results.companies.map(({ quote }) => quote)).toEqual([
-      11500, 11500, 10000,
+    expect(
+      results.companies.map(({ name, ceoName, quote }) => ({
+        name,
+        ceoName,
+        quote,
+      })),
+    ).toEqual([
+      {
+        name: first.player.company.name,
+        ceoName: first.player.name,
+        quote: 11500,
+      },
+      {
+        name: second.player.company.name,
+        ceoName: second.player.name,
+        quote: 11500,
+      },
+      {
+        name: third.player.company.name,
+        ceoName: third.player.name,
+        quote: 10000,
+      },
     ]);
     expect(results.awards).toEqual({
       investor: [firstId, secondId],
+      investorNames: [first.player.name, second.player.name],
       growth: [firstId, secondId],
       missions: [firstId, secondId],
     });
@@ -301,7 +491,17 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
     ).toHaveLength(1);
     expect(JSON.stringify(final)).not.toContain(firstMission.content);
     expect(JSON.stringify(final)).not.toContain(thirdMission.content);
-    expect(JSON.stringify(final)).not.toContain(first.token);
+    for (const secret of [
+      hostSecret,
+      host.token,
+      first.token,
+      second.token,
+      third.token,
+    ]) {
+      expect(JSON.stringify(final)).not.toContain(secret);
+    }
+    expect(JSON.stringify(final)).not.toContain(first.player.id);
+    expect(JSON.stringify(final)).not.toContain(third.player.id);
 
     await app.close();
     app = createApp(undefined, openDatabase(file), { hostSecret });
@@ -374,6 +574,237 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
   } finally {
     await app.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("enriches previously persisted closed results without rewriting stored JSON", async () => {
+  const db = openDatabase(":memory:");
+  const app = createApp(undefined, db, { hostSecret });
+  const now = "2026-12-31T23:00:00.000Z";
+  const partyId = "legacy-party";
+  const legacyResults = persistedClosedResults("legacy", {
+    secondQuote: 9000,
+  });
+  try {
+    const { participantA, participantB, storedJson } = seedPersistedClosedParty(
+      db,
+      {
+        partyId,
+        joinCode: "LEGACY",
+        partyName: "Gammelbörsen",
+        prefix: "legacy",
+        now,
+        storedKey: "legacy-close",
+        storedResults: legacyResults,
+        secondQuote: 9000,
+      },
+    );
+
+    const hostSession = await post(app, `${endpoint}/host-session`, undefined, {
+      joinCode: "LEGACY",
+      hostSecret,
+    });
+    expect(hostSession.statusCode).toBe(200);
+    const hostToken = hostSession.json<{ token: string }>().token;
+
+    const expectedResults: FinalResults = {
+      ...legacyResults,
+      companies: [
+        {
+          ...legacyResults.companies[0]!,
+          ceoName: "Gammal Investerare",
+        },
+        {
+          ...legacyResults.companies[1]!,
+          ceoName: "Nya Investeraren",
+        },
+      ],
+      standings: [
+        {
+          ...legacyResults.standings[0]!,
+          investorName: "Gammal Investerare",
+        },
+        {
+          ...legacyResults.standings[1]!,
+          investorName: "Nya Investeraren",
+        },
+      ],
+      awards: {
+        ...legacyResults.awards,
+        investorNames: ["Gammal Investerare"],
+      },
+    };
+
+    const snapshotPath = `${endpoint}/${partyId}/snapshot/public`;
+    const publicResponse = await app.inject(snapshotPath);
+    expect(publicResponse.statusCode).toBe(200);
+    const final = publicResponse.json<PublicSnapshot>();
+    expect(final.finalResults).toEqual(expectedResults);
+    expect(final.party.companies.map(({ ceoName }) => ceoName)).toEqual([
+      "Gammal Investerare",
+      "Nya Investeraren",
+    ]);
+    for (const secret of [hostSecret, hostToken]) {
+      expect(JSON.stringify(final)).not.toContain(secret);
+    }
+    expect(JSON.stringify(final)).not.toContain(participantA);
+    expect(JSON.stringify(final)).not.toContain(participantB);
+
+    const exportPath = `${endpoint}/${partyId}/market/export`;
+    const exported = await app.inject({
+      url: exportPath,
+      headers: headers(hostToken),
+    });
+    expect(exported.statusCode).toBe(200);
+    expect(exported.json<MarketSummary>().results).toEqual(expectedResults);
+
+    const closePath = `${endpoint}/${partyId}/market/close`;
+    const retry = await post(app, closePath, hostToken, {
+      expectedRevision: 1,
+      idempotencyKey: "legacy-close",
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json<FinalResults>()).toEqual(expectedResults);
+    expect(
+      (
+        await post(app, closePath, hostToken, {
+          expectedRevision: 1,
+          idempotencyKey: "fresh-legacy-close",
+        })
+      ).statusCode,
+    ).toBe(409);
+
+    expect(readPersistedResultsJson(db, partyId)).toBe(storedJson);
+  } finally {
+    await app.close();
+  }
+});
+
+it("repairs misaligned stored investorNames without rewriting stored JSON", async () => {
+  const db = openDatabase(":memory:");
+  const app = createApp(undefined, db, { hostSecret });
+  const now = "2026-12-31T23:00:00.000Z";
+  const partyId = "corrupt-party";
+  const storedResults = persistedClosedResults("corrupt", {
+    secondQuote: 11000,
+    secondNetValue: "1200000",
+    investor: ["corrupt-company-a", "corrupt-company-b"],
+    investorNames: ["Endast en"],
+    missions: [],
+    mostApprovedMissions: 0,
+  });
+  try {
+    const { participantA, participantB, storedJson } = seedPersistedClosedParty(
+      db,
+      {
+        partyId,
+        joinCode: "CORRUP",
+        partyName: "Korruptbörsen",
+        prefix: "corrupt",
+        now,
+        storedKey: "corrupt-close",
+        storedResults,
+        secondQuote: 11000,
+      },
+    );
+
+    const publicResponse = await app.inject(
+      `${endpoint}/${partyId}/snapshot/public`,
+    );
+    expect(publicResponse.statusCode).toBe(200);
+    const final = publicResponse.json<PublicSnapshot>();
+    expect(final.finalResults).toMatchObject({
+      awards: {
+        investor: ["corrupt-company-a", "corrupt-company-b"],
+        investorNames: ["Gammal Investerare", "Nya Investeraren"],
+      },
+    });
+    expect(final.finalResults?.standings).toEqual([
+      {
+        companyId: "corrupt-company-a",
+        companyName: "Gammalt Bolag AB",
+        investorName: "Gammal Investerare",
+        netValue: "1200000",
+      },
+      {
+        companyId: "corrupt-company-b",
+        companyName: "Nytt Bolag AB",
+        investorName: "Nya Investeraren",
+        netValue: "1200000",
+      },
+    ]);
+    expect(final.finalResults?.companies.map(({ ceoName }) => ceoName)).toEqual(
+      ["Gammal Investerare", "Nya Investeraren"],
+    );
+    expect(JSON.stringify(final)).not.toContain(hostSecret);
+    expect(JSON.stringify(final)).not.toContain(participantA);
+    expect(JSON.stringify(final)).not.toContain(participantB);
+
+    expect(readPersistedResultsJson(db, partyId)).toBe(storedJson);
+  } finally {
+    await app.close();
+  }
+});
+
+it.each([
+  {
+    label: "preserves padded stored CEO, investor and award names",
+    storedInvestorNames: ["  Bo  "],
+    expectedInvestorNames: ["  Bo  "],
+  },
+  {
+    label:
+      "derives padded legacy award names when stored investorNames are missing",
+    storedInvestorNames: undefined,
+    expectedInvestorNames: ["  Bo  "],
+  },
+])("$label", async ({ storedInvestorNames, expectedInvestorNames }) => {
+  const db = openDatabase(":memory:");
+  const app = createApp(undefined, db, { hostSecret });
+  const now = "2026-12-31T23:00:00.000Z";
+  const partyId = "padded-party";
+  const base = persistedClosedResults("padded", {
+    secondQuote: 9000,
+    ...(storedInvestorNames === undefined
+      ? {}
+      : { investorNames: storedInvestorNames }),
+  });
+  const storedResults = {
+    ...base,
+    companies: [
+      { ...base.companies[0]!, ceoName: " Anna " },
+      base.companies[1]!,
+    ],
+    standings: [
+      { ...base.standings[0]!, investorName: "  Bo  " },
+      base.standings[1]!,
+    ],
+  };
+  try {
+    const { storedJson } = seedPersistedClosedParty(db, {
+      partyId,
+      joinCode: "PADDED",
+      partyName: "Paddbörsen",
+      prefix: "padded",
+      now,
+      storedKey: "padded-close",
+      storedResults,
+      secondQuote: 9000,
+    });
+
+    const publicResponse = await app.inject(
+      `${endpoint}/${partyId}/snapshot/public`,
+    );
+    expect(publicResponse.statusCode).toBe(200);
+    const final = publicResponse.json<PublicSnapshot>();
+    expect(final.finalResults?.companies[0]?.ceoName).toBe(" Anna ");
+    expect(final.finalResults?.standings[0]?.investorName).toBe("  Bo  ");
+    expect(final.finalResults?.awards.investorNames).toEqual(
+      expectedInvestorNames,
+    );
+    expect(readPersistedResultsJson(db, partyId)).toBe(storedJson);
+  } finally {
+    await app.close();
   }
 });
 
