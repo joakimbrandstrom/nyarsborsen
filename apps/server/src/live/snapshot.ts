@@ -1,4 +1,5 @@
 import type {
+  CompanyTradeTotals,
   HostSnapshot,
   MarketHistory,
   MarketNews,
@@ -60,6 +61,13 @@ export function createSnapshotReader(
     )
     WHERE point_rank <= ? ORDER BY company_id, revision
   `);
+  const tradeRows = db.prepare(`
+    -- Batches of at most 512 safe-integer quantities cannot overflow SQLite SUM.
+    SELECT company_id AS companyId, side, SUM(quantity) AS quantity
+    FROM trades WHERE party_id = ?
+    GROUP BY company_id, side, (rowid >> 9)
+  `);
+  tradeRows.setReadBigInts(true);
 
   function readNews(partyId: string): MarketNews[] {
     const news = new Map<string, MarketNews>();
@@ -104,6 +112,22 @@ export function createSnapshotReader(
     }));
   }
 
+  function readTradeTotals(party: PublicParty): CompanyTradeTotals[] {
+    const totals = new Map<string, { bought: bigint; sold: bigint }>();
+    for (const row of tradeRows.iterate(party.id)) {
+      const companyId = row.companyId as string;
+      const total = totals.get(companyId) ?? { bought: 0n, sold: 0n };
+      if (row.side === "buy") total.bought += row.quantity as bigint;
+      else if (row.side === "sell") total.sold += row.quantity as bigint;
+      totals.set(companyId, total);
+    }
+    return party.companies.map(({ id }) => ({
+      companyId: id,
+      bought: (totals.get(id)?.bought ?? 0n).toString(),
+      sold: (totals.get(id)?.sold ?? 0n).toString(),
+    }));
+  }
+
   function project(
     party: PublicParty,
     scoped: PartyRepository,
@@ -116,6 +140,7 @@ export function createSnapshotReader(
         : party,
       news: readNews(party.id),
       history: readHistory(party),
+      tradeTotals: readTradeTotals(party),
       standings:
         finalResults?.standings ??
         readStandings(party.id, scoped.listCompanies()),

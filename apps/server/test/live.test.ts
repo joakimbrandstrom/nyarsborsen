@@ -5,6 +5,7 @@ import type {
   PublicSnapshot,
 } from "@nyarsborsen/shared/live";
 import type { LobbyHost, LobbyPlayer } from "@nyarsborsen/shared/lobby";
+import type { TradeReceipt } from "@nyarsborsen/shared/trading";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { openDatabase } from "../src/db/database.js";
@@ -94,6 +95,351 @@ describe("live party synchronization", () => {
       playerSnapshot,
     };
   }
+
+  it("publishes only committed, party-scoped company trade totals", async () => {
+    const { first, third, partyPath, hostPost, publicSnapshot } = await setup();
+    const companyId = first.player.company.id;
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "totals-open",
+    });
+    expect((await publicSnapshot()).tradeTotals).toContainEqual({
+      companyId,
+      bought: "0",
+      sold: "0",
+    });
+
+    const buy = {
+      companyId,
+      side: "buy",
+      quantity: 3,
+      expectedQuote: 10_000,
+      expectedQuoteRevision: 0,
+      idempotencyKey: "totals-buy",
+    };
+    async function trade(payload: Record<string, unknown>) {
+      return app.inject({
+        method: "POST",
+        url: `${partyPath}/trades`,
+        headers: auth(third.token),
+        payload,
+      });
+    }
+
+    expect((await trade(buy)).statusCode).toBe(200);
+    expect((await trade(buy)).statusCode).toBe(200);
+    expect(
+      (
+        await trade({
+          ...buy,
+          side: "sell",
+          quantity: 1,
+          idempotencyKey: "totals-sell",
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await trade({
+          ...buy,
+          side: "sell",
+          quantity: 100,
+          idempotencyKey: "totals-rejected",
+        })
+      ).statusCode,
+    ).toBe(409);
+
+    const totals = (await publicSnapshot()).tradeTotals;
+    expect(totals).toContainEqual({ companyId, bought: "3", sold: "1" });
+    expect(totals).toHaveLength(3);
+    expect(
+      totals.every(
+        (item) => Object.keys(item).sort().join() === "bought,companyId,sold",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(totals)).not.toContain(third.player.id);
+
+    const other = await createParty("En annan börs");
+    const otherOwner = await joinParty(other, "Månsken", "Ljus AB");
+    const otherBuyer = await joinParty(other, "Flingan", "Frost AB");
+    const otherPath = `${endpoint}/${other.party.id}`;
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: `${otherPath}/market/status`,
+          headers: auth(other.token),
+          payload: { state: "open", idempotencyKey: "other-open" },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: `${otherPath}/trades`,
+          headers: auth(otherBuyer.token),
+          payload: {
+            ...buy,
+            companyId: otherOwner.player.company.id,
+            quantity: 5,
+            idempotencyKey: "other-buy",
+          },
+        })
+      ).statusCode,
+    ).toBe(200);
+    const otherSnapshot = await app.inject(`${otherPath}/snapshot/public`);
+    expect(otherSnapshot.json<PublicSnapshot>().tradeTotals).toEqual(
+      expect.arrayContaining([
+        {
+          companyId: otherOwner.player.company.id,
+          bought: "5",
+          sold: "0",
+        },
+      ]),
+    );
+    expect((await publicSnapshot()).tradeTotals).toEqual(totals);
+  });
+
+  it("shows identical trade totals in player, host and public snapshots", async () => {
+    const {
+      host,
+      first,
+      second,
+      third,
+      partyPath,
+      hostPost,
+      publicSnapshot,
+      playerSnapshot,
+    } = await setup();
+    const companyId = first.player.company.id;
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "scopes-open",
+    });
+    async function trade(payload: Record<string, unknown>) {
+      return app.inject({
+        method: "POST",
+        url: `${partyPath}/trades`,
+        headers: auth(third.token),
+        payload,
+      });
+    }
+    expect(
+      (
+        await trade({
+          companyId,
+          side: "buy",
+          quantity: 3,
+          expectedQuote: 10_000,
+          expectedQuoteRevision: 0,
+          idempotencyKey: "scopes-buy",
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await trade({
+          companyId,
+          side: "sell",
+          quantity: 1,
+          expectedQuote: 10_000,
+          expectedQuoteRevision: 0,
+          idempotencyKey: "scopes-sell",
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const publicData = await publicSnapshot();
+    const traderSnapshot = await playerSnapshot(third);
+    const bystanderSnapshot = await playerSnapshot(second);
+    const hostResponse = await app.inject({
+      url: `${partyPath}/snapshot/host`,
+      headers: auth(host.token),
+    });
+    expect(hostResponse.statusCode).toBe(200);
+    const hostData = hostResponse.json<HostSnapshot>();
+
+    const expectedTotals = expect.arrayContaining([
+      { companyId, bought: "3", sold: "1" },
+    ]);
+    expect(publicData.tradeTotals).toEqual(expectedTotals);
+    expect(publicData.tradeTotals).toHaveLength(3);
+    for (const snapshot of [
+      traderSnapshot,
+      bystanderSnapshot,
+      hostData,
+    ] as const) {
+      expect(snapshot.tradeTotals).toEqual(publicData.tradeTotals);
+    }
+    // The totals are party-scoped even though only the trader holds shares.
+    expect(traderSnapshot.portfolio.holdings).toMatchObject([
+      { companyId, quantity: 2 },
+    ]);
+    expect(bystanderSnapshot.portfolio.holdings).toEqual([]);
+  });
+
+  it("counts each committed trade once across retries and rejections", async () => {
+    const { first, third, partyPath, hostPost, publicSnapshot } = await setup();
+    const companyId = first.player.company.id;
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "once-open",
+    });
+    const before = await publicSnapshot();
+    const buy = {
+      companyId,
+      side: "buy",
+      quantity: 3,
+      expectedQuote: 10_000,
+      expectedQuoteRevision: 0,
+      idempotencyKey: "once-buy",
+    };
+    async function trade(payload: Record<string, unknown>) {
+      return app.inject({
+        method: "POST",
+        url: `${partyPath}/trades`,
+        headers: auth(third.token),
+        payload,
+      });
+    }
+
+    const accepted = await trade(buy);
+    expect(accepted.statusCode).toBe(200);
+    const receipt = accepted.json<TradeReceipt>();
+    const afterBuy = await publicSnapshot();
+    expect(afterBuy.party.revision).toBe(before.party.revision + 1);
+    expect(afterBuy.tradeTotals).toContainEqual({
+      companyId,
+      bought: "3",
+      sold: "0",
+    });
+
+    const retry = await trade(buy);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json<TradeReceipt>()).toEqual(receipt);
+    const afterRetry = await publicSnapshot();
+    expect(afterRetry.party.revision).toBe(afterBuy.party.revision);
+    expect(afterRetry.tradeTotals).toEqual(afterBuy.tradeTotals);
+
+    const stale = await trade({
+      ...buy,
+      expectedQuoteRevision: 42,
+      idempotencyKey: "once-stale",
+    });
+    expect(stale.statusCode).toBe(409);
+    const overSold = await trade({
+      ...buy,
+      side: "sell",
+      quantity: 100,
+      idempotencyKey: "once-overdraw",
+    });
+    expect(overSold.statusCode).toBe(409);
+    const afterRejections = await publicSnapshot();
+    expect(afterRejections.party.revision).toBe(afterBuy.party.revision);
+    expect(afterRejections.tradeTotals).toEqual(afterBuy.tradeTotals);
+
+    const next = await trade({
+      ...buy,
+      side: "sell",
+      quantity: 1,
+      idempotencyKey: "once-sell",
+    });
+    expect(next.statusCode).toBe(200);
+    const afterSell = await publicSnapshot();
+    expect(afterSell.party.revision).toBe(afterBuy.party.revision + 1);
+    expect(afterSell.tradeTotals).toContainEqual({
+      companyId,
+      bought: "3",
+      sold: "1",
+    });
+  });
+
+  it("keeps committed trade totals visible while trading is halted", async () => {
+    const { first, third, partyPath, hostPost, publicSnapshot } = await setup();
+    const companyId = first.player.company.id;
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "halt-open",
+    });
+    const buy = {
+      companyId,
+      side: "buy",
+      quantity: 3,
+      expectedQuote: 10_000,
+      expectedQuoteRevision: 0,
+    };
+    async function trade(payload: Record<string, unknown>) {
+      return app.inject({
+        method: "POST",
+        url: `${partyPath}/trades`,
+        headers: auth(third.token),
+        payload,
+      });
+    }
+    expect(
+      (await trade({ ...buy, idempotencyKey: "halt-buy" })).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await trade({
+          ...buy,
+          side: "sell",
+          quantity: 1,
+          idempotencyKey: "halt-sell",
+        })
+      ).statusCode,
+    ).toBe(200);
+    const committed = await publicSnapshot();
+    expect(committed.tradeTotals).toContainEqual({
+      companyId,
+      bought: "3",
+      sold: "1",
+    });
+
+    await hostPost("/market/status", {
+      state: "halted",
+      reason: "Pappersstafetten börjar",
+      idempotencyKey: "halt-market",
+    });
+    const halted = await publicSnapshot();
+    expect(halted.party.state).toBe("halted");
+    expect(halted.tradeTotals).toEqual(committed.tradeTotals);
+
+    const rejected = await trade({
+      ...buy,
+      idempotencyKey: "halt-rejected",
+    });
+    expect(rejected.statusCode).toBe(409);
+    expect((await publicSnapshot()).tradeTotals).toEqual(committed.tradeTotals);
+  });
+
+  it("keeps trade totals exact beyond SQLite's integer sum limit", async () => {
+    const { first, third, publicSnapshot } = await setup();
+    const insert = database.prepare(`
+      INSERT INTO trades
+        (party_id, id, participant_id, company_id, side, quantity, quote,
+         quote_revision, idempotency_key, created_at)
+      VALUES (?, ?, ?, ?, 'buy', ?, 1, 0, ?, ?)
+    `);
+    for (let index = 0; index < 1025; index++) {
+      insert.run(
+        first.party.id,
+        `large-trade-${index}`,
+        third.player.id,
+        first.player.company.id,
+        Number.MAX_SAFE_INTEGER,
+        `large-key-${index}`,
+        "2026-01-01T00:00:00.000Z",
+      );
+    }
+
+    expect((await publicSnapshot()).tradeTotals).toContainEqual({
+      companyId: first.player.company.id,
+      bought: (BigInt(Number.MAX_SAFE_INTEGER) * 1025n).toString(),
+      sold: "0",
+    });
+  });
 
   it("reflects committed trades and quote changes without publishing previews", async () => {
     const {

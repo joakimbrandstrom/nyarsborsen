@@ -41,6 +41,10 @@ advantages.
   performance outcomes become known and keep it frozen through settlement;
   close the exchange permanently for final standings. Public news displays
   already-committed changes, not preview data.
+- The public board shows cumulative shares bought and sold per company since
+  the party began while trading is open or halted, without publishing the names
+  of individual traders. Anyone with the party link can view these totals; in a
+  small party, the timing and totals may still reveal who traded.
 
 ## Game lifecycle
 1. Host creates a party, selects rules and opens registration.

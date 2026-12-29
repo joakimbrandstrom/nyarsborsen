@@ -29,6 +29,12 @@ export interface MarketHistory {
   points: { revision: number; quote: number; createdAt: string }[];
 }
 
+export interface CompanyTradeTotals {
+  companyId: string;
+  bought: string;
+  sold: string;
+}
+
 export interface Standing {
   companyId: string;
   companyName: string;
@@ -68,6 +74,7 @@ export interface PublicSnapshot {
   party: PublicParty;
   news: MarketNews[];
   history: MarketHistory[];
+  tradeTotals: CompanyTradeTotals[];
   standings: Standing[];
   announcedGames: GameSummary[];
   revealedMissions: RevealedMission[];

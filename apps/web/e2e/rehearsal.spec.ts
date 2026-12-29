@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import type { PublicSnapshot } from "@nyarsborsen/shared/live";
 
 const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -354,6 +355,49 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await expect(
         buyerPage.getByText(`${players[1].companyName} · 2 aktier`),
       ).toBeVisible();
+      const companyRow = tvPage.getByRole("row").filter({
+        has: tvPage.getByRole("rowheader", { name: players[1].companyName }),
+      });
+      await expect(
+        companyRow.getByRole("cell", { name: "2 / 0" }),
+      ).toBeVisible();
+      await tvPage.setViewportSize({ width: 320, height: 780 });
+      await expect(companyRow.locator(".tv-trade-count").first()).toHaveText(
+        "2",
+      );
+      await expectNoHorizontalOverflow(tvPage);
+      await tvPage.route("**/snapshot/public", async (route) => {
+        const response = await route.fetch();
+        const snapshot = (await response.json()) as PublicSnapshot;
+        const company = snapshot.party.companies.find(
+          ({ name }) => name === players[1].companyName,
+        );
+        const totals = snapshot.tradeTotals.find(
+          ({ companyId }) => companyId === company?.id,
+        );
+        if (!totals) throw new Error("Company trade totals were not found.");
+        totals.bought = "1234";
+        totals.sold = "4321";
+        await route.fulfill({ response, json: snapshot });
+      });
+      await tvPage.reload();
+      const counts = companyRow.locator(".tv-trade-count");
+      await expect(counts).toHaveCount(2);
+      await expect(counts.first()).toHaveText("1\u00a0234");
+      for (const count of await counts.all()) {
+        expect(
+          await count.evaluate((element) => {
+            const style = getComputedStyle(element);
+            return element.getBoundingClientRect().height <=
+              Number.parseFloat(style.lineHeight) + 1
+              ? element.scrollWidth <= element.clientWidth
+              : false;
+          }),
+        ).toBe(true);
+      }
+      await tvPage.unroute("**/snapshot/public");
+      await tvPage.reload();
+      await tvPage.setViewportSize({ width: 1280, height: 720 });
 
       await hostPage.getByLabel("Aktivitetens namn").fill("Stjärnbanan");
       await hostPage
