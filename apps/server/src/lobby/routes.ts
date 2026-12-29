@@ -141,7 +141,8 @@ export function registerLobbyRoutes(
         scoped,
       );
       const image = await toBuffer(joinUrl, { width: 384, margin: 4 });
-      return reply.type("image/png").send(image);
+      reply.type("image/png");
+      return image;
     },
   );
 

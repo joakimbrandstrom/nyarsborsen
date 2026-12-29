@@ -13,8 +13,28 @@ the production build.
 The server uses Node.js 24's `node:sqlite` with foreign keys, a five-second
 busy timeout and WAL on disk. Startup applies versioned schema migrations
 atomically before listening. The server keeps a single database connection and
-closes it on shutdown. Domain writes can use a synchronous `BEGIN IMMEDIATE`
-transaction. Tests use isolated SQLite files or in-memory databases.
+closes it on shutdown. Shutdown stops accepting new connections, ends live
+streams, closes connections without an active request (including accepted
+sockets that never sent a request), and lets in-flight requests and their
+transactions finish before closing the database. Handler work that continues
+after a client disconnects is still awaited before the database closes.
+Handler tracking awaits returned promises; synchronous handlers returning
+`reply`, including `sendFile` routes, complete immediately, while
+callback-style handlers that do async work without returning a promise are not
+tracked. Async handlers must return the response payload rather than `reply`:
+returning Fastify's thenable reply from an async handler makes the returned
+promise adopt the reply and can wait indefinitely if response sending is
+deferred or aborted. Shutdown has no forced deadline: a stalled active client,
+an unfinished response, or a handler that never settles can keep the process
+open indefinitely. This behavior predates the preconnected-socket fix;
+adding a force-close deadline or aborting active requests requires an explicit
+product decision. A connection that has not yet produced a parsed request when
+shutdown starts may be disconnected. Because the client cannot know whether
+such a request was never processed or was interrupted before completion,
+clients must not blindly retry non-idempotent operations; where supported they
+must use explicit idempotency keys and re-read role-scoped state after
+reconnecting. Domain writes can use a synchronous `BEGIN IMMEDIATE` transaction.
+Tests use isolated SQLite files or in-memory databases.
 
 ## Quote engine
 
