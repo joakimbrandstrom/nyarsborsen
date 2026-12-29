@@ -276,16 +276,20 @@ main.tv-board {
 }
 
 .tv-quote-table th:first-child {
-  width: 43%;
+  width: 31%;
   padding-right: 0.6em;
   text-align: start;
 }
 
 .tv-quote-table th:nth-child(2) {
-  width: 19%;
+  width: 17%;
 }
 
 .tv-quote-table th:nth-child(3) {
+  width: 18%;
+}
+
+.tv-quote-table th:nth-child(4) {
   width: 20%;
 }
 
@@ -496,6 +500,31 @@ main.tv-board {
 
   .tv-quote-table tbody td:nth-child(3) {
     font-size: 0.9rem;
+  }
+
+  .tv-quote-table tbody td:nth-child(4) {
+    font-size: 0.9rem;
+  }
+
+  .tv-trade-count {
+    display: block;
+  }
+
+  .tv-trade-count:first-child::before {
+    content: "K ";
+  }
+
+  .tv-trade-count:last-child::before {
+    content: "S ";
+  }
+
+  .tv-trade-separator {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
   }
 
   .tv-quote-table td:last-child,

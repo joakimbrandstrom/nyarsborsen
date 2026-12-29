@@ -141,6 +141,9 @@ Fastify closes streams during shutdown. Clients reload a role-scoped
 snapshot on reconnect and ignore older revisions. Public snapshots include
 company quotes, recent news, chart history and aggregate standings. Only
 player-scoped snapshots include personal cash and individual holdings.
+Public snapshots also include cumulative bought and sold share counts by
+company, without individual trade records or trader identities. In a small
+party, other participants may still infer who traded from aggregate activity.
 
 ## Market closing
 

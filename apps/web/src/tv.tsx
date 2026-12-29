@@ -1,6 +1,7 @@
 import type { PublicParty } from "@nyarsborsen/shared/lobby";
 import type {
   FinalResults,
+  CompanyTradeTotals,
   MarketHistory,
   MarketNews,
   PublicSnapshot,
@@ -275,7 +276,8 @@ function Move({ before, after }: { before: number; after: number }) {
 function QuoteBoard({
   party,
   history,
-}: Pick<PublicSnapshot, "party" | "history">) {
+  tradeTotals = [],
+}: Pick<PublicSnapshot, "party" | "history" | "tradeTotals">) {
   const pageCount = Math.max(
     1,
     Math.ceil(party.companies.length / quotesPerPage),
@@ -288,6 +290,7 @@ function QuoteBoard({
   const histories = new Map(
     history.map(({ companyId, points }) => [companyId, points]),
   );
+  const totals = new Map(tradeTotals.map((total) => [total.companyId, total]));
 
   return (
     <section className="tv-panel tv-quotes">
@@ -302,6 +305,7 @@ function QuoteBoard({
               <th scope="col">Bolag och vd</th>
               <th scope="col">Kurs</th>
               <th scope="col">Sedan start</th>
+              <th scope="col">Köpta / sålda</th>
               <th scope="col">Historik</th>
             </tr>
           </thead>
@@ -324,6 +328,9 @@ function QuoteBoard({
                   <Move before={company.initialQuote} after={company.quote} />
                 </td>
                 <td>
+                  <TradeTotals total={totals.get(company.id)} />
+                </td>
+                <td>
                   <Sparkline
                     points={histories.get(company.id) ?? []}
                     quote={company.quote}
@@ -339,6 +346,20 @@ function QuoteBoard({
       )}
       <Pager page={page} pageCount={pageCount} step={step} />
     </section>
+  );
+}
+
+function TradeTotals({ total }: { total: CompanyTradeTotals | undefined }) {
+  return (
+    <>
+      <span className="tv-trade-count">
+        {BigInt(total?.bought ?? "0").toLocaleString("sv-SE")}
+      </span>
+      <span className="tv-trade-separator"> / </span>
+      <span className="tv-trade-count">
+        {BigInt(total?.sold ?? "0").toLocaleString("sv-SE")}
+      </span>
+    </>
   );
 }
 
@@ -405,7 +426,11 @@ function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
 
   return (
     <div className="tv-exchange">
-      <QuoteBoard party={party} history={history} />
+      <QuoteBoard
+        party={party}
+        history={history}
+        tradeTotals={snapshot.tradeTotals}
+      />
       <div className="tv-exchange-side">
         <StandingsBoard standings={standings} />
         {movers.length > 0 && (
@@ -620,7 +645,11 @@ export function TvDashboard() {
           ) : party.state === "closed" || party.state === "archived" ? (
             <div className="tv-final">
               <StandingsBoard standings={standings} final />
-              <QuoteBoard party={party} history={snapshot.history} />
+              <QuoteBoard
+                party={party}
+                history={snapshot.history}
+                tradeTotals={snapshot.tradeTotals}
+              />
             </div>
           ) : (
             <ExchangeBoard snapshot={snapshot} />
