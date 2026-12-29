@@ -3,17 +3,25 @@
 ## Experience
 The exchange runs all evening, alongside regular physical party games.
 The host can record outcomes without digitizing those games. Players scan a QR
-code to join from a phone, choose a name and a fictional company name, then
-receive a starting portfolio. The TV displays the live stock market, price
-history, market movers, news, market state, and final awards. Phones show
+code to join from a phone, choose a participant name and a fictional company
+name, then receive a starting portfolio. The TV displays the live stock market,
+price history, market movers, news, market state, and final awards. It publicly
+identifies each company together with its CEO name and identifies investor
+rankings and investor awards by the participant's investor name. These public
+display names are intentionally disclosed within the party and on the TV; they
+must never expose credentials, private portfolios or mission text. Phones show
 personal portfolios, trading, private missions and relevant news. The host
 has a separate authenticated control panel. A host may also join as a player
 using a separate role/session, if desired; admin powers never grant trading
 advantages.
 
 ## Default rules (configurable before market opening)
-- Each participant is one company, initialized at 100.00 virtual SEK.
-- Each player starts with 10,000.00 virtual SEK in cash and zero shares.
+- Each participant is the CEO of one company, initialized at 100.00 virtual
+  SEK, and separately a personal investor. Company performance and the
+  personal investor portfolio remain separate even though one participant
+  holds both roles.
+- Each player starts with 10,000.00 virtual SEK in cash and zero shares as a
+  personal investor.
 - Buy and sell whole shares of other participants. No self-trading, shorting,
   margin, borrowing, real money, payouts, or actual securities.
 - Use an abstract market maker with unlimited virtual share supply for the
@@ -43,9 +51,12 @@ advantages.
   audit record with timestamp, company, previous/new quote and reason. Trading
   history is never silently rewritten. Corrections are visible, confirmed,
   compensating events, not deletion of past transactions.
-- The player with the highest final net portfolio value wins investor of the
-  year. Other awards: highest company percentage gain and most approved
-  secret missions. Show shared ties rather than arbitrary tiebreaks.
+- The participant with the highest final net portfolio value wins investor of
+  the year. Investor rankings and the investor award display the participant's
+  investor name, not merely their company. Other awards: highest company
+  percentage gain and most approved secret missions; company awards display the
+  company together with its CEO name. Show shared ties rather than arbitrary
+  tiebreaks.
 - Net value = virtual cash plus sum(quantity × final official share quote).
 - Trading is open between games. The host can freeze trading before the
   performance outcomes become known and keep it frozen through settlement;

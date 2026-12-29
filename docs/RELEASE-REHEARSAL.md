@@ -4,6 +4,19 @@ Run this checklist against a disposable database before a real event. Use
 fictional names and virtual money only. Do not seed or rehearse against a live
 party database.
 
+## Before enabling public names on an existing party
+
+This version publicly shows participant names on the TV: each company is shown
+with its CEO name, investor rankings and the investor award show investor
+names, and company awards show the company and CEO names. Names are also visible
+to other participants in the party. Before enabling this version on a party
+where participants have already joined, the host must notify everyone already
+joined that names will become public on the TV and visible to others, and
+confirm that they accept the disclosure. Do not roll out this version to live
+parties or rewrite existing party data or stored final results. Hosts control
+when to enable it; the join form also shows the public-name notice before a new
+participant joins.
+
 ## Automated rehearsal
 
 The Playwright scenario builds the application, starts the production server
@@ -29,7 +42,11 @@ The test owns and removes its temporary database directory.
 1. Use a disposable database and a trusted local network. Start the server and
    check `/health` from the host, a phone and the TV browser.
 2. Create a party from `/host`. Join from at least three separate player
-   sessions. Confirm the TV shows each company and the host sees each player.
+   sessions. Confirm the join form shows the Swedish public-name notice beside
+   the player-name field, the TV shows each company with its CEO name and the
+   host sees each player. If participants were already joined before enabling
+   this version, confirm the host notified and received acceptance from them as
+   described above.
 3. Open trading. Buy and sell a small number of shares. Confirm the virtual
    cash, holdings and quote history update, then halt trading and confirm a
    player cannot trade while halted.
@@ -43,7 +60,8 @@ The test owns and removes its temporary database directory.
    the host. Confirm the text stays private to that player and the host unless
    the host explicitly reveals it.
 6. Refresh host and player views. Close the market and confirm the TV shows
-   final standings and awards.
+   investor names in final standings and the investor award, plus company names
+   with their CEO names for the company awards.
 7. Restart the server against the same database. Recover the host and player
    sessions; confirm the closed market, mission decision, history and final
    awards remain available.
@@ -65,6 +83,7 @@ The test owns and removes its temporary database directory.
 - [ ] `npm run test:e2e`
 - [ ] `node scripts/compose-smoke.mjs`
 - [ ] Manual LAN, phone, TV, keyboard and restart rehearsal completed.
+- [ ] Host notified already-joined participants before enabling public names.
 - [ ] Backup and restore tested using a copy; original party data left intact.
 - [ ] No unresolved P0 issues or private mission text exposed without approval.
 

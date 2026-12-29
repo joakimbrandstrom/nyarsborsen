@@ -9,11 +9,16 @@ import type {
 import { useEffect, useRef, useState } from "react";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import {
+  companyAwardWinners,
+  companyCeoName,
+  investorAwardNames,
   marketMovers,
   priceMove,
   rankStandings,
   sparkline,
+  standingInvestorName,
   tvMoney,
+  type AwardWinner,
 } from "./tv-data.js";
 import "./tv.css";
 
@@ -172,7 +177,12 @@ function LobbyBoard({ party }: { party: PublicParty }) {
         {companies.length ? (
           <ul className="tv-lobby-companies">
             {companies.map((company) => (
-              <li key={company.id}>{company.name}</li>
+              <li key={company.id}>
+                <strong>{company.name}</strong>
+                <span className="tv-company-ceo">
+                  Vd: {companyCeoName(company)}
+                </span>
+              </li>
             ))}
           </ul>
         ) : (
@@ -289,7 +299,7 @@ function QuoteBoard({
         <table className="tv-quote-table">
           <thead>
             <tr>
-              <th scope="col">Bolag</th>
+              <th scope="col">Bolag och vd</th>
               <th scope="col">Kurs</th>
               <th scope="col">Sedan start</th>
               <th scope="col">Historik</th>
@@ -304,7 +314,10 @@ function QuoteBoard({
                     company.name.length > 35 ? "tv-long-name" : undefined
                   }
                 >
-                  {company.name}
+                  <span className="tv-company-name">{company.name}</span>
+                  <span className="tv-company-ceo">
+                    Vd: {companyCeoName(company)}
+                  </span>
                 </th>
                 <td>{tvMoney(company.quote)}</td>
                 <td>
@@ -357,16 +370,25 @@ function StandingsBoard({
       </div>
       {rows.length ? (
         <ol className="tv-ranking" role="list">
-          {rows.map(({ companyId, companyName, netValue, rank }) => (
-            <li key={companyId} value={rank}>
-              <span className="tv-rank">
-                <span className="tv-sr-only">Plats </span>
-                {rank}
-              </span>
-              <strong>{companyName}</strong>
-              <span className="tv-ranking-value">{tvMoney(netValue)}</span>
-            </li>
-          ))}
+          {rows.map((standing) => {
+            const { companyId, companyName, netValue, rank } = standing;
+            const investorName = standingInvestorName(standing);
+            return (
+              <li key={companyId} value={rank}>
+                <span className="tv-rank">
+                  <span className="tv-sr-only">Plats </span>
+                  {rank}
+                </span>
+                <span className="tv-ranking-name">
+                  <strong>{investorName}</strong>
+                  {companyName !== investorName && (
+                    <span className="tv-ranking-company">{companyName}</span>
+                  )}
+                </span>
+                <span className="tv-ranking-value">{tvMoney(netValue)}</span>
+              </li>
+            );
+          })}
         </ol>
       ) : (
         <p className="tv-muted">Inga portföljer att visa.</p>
@@ -412,28 +434,30 @@ function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
 
 function AwardCard({
   title,
-  companyIds,
-  companies,
+  winners,
   value,
 }: {
   title: string;
-  companyIds: string[];
-  companies: FinalResults["companies"];
+  winners: AwardWinner[];
   value: string;
 }) {
   const pageSize = 3;
-  const pageCount = Math.max(1, Math.ceil(companyIds.length / pageSize));
+  const pageCount = Math.max(1, Math.ceil(winners.length / pageSize));
   const { page, step } = useRotation(pageCount);
-  const names = new Map(companies.map(({ id, name }) => [id, name]));
-  const ids = companyIds.slice(page * pageSize, (page + 1) * pageSize);
+  const visibleWinners = winners.slice(page * pageSize, (page + 1) * pageSize);
 
   return (
     <section className="tv-panel tv-award">
       <h3>{title}</h3>
-      {ids.length > 0 ? (
+      {visibleWinners.length > 0 ? (
         <ul role="list">
-          {ids.map((id) => (
-            <li key={id}>{names.get(id)}</li>
+          {visibleWinners.map((winner) => (
+            <li key={`${winner.name}-${winner.detail ?? ""}`}>
+              <strong className="tv-award-name">{winner.name}</strong>
+              {winner.detail && (
+                <span className="tv-award-detail">{winner.detail}</span>
+              )}
+            </li>
           ))}
         </ul>
       ) : (
@@ -441,7 +465,7 @@ function AwardCard({
       )}
       <p className="tv-award-value">
         {value}
-        {companyIds.length > 1 && " · Delad utmärkelse"}
+        {winners.length > 1 && " · Delad utmärkelse"}
       </p>
       <Pager page={page} pageCount={pageCount} step={step} />
     </section>
@@ -482,6 +506,11 @@ function FinalCeremony({
   const { awards, companies, standings, mostApprovedMissions } = results;
   const topInvestor = standings[0];
   const topGrowth = companies.find(({ id }) => id === awards.growth[0]);
+  const investorWinners = investorAwardNames(results).map((name) => ({
+    name,
+  }));
+  const growthWinners = companyAwardWinners(awards.growth, companies);
+  const missionWinners = companyAwardWinners(awards.missions, companies);
 
   return (
     <div className="tv-ceremony">
@@ -490,8 +519,7 @@ function FinalCeremony({
         <div className="tv-awards">
           <AwardCard
             title="Årets investerare"
-            companyIds={awards.investor}
-            companies={companies}
+            winners={investorWinners}
             value={
               topInvestor
                 ? `${tvMoney(topInvestor.netValue)} virtuella SEK`
@@ -500,8 +528,7 @@ function FinalCeremony({
           />
           <AwardCard
             title="Kvällens kursraket"
-            companyIds={awards.growth}
-            companies={companies}
+            winners={growthWinners}
             value={
               topGrowth
                 ? priceMove(topGrowth.initialQuote, topGrowth.quote).label
@@ -510,8 +537,7 @@ function FinalCeremony({
           />
           <AwardCard
             title="Flest godkända uppdrag"
-            companyIds={awards.missions}
-            companies={companies}
+            winners={missionWinners}
             value={String(mostApprovedMissions)}
           />
         </div>

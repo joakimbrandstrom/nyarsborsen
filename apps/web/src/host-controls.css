@@ -81,3 +81,24 @@
   display: block;
   font-variant-numeric: tabular-nums;
 }
+
+.host-preset-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.host-preset-group > span {
+  font-weight: 600;
+}
+
+.host-preset-group button {
+  min-width: 4.25rem;
+  min-height: 2.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-control-panel .host-preset-group button:disabled {
+  cursor: not-allowed;
+}

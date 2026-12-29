@@ -474,9 +474,20 @@ export function PlayerLobby() {
           </label>
         ) : (
           <>
-            <label>
-              Spelarnamn <input name="name" required maxLength={50} />
-            </label>
+            <div className="lobby-field">
+              <label htmlFor="player-name">Spelarnamn</label>
+              <input
+                id="player-name"
+                name="name"
+                required
+                maxLength={50}
+                aria-describedby="player-name-public-notice"
+              />
+              <p id="player-name-public-notice" className="field-notice">
+                Ditt namn visas offentligt på TV:n och är synligt för andra
+                deltagare.
+              </p>
+            </div>
             <label>
               Bolagsnamn <input name="companyName" required maxLength={60} />
             </label>

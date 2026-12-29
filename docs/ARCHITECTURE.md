@@ -62,11 +62,14 @@ or recalculated.
 
 ## Trading and portfolios
 
-The player-scoped portfolio endpoint values whole-share holdings against
-current quotes. The trading endpoint checks the submitted quote and quote
-revision against the committed company quote. It records a trade, cash entry
-and holding change in one transaction at that quote. An idempotency key is
-scoped to the player and party. Retrying the same trade returns its original
+Each participant is both the CEO of one company and a separate personal
+investor. Company quotes and performance belong to the company while cash and
+holdings belong to the participant's investor portfolio; self-trading remains
+forbidden. The player-scoped portfolio endpoint values whole-share holdings
+against current quotes. The trading endpoint checks the submitted quote and
+quote revision against the committed company quote. It records a trade, cash
+entry and holding change in one transaction at that quote. An idempotency key
+is scoped to the player and party. Retrying the same trade returns its original
 receipt, and reusing a key for a different trade is rejected. Portfolio
 valuation uses exact integer arithmetic, with position value and net value
 encoded as decimal strings in minor units.
@@ -77,9 +80,16 @@ The host enters a server-configured passphrase to create or recover a host
 session. Players join an unlocked party using its six-character lobby code and
 receive a random opaque recovery token. SQLite stores only token hashes and
 associates each session with exactly one party and role. Private API requests
-send that token in the Authorization header. The public TV projection includes
-company quotes and lobby details. The server generates QR images locally from
-the validated per-party LAN origin and join code. Refresh restores locally
+send that token in the Authorization header. The public TV projection
+intentionally includes company quotes and lobby details together with public
+participant display names: each company carries its CEO name, standings carry
+each personal investor's name, investor awards carry the winning investor
+names, and company awards show each company with its CEO name. Those names are
+approved public party data. The public projection still
+excludes session tokens, participant IDs, private mission content unless the
+host explicitly reveals it, personal cash and holdings, portfolios and other
+parties. The server generates QR images locally from the validated per-party
+LAN origin and join code. Refresh restores locally
 stored role sessions, and a player can use the recovery token on a second
 device with the join code.
 
@@ -133,10 +143,16 @@ player-scoped snapshots include personal cash and individual holdings.
 
 The host confirms against the displayed revision. Closing an open or halted
 market commits its terminal state, one public event, and an immutable snapshot
-of official quotes, aggregate portfolio values, and all tied award winners
-in the same SQLite transaction. Company growth is ranked by exact ratios and
-portfolio values are compared as integers. The TV displays the stored results
-with public event history. Only the authenticated host can download the JSON
+of official quotes with CEO names, personal investor standings with investor
+names, and all tied award winners including investor names in the same SQLite
+transaction. Company growth is ranked by exact ratios and portfolio values are
+compared as integers. Previously persisted closed result JSON remains immutable
+and is enriched on read from the party's participant and company records, so
+old results and idempotent close retries still return complete CEO and investor
+names without rewriting stored data. Stored investor award names are accepted
+only when they align with the winning investor count and names; otherwise they
+are derived from the frozen standings/companies without changing the stored
+JSON. The TV displays the stored results with public event history. Only the authenticated host can download the JSON
 summary, which uses integer minor units and excludes private mission records.
 
 Once closed, the authenticated host can archive the party with a

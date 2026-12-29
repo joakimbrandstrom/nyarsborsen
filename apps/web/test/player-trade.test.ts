@@ -9,6 +9,7 @@ import {
 const company = {
   id: "fixture-company",
   name: "Frost AB",
+  ceoName: "Snöflingan",
   quote: 12_345,
   quoteRevision: 7,
   initialQuote: 10_000,

@@ -22,3 +22,10 @@ export {
   type MarketImpact,
   type MarketRules,
 } from "./market-rules.js";
+
+export {
+  companyCeoName,
+  investorAwardNames,
+  standingInvestorName,
+  storedDisplayName,
+} from "./live.js";
