@@ -200,5 +200,32 @@ history. To discard all parties, stop the server and remove the database and
 its SQLite `-wal`/`-shm` sidecars only after creating and verifying an offline
 backup. This is a whole-database reset, not selective deletion.
 
-Run the CI checks locally with `npm run lint`, `npm run format:check`,
-`npm run typecheck`, `npm test` and `npm run build`.
+Run the local checks with `npm audit --omit=dev`, `npm run lint`,
+`npm run format:check`, `npm run typecheck`, `npm test` and `npm run build`.
+CI also runs the browser rehearsal and Docker Compose smoke.
+
+The [release rehearsal runbook](docs/RELEASE-REHEARSAL.md) covers the host,
+TV and player acceptance flow, recovery checks, and release checklist. The
+browser test uses an isolated SQLite database and fictional participants:
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+```
+
+For a manual rehearsal, start the app against a disposable database and seed a
+fictional lobby. The seed creates a new party and three sample players; do not
+run it against a live party database. Set a strong local rehearsal passphrase
+in `HOST_SECRET` in your shell first.
+
+```sh
+export HOST_SECRET
+DEMO_SEED_CONFIRM=I_UNDERSTAND \
+NYARSBORSEN_URL=http://127.0.0.1:3000 \
+node scripts/seed-demo.mjs
+```
+
+The seed script sends `HOST_SECRET` to `NYARSBORSEN_URL`. Plain HTTP is
+allowed only for loopback addresses. For a remote HTTPS server, set
+`DEMO_SEED_CONFIRM` to `I_UNDERSTAND:<origin>` (for example,
+`I_UNDERSTAND:https://rehearsal.example.com`) so the target is explicit.
