@@ -195,23 +195,197 @@ export function rankStandings(standings: readonly Standing[]) {
   });
 }
 
-export function sparkline(
-  points: MarketHistory["points"],
-  fallback: number,
+export const MIN_HISTORY_RATIO = 0.05;
+
+export interface HistoryChartInput {
+  initialQuote: number;
+  quote: number;
+  points: readonly MarketHistory["points"][number][];
+}
+
+export interface NormalizedHistoryPoint {
+  revision: number;
+  quote: number;
+  time: number;
+}
+
+export interface HistoryScale {
+  time: { start: number; end: number };
+  /** Shared symmetric percentage domain around the initial quote. */
+  ratio: number;
+}
+
+export interface HistoryGeometry {
+  path: [number, number][];
+  baselineY: number;
+  start: [number, number];
+  last: [number, number];
+}
+
+function historyTime(createdAt: string): number {
+  const parsed = Date.parse(createdAt);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Builds the committed history series used by the TV chart: the revision-0
+ * initial quote, every committed quote point in timestamp order and the
+ * current quote if the snapshot's bounded history omitted its last point.
+ */
+export function normalizeHistorySeries({
+  initialQuote,
+  quote,
+  points,
+}: HistoryChartInput): NormalizedHistoryPoint[] {
+  const sorted = points
+    .filter(
+      (point) =>
+        Number.isFinite(point.quote) &&
+        point.quote > 0 &&
+        Number.isFinite(point.revision),
+    )
+    .map((point) => ({
+      revision: point.revision,
+      quote: point.quote,
+      time: historyTime(point.createdAt),
+    }))
+    .sort(
+      (left, right) => left.time - right.time || left.revision - right.revision,
+    );
+
+  const baseline = sorted.find(({ revision }) => revision === 0);
+  const normalized: NormalizedHistoryPoint[] = baseline
+    ? [baseline, ...sorted.filter((point) => point !== baseline)]
+    : [
+        {
+          revision: 0,
+          quote:
+            Number.isFinite(initialQuote) && initialQuote > 0
+              ? initialQuote
+              : 0,
+          time: sorted[0]?.time ?? 0,
+        },
+        ...sorted,
+      ];
+
+  const last = normalized[normalized.length - 1];
+  if (last && Number.isFinite(quote) && quote > 0 && last.quote !== quote) {
+    normalized.push({
+      revision: last.revision,
+      quote,
+      time: last.time,
+    });
+  }
+  return normalized;
+}
+
+/**
+ * Computes one shared time domain and one shared symmetric percentage domain
+ * for all companies on the board, so trends are directly comparable.
+ */
+export function historyScale(
+  inputs: readonly HistoryChartInput[],
+  minimumRatio = MIN_HISTORY_RATIO,
+): HistoryScale {
+  let start = Number.POSITIVE_INFINITY;
+  let end = Number.NEGATIVE_INFINITY;
+  let maxAbsRatio = 0;
+  for (const input of inputs) {
+    for (const point of normalizeHistorySeries(input)) {
+      start = Math.min(start, point.time);
+      end = Math.max(end, point.time);
+      if (Number.isFinite(input.initialQuote) && input.initialQuote > 0) {
+        maxAbsRatio = Math.max(
+          maxAbsRatio,
+          Math.abs((point.quote - input.initialQuote) / input.initialQuote),
+        );
+      }
+    }
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    start = 0;
+    end = 0;
+  }
+  const safeMinimum =
+    Number.isFinite(minimumRatio) && minimumRatio > 0
+      ? minimumRatio
+      : MIN_HISTORY_RATIO;
+  return {
+    time: { start, end: Math.max(end, start) },
+    ratio: Math.max(safeMinimum, maxAbsRatio),
+  };
+}
+
+/**
+ * Step-style geometry: each committed quote holds until the next change, with
+ * no smoothing and no fake movement between equal quotes. The shared time
+ * domain keeps x positions comparable across companies, while y uses the
+ * shared symmetric percentage domain relative to each company's initial quote.
+ */
+export function historyGeometry(
+  input: HistoryChartInput,
+  scale: HistoryScale,
   width: number,
   height: number,
-): [number, number][] {
-  const quotes = points.map(({ quote }) => quote);
-  if (quotes.length < 2) quotes.unshift(fallback);
-  if (quotes.length < 2) quotes.push(fallback);
-  const low = Math.min(...quotes);
-  const range = Math.max(...quotes) - low;
-  const inset = 3;
-
-  return quotes.map((quote, index) => [
-    inset + (index * (width - 2 * inset)) / (quotes.length - 1),
-    range === 0
-      ? height / 2
-      : height - inset - ((quote - low) * (height - 2 * inset)) / range,
-  ]);
+): HistoryGeometry {
+  const insetX = Math.min(6, width / 4);
+  const insetY = Math.min(8, height / 4);
+  const left = insetX;
+  const right = Math.max(left, width - insetX);
+  const top = insetY;
+  const bottom = Math.max(top, height - insetY);
+  const middle = (top + bottom) / 2;
+  const half = Math.max(0, (bottom - top) / 2);
+  const points = normalizeHistorySeries(input);
+  const span = scale.time.end - scale.time.start;
+  const ratio = Math.max(scale.ratio, MIN_HISTORY_RATIO);
+  const xFor = (time: number) => {
+    if (span <= 0) return right;
+    const progress = Math.min(1, Math.max(0, (time - scale.time.start) / span));
+    return left + progress * (right - left);
+  };
+  const yFor = (quote: number) => {
+    const change =
+      Number.isFinite(input.initialQuote) && input.initialQuote > 0
+        ? (quote - input.initialQuote) / input.initialQuote
+        : 0;
+    const clamped = Math.max(-1, Math.min(1, change / ratio));
+    return middle - clamped * half;
+  };
+  const coordinates = points.map(
+    (point) => [xFor(point.time), yFor(point.quote)] as [number, number],
+  );
+  const path: [number, number][] = [];
+  if (coordinates.length > 0) {
+    if (span <= 0) {
+      const firstY = coordinates[0]![1];
+      path.push([left, firstY], [right, firstY]);
+      for (const coordinate of coordinates.slice(1)) {
+        if (coordinate[1] !== path[path.length - 1]![1]) {
+          path.push([right, coordinate[1]]);
+        }
+      }
+    } else {
+      let previous = coordinates[0]!;
+      path.push(previous);
+      for (const current of coordinates.slice(1)) {
+        if (current[0] > previous[0]) {
+          path.push([current[0], previous[1]]);
+          if (current[1] !== previous[1]) path.push(current);
+        } else if (current[1] !== previous[1]) {
+          path.push(current);
+        }
+        previous = current;
+      }
+      if (previous[0] < right) path.push([right, previous[1]]);
+    }
+  }
+  const first = coordinates[0] ?? [right, middle];
+  const last = coordinates[coordinates.length - 1] ?? first;
+  return {
+    path,
+    baselineY: middle,
+    start: first,
+    last,
+  };
 }

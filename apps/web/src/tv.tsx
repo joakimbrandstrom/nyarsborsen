@@ -26,35 +26,22 @@ import {
   companyAwardWinners,
   companyCeoName,
   investorAwardNames,
+  historyGeometry,
+  historyScale,
   marketMovers,
   moveDirection,
   priceMove,
   rankStandings,
-  sparkline,
   standingInvestorName,
   tickerDurationSeconds,
   tickerGroupRepeatCount,
   tvLiveAnnouncement,
   tvMoney,
   type AwardWinner,
+  type HistoryScale,
   type MoveDirection,
   type TickerEntry,
 } from "./tv-data.js";
-import {
-  readStoredTvMotion,
-  readTvPreferences,
-  toggleTvPreference,
-  tvPreferenceLabels,
-  writeTvPreference,
-  type TvPreferences,
-} from "./tv-preferences.js";
-import {
-  createTvSoundPlayer,
-  soundCueForChange,
-  soundSignature,
-  type TvSoundPlayer,
-  type TvSoundSignature,
-} from "./tv-sound.js";
 import "./tv.css";
 
 const TvMotionContext = createContext(true);
@@ -71,10 +58,8 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-function useTvPreferences() {
-  const [preferences, setPreferences] = useState<TvPreferences>(() =>
-    readTvPreferences(undefined, prefersReducedMotion()),
-  );
+function useMotionEnabled(): boolean {
+  const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
 
   useEffect(() => {
     if (
@@ -84,24 +69,13 @@ function useTvPreferences() {
       return;
     }
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => {
-      // An explicit TV choice always wins; otherwise follow the operating
-      // system so reduced-motion remains the default on a fresh TV browser.
-      if (readStoredTvMotion() !== undefined) return;
-      setPreferences((current) => ({ ...current, motion: !media.matches }));
-    };
+    const update = () => setReducedMotion(media.matches);
+    update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
 
-  function toggle(key: keyof TvPreferences): TvPreferences {
-    const next = toggleTvPreference(preferences, key);
-    setPreferences(next);
-    writeTvPreference(undefined, key, next[key]);
-    return next;
-  }
-
-  return { preferences, toggle };
+  return !reducedMotion;
 }
 
 const marketLabels: Record<PublicParty["state"], string> = {
@@ -115,7 +89,7 @@ const newsTime = new Intl.DateTimeFormat("sv-SE", {
   hour: "2-digit",
   minute: "2-digit",
 });
-const quotesPerPage = 6;
+const quotesPerPage = 10;
 const rotateMs = 12000;
 
 function useRotation(pageCount: number) {
@@ -219,34 +193,6 @@ function FullscreenButton() {
   );
 }
 
-function PresentationControls({
-  preferences,
-  onToggle,
-}: {
-  preferences: TvPreferences;
-  onToggle: (key: keyof TvPreferences) => void;
-}) {
-  const labels = tvPreferenceLabels(preferences);
-  return (
-    <div className="tv-controls" role="group" aria-label="TV-inställningar">
-      <button
-        type="button"
-        aria-pressed={preferences.sound}
-        onClick={() => onToggle("sound")}
-      >
-        {labels.sound}
-      </button>
-      <button
-        type="button"
-        aria-pressed={preferences.motion}
-        onClick={() => onToggle("motion")}
-      >
-        {labels.motion}
-      </button>
-    </div>
-  );
-}
-
 function ViewNav({ partyId }: Readonly<{ partyId?: string }>) {
   const suffix = partyId ? `?party=${encodeURIComponent(partyId)}` : "";
   return (
@@ -267,14 +213,10 @@ function BoardHeader({
   party,
   partyId,
   phase,
-  preferences,
-  onTogglePreference,
 }: {
   party?: PublicParty;
   partyId?: string;
   phase?: LivePhase;
-  preferences: TvPreferences;
-  onTogglePreference: (key: keyof TvPreferences) => void;
 }) {
   const connection =
     phase === "connecting"
@@ -313,10 +255,6 @@ function BoardHeader({
             <span role="status">{connection}</span>
           </div>
         )}
-        <PresentationControls
-          preferences={preferences}
-          onToggle={onTogglePreference}
-        />
         <FullscreenButton />
       </div>
     </header>
@@ -376,16 +314,14 @@ function LobbyBoard({ party }: { party: PublicParty }) {
   );
 }
 
-function Sparkline({
+function HistoryChart({
+  company,
   points,
-  quote,
-  direction,
-  companyName,
+  scale,
 }: {
+  company: PublicParty["companies"][number];
   points: MarketHistory["points"];
-  quote: number;
-  direction: number;
-  companyName: string;
+  scale: HistoryScale;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [forcedColors, setForcedColors] = useState(
@@ -394,6 +330,8 @@ function Sparkline({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(forced-colors: active)").matches,
   );
+  const direction = moveDirection(company.initialQuote, company.quote);
+  const move = priceMove(company.initialQuote, company.quote);
 
   useEffect(() => {
     if (
@@ -421,31 +359,67 @@ function Sparkline({
       ? styles.color || "CanvasText"
       : styles
           .getPropertyValue(
-            direction > 0
+            direction === "up"
               ? "--tv-up"
-              : direction < 0
+              : direction === "down"
                 ? "--tv-down"
                 : "--tv-gold",
           )
           .trim() ||
-        (direction > 0 ? "#65d6ad" : direction < 0 ? "#ff9a91" : "#b99d66");
+        (direction === "up"
+          ? "#74dfb5"
+          : direction === "down"
+            ? "#ff9f97"
+            : "#e3c88a");
     const { width, height } = element;
+    const geometry = historyGeometry(
+      {
+        initialQuote: company.initialQuote,
+        quote: company.quote,
+        points,
+      },
+      scale,
+      width,
+      height,
+    );
     context.clearRect(0, 0, width, height);
+    const insetX = Math.min(6, width / 4);
+    context.save();
+    context.globalAlpha = 0.38;
+    context.lineWidth = 2;
+    context.setLineDash([6, 6]);
+    context.beginPath();
+    context.moveTo(insetX, geometry.baselineY);
+    context.lineTo(width - insetX, geometry.baselineY);
+    context.stroke();
+    context.restore();
     context.lineWidth = 3;
     context.lineCap = "round";
     context.lineJoin = "round";
     context.beginPath();
-    for (const [index, [x, y]] of sparkline(
-      points,
-      quote,
-      width,
-      height,
-    ).entries()) {
+    for (const [index, [x, y]] of geometry.path.entries()) {
       if (index === 0) context.moveTo(x, y);
       else context.lineTo(x, y);
     }
     context.stroke();
-  }, [points, quote, direction, forcedColors]);
+    context.fillStyle = context.strokeStyle;
+    context.beginPath();
+    context.arc(
+      geometry.last[0],
+      geometry.last[1],
+      Math.min(4.5, height / 10),
+      0,
+      Math.PI * 2,
+    );
+    context.fill();
+  }, [
+    company.initialQuote,
+    company.quote,
+    points,
+    scale,
+    direction,
+    forcedColors,
+  ]);
 
   const countLabel =
     points.length === 1
@@ -454,10 +428,11 @@ function Sparkline({
   return (
     <canvas
       ref={canvas}
-      width={280}
-      height={72}
+      className="tv-history-chart"
+      width={640}
+      height={80}
       role="img"
-      aria-label={`Kurshistorik för ${companyName}: ${countLabel}`}
+      aria-label={`Kurshistorik för ${company.name}: ${countLabel}, ${directionWord(direction)} ${move.label} sedan start`}
     />
   );
 }
@@ -542,6 +517,13 @@ function QuoteBoard({
     history.map(({ companyId, points }) => [companyId, points]),
   );
   const totals = new Map(tradeTotals.map((total) => [total.companyId, total]));
+  const scale = historyScale(
+    party.companies.map((company) => ({
+      initialQuote: company.initialQuote,
+      quote: company.quote,
+      points: histories.get(company.id) ?? [],
+    })),
+  );
 
   return (
     <section className="tv-panel tv-quotes">
@@ -566,7 +548,10 @@ function QuoteBoard({
                 <th
                   scope="row"
                   className={
-                    company.name.length > 35 ? "tv-long-name" : undefined
+                    company.name.length > 26 ||
+                    companyCeoName(company).length > 26
+                      ? "tv-long-name"
+                      : undefined
                   }
                 >
                   <span className="tv-company-name">{company.name}</span>
@@ -588,11 +573,10 @@ function QuoteBoard({
                   <TradeTotals total={totals.get(company.id)} />
                 </td>
                 <td>
-                  <Sparkline
+                  <HistoryChart
+                    company={company}
                     points={histories.get(company.id) ?? []}
-                    quote={company.quote}
-                    direction={company.quote - company.initialQuote}
-                    companyName={company.name}
+                    scale={scale}
                   />
                 </td>
               </tr>
@@ -633,13 +617,9 @@ function StandingsBoard({
   pageSize?: number;
 }) {
   const ranked = rankStandings(standings);
-  const pageCount = final
-    ? Math.max(1, Math.ceil(standings.length / pageSize))
-    : 1;
+  const pageCount = Math.max(1, Math.ceil(standings.length / pageSize));
   const { page, step } = useRotation(pageCount);
-  const rows = final
-    ? ranked.slice(page * pageSize, (page + 1) * pageSize)
-    : ranked.slice(0, 5);
+  const rows = ranked.slice(page * pageSize, (page + 1) * pageSize);
 
   return (
     <section
@@ -1019,49 +999,7 @@ export function TvDashboard() {
   const partyId = partyParamFrom(window.location.search) || undefined;
   const { snapshot, phase, error } = useLiveSnapshot(partyId ?? null, "public");
   const { party, standings = [], news = [], nextGame } = snapshot ?? {};
-  const { preferences, toggle } = useTvPreferences();
-  const soundPlayer = useRef<TvSoundPlayer | null>(null);
-  if (soundPlayer.current === null) {
-    soundPlayer.current = createTvSoundPlayer();
-  }
-  const previousSound = useRef<TvSoundSignature | null | undefined>(undefined);
-
-  useEffect(() => {
-    const player = soundPlayer.current;
-    return () => player?.dispose();
-  }, []);
-
-  useEffect(() => {
-    const current = soundSignature(snapshot);
-    if (previousSound.current === undefined) {
-      previousSound.current = current;
-      return;
-    }
-    const cue = soundCueForChange(previousSound.current, current);
-    previousSound.current = current;
-    if (preferences.sound && cue) soundPlayer.current?.play(cue);
-  }, [snapshot, preferences.sound]);
-
-  useEffect(() => {
-    if (!preferences.sound) return;
-    const unlock = () => {
-      void soundPlayer.current?.unlock();
-    };
-    window.addEventListener("pointerdown", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
-    return () => {
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
-    };
-  }, [preferences.sound]);
-
-  function handleTogglePreference(key: keyof TvPreferences) {
-    const next = toggle(key);
-    if (key === "sound" && next.sound) {
-      const player = soundPlayer.current;
-      if (player) void player.unlock().then(() => player.play("ready"));
-    }
-  }
+  const motion = useMotionEnabled();
 
   const activityName = activeActivityName(party);
   const announcement = party
@@ -1074,12 +1012,8 @@ export function TvDashboard() {
     : "";
 
   return (
-    <TvMotionContext.Provider value={preferences.motion}>
-      <main
-        className="tv-board"
-        data-tv-motion={preferences.motion ? "on" : "off"}
-        data-tv-sound={preferences.sound ? "on" : "off"}
-      >
+    <TvMotionContext.Provider value={motion}>
+      <main className="tv-board" data-tv-motion={motion ? "on" : "off"}>
         {party && (
           <p
             className="tv-sr-only"
@@ -1094,8 +1028,6 @@ export function TvDashboard() {
           party={party}
           partyId={partyId ?? undefined}
           phase={partyId ? phase : undefined}
-          preferences={preferences}
-          onTogglePreference={handleTogglePreference}
         />
         <div
           className="tv-content"

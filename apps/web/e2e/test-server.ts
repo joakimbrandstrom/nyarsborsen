@@ -60,6 +60,7 @@ function startServer(port: number): ChildProcess {
         // and code lookups against one server and IP; keep the defaults
         // from throttling the test run itself.
         RATE_LIMIT_HOST_AUTH_PER_MINUTE: "200",
+        RATE_LIMIT_JOIN_PER_MINUTE: "200",
         RATE_LIMIT_LOOKUP_PER_MINUTE: "400",
       },
       stdio: "ignore",

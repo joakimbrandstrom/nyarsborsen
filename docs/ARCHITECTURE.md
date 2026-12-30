@@ -502,7 +502,14 @@ polls the single SQLite writer's committed revision every 500 ms while
 clients are connected. New connections receive the current revision, and
 Fastify closes streams during shutdown. Clients reload a role-scoped
 snapshot on reconnect and ignore older revisions. Public snapshots include
-company quotes, recent news, chart history and aggregate standings. Only
+company quotes, recent news, chart history and aggregate standings. Chart
+history per company always includes the revision-0 initial price point plus
+the latest 60 committed quote points (bounded recent history), ordered by
+revision with timestamps. The TV builds step-style price charts from those
+points on one shared timestamp axis across companies and one shared symmetric
+percentage-change domain around each company's initial quote (minimum ±5%),
+with the current quote appended if its latest point is outside the bounded
+window; the numeric quote and percentage columns remain authoritative. Only
 player-scoped snapshots include personal cash and individual holdings.
 Public snapshots also include cumulative bought and sold share counts by
 company, without individual trade records or trader identities. In a small

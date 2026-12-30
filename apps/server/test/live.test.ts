@@ -580,6 +580,49 @@ describe("live party synchronization", () => {
     expect((await playerSnapshot(third)).portfolio.netValue).toBe("1004000");
   });
 
+  it("keeps the revision-0 initial point plus bounded recent history after many quote events", async () => {
+    const { host, first, hostPost, publicSnapshot } = await setup();
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "history-open",
+    });
+    const companyId = first.player.company.id;
+    for (let index = 0; index < 70; index += 1) {
+      applyQuoteEvent(database, host.party.id, {
+        kind: "correction",
+        reason: `Historikprov ${index + 1}`,
+        idempotencyKey: `history-correction-${index + 1}`,
+        changes: [
+          {
+            companyId,
+            impactBps: index % 2 === 0 ? 100 : -100,
+          },
+        ],
+      });
+    }
+    const snapshot = await publicSnapshot();
+    const points =
+      snapshot.history.find((item) => item.companyId === companyId)?.points ??
+      [];
+    const latest = snapshot.party.revision;
+    expect(points).toHaveLength(61);
+    expect(points[0]).toMatchObject({ revision: 0, quote: 10_000 });
+    expect(points[1]?.revision).toBe(latest - 59);
+    expect(points.at(-1)).toMatchObject({
+      revision: latest,
+      quote: snapshot.party.companies.find(({ id }) => id === companyId)?.quote,
+    });
+    expect(points.map(({ revision }) => revision)).toEqual([
+      0,
+      ...Array.from({ length: 60 }, (_, index) => latest - 59 + index),
+    ]);
+    expect(
+      snapshot.history
+        .filter(({ companyId: id }) => id !== companyId)
+        .every(({ points: otherPoints }) => otherPoints.length === 1),
+    ).toBe(true);
+  });
+
   it("publishes persisted first-place winners on game news with ties and empty no-first results", async () => {
     const { first, second, third, hostPost, publicSnapshot, playerSnapshot } =
       await setup();

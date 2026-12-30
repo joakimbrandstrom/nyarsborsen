@@ -23,7 +23,7 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
 }
 
-test("TV presentation controls persist and the board stays usable without motion or sound", async ({
+test("TV header keeps fullscreen/status and the board follows OS reduced motion without TV-only toggles", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -131,6 +131,15 @@ test("TV presentation controls persist and the board stays usable without motion
           name: /Kurshistorik för Flinga AB/,
         }),
       ).toBeVisible();
+      await expect(
+        tvPage.getByRole("button", { name: /^(Rörelse|Ljud) (på|av)$/ }),
+      ).toHaveCount(0);
+      expect(
+        await tvPage.locator("main.tv-board").getAttribute("data-tv-sound"),
+      ).toBeNull();
+      await expect(tvPage.locator(".tv-status")).toContainText(
+        "Direktansluten",
+      );
 
       await tvPage.setViewportSize({ width: 1280, height: 720 });
       await expectNoHorizontalOverflow(tvPage);
@@ -139,26 +148,11 @@ test("TV presentation controls persist and the board stays usable without motion
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
     });
 
-    await test.step("toggles sound and motion from the keyboard and persists them on the TV", async () => {
-      const motionButton = tvPage.getByRole("button", { name: "Rörelse på" });
-      await expect(motionButton).toHaveAttribute("aria-pressed", "true");
+    await test.step("follows the operating system reduced-motion setting without TV-only controls", async () => {
       await expect(
-        tvPage.getByRole("button", { name: "Ljud av" }),
-      ).toHaveAttribute("aria-pressed", "false");
-      await expect(tvPage.locator("main.tv-board")).toHaveAttribute(
-        "data-tv-motion",
-        "on",
-      );
-      await expect(tvPage.locator("main.tv-board")).toHaveAttribute(
-        "data-tv-sound",
-        "off",
-      );
-
-      await motionButton.focus();
-      await expect(motionButton).toBeFocused();
-      await tvPage.keyboard.press("Enter");
-      const stillMotion = tvPage.getByRole("button", { name: "Rörelse av" });
-      await expect(stillMotion).toHaveAttribute("aria-pressed", "false");
+        tvPage.getByRole("button", { name: /^(Rörelse|Ljud) (på|av)$/ }),
+      ).toHaveCount(0);
+      await tvPage.emulateMedia({ reducedMotion: "reduce" });
       await expect(tvPage.locator("main.tv-board")).toHaveAttribute(
         "data-tv-motion",
         "off",
@@ -171,36 +165,41 @@ test("TV presentation controls persist and the board stays usable without motion
         .evaluate((element) => getComputedStyle(element).animationName);
       expect(quoteAnimation).toBe("none");
 
-      const soundButton = tvPage.getByRole("button", { name: "Ljud av" });
-      await soundButton.focus();
-      await tvPage.keyboard.press("Space");
-      await expect(
-        tvPage.getByRole("button", { name: "Ljud på" }),
-      ).toHaveAttribute("aria-pressed", "true");
+      await tvPage.emulateMedia({ reducedMotion: "no-preference" });
       await expect(tvPage.locator("main.tv-board")).toHaveAttribute(
-        "data-tv-sound",
+        "data-tv-motion",
         "on",
       );
-
+      await expect(tvPage.locator(".tv-ticker-track")).toBeVisible();
+      await expect(tvPage.locator(".tv-ticker-list")).toHaveCount(0);
       await tvPage.reload();
       await expect(
         tvPage.getByRole("heading", { name: partyName }),
       ).toBeVisible();
-      await expect(
-        tvPage.getByRole("button", { name: "Rörelse av" }),
-      ).toHaveAttribute("aria-pressed", "false");
-      await expect(
-        tvPage.getByRole("button", { name: "Ljud på" }),
-      ).toHaveAttribute("aria-pressed", "true");
       await expect(tvPage.locator("main.tv-board")).toHaveAttribute(
         "data-tv-motion",
-        "off",
-      );
-      await expect(tvPage.locator("main.tv-board")).toHaveAttribute(
-        "data-tv-sound",
         "on",
       );
+      expect(
+        await tvPage.evaluate(() =>
+          localStorage.getItem("nyarsborsen.tv.preferences"),
+        ),
+      ).toBeNull();
       await expectNoHorizontalOverflow(tvPage);
+    });
+
+    await test.step("keeps reconnecting status visible when the snapshot connection fails", async () => {
+      await tvPage.route("**/snapshot/public", (route) => route.abort());
+      await tvPage.reload();
+      await expect(tvPage.locator(".tv-status")).toContainText("Återansluter…");
+      await tvPage.unroute("**/snapshot/public");
+      await tvPage.reload();
+      await expect(
+        tvPage.getByRole("heading", { name: partyName }),
+      ).toBeVisible();
+      await expect(tvPage.locator(".tv-status")).toContainText(
+        "Direktansluten",
+      );
     });
 
     await test.step("supports full-screen control or explains a browser refusal", async () => {
@@ -226,6 +225,7 @@ test("TV presentation controls persist and the board stays usable without motion
 
     await test.step("keeps ranked results bounded at 1280x720 and rotates pages with motion off", async () => {
       await tvPage.setViewportSize({ width: 1280, height: 720 });
+      await tvPage.emulateMedia({ reducedMotion: "reduce" });
 
       await tvPage.route("**/snapshot/public", async (route) => {
         const response = await route.fetch();
@@ -307,7 +307,7 @@ test("TV presentation controls persist and the board stays usable without motion
         if (!company) throw new Error("TV snapshot has no company.");
         snapshot.party.companies = [
           company,
-          ...Array.from({ length: 6 }, (_, index) => ({
+          ...Array.from({ length: 10 }, (_, index) => ({
             ...company,
             id: `extra-company-${index + 2}`,
             name: `Bolag ${index + 2}`,
@@ -331,14 +331,18 @@ test("TV presentation controls persist and the board stays usable without motion
           .getByText("Flinga AB", { exact: true }),
       ).toBeVisible();
       await expect(
-        tvPage.locator(".tv-quote-table").getByText("Bolag 7", { exact: true }),
+        tvPage
+          .locator(".tv-quote-table")
+          .getByText("Bolag 11", { exact: true }),
       ).toHaveCount(0);
       await expect(tvPage.locator(".tv-value-changed")).toHaveCount(0);
 
       await tvPage.clock.fastForward(12_000);
       await expect(tvPage.getByText("Sida 2 av 2")).toBeVisible();
       await expect(
-        tvPage.locator(".tv-quote-table").getByText("Bolag 7", { exact: true }),
+        tvPage
+          .locator(".tv-quote-table")
+          .getByText("Bolag 11", { exact: true }),
       ).toBeVisible();
       await expect(tvPage.locator(".tv-value-changed")).toHaveCount(0);
       await expectNoHorizontalOverflow(tvPage);
@@ -357,11 +361,8 @@ test("TV presentation controls persist and the board stays usable without motion
           reducedPage.getByRole("heading", { name: partyName }),
         ).toBeVisible();
         await expect(
-          reducedPage.getByRole("button", { name: "Rörelse av" }),
-        ).toHaveAttribute("aria-pressed", "false");
-        await expect(
-          reducedPage.getByRole("button", { name: "Ljud av" }),
-        ).toHaveAttribute("aria-pressed", "false");
+          reducedPage.getByRole("button", { name: /^(Rörelse|Ljud) (på|av)$/ }),
+        ).toHaveCount(0);
         await expect(reducedPage.locator("main.tv-board")).toHaveAttribute(
           "data-tv-motion",
           "off",

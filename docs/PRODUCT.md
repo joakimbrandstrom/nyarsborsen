@@ -267,16 +267,26 @@ Original premium Swedish exchange / New Year gala styling: dark navy and
 charcoal, cream typography, a subtle metallic accent, red/green gains/losses
 supported by signs and accessible text. Large readable TV dashboard with
 ticker, market open/closed state, QR/lobby, dramatic but brief news animation,
-price charts, standings and final ceremony. The TV board provides Swedish,
-keyboard- and remote-accessible controls for optional subtle original
-synthesized sound cues (off by default) and motion (following the device's
-reduced-motion preference until changed), persisted locally on the TV device
-without server state. No background music or external media is required, and
-the board remains fully readable and operable with motion and sound disabled.
-Browser audio policy may require one click or key press on the TV before sound
-can play after a reload. A screen-reader status region announces market and
-public result updates, and full-screen mode has clear enter/exit handling. The
-TV board carries a small
+price charts, standings and final ceremony. The main TV dashboard fits all ten
+companies and all ten investor standings simultaneously at 1920×1080 and
+1366×768 without horizontal scrolling, clipping, overlap or vertical scrolling
+at the target fullscreen size. It prioritizes the stock board, leaderboard,
+market state and concise news ticker over non-essential decoration. Company
+history charts use committed price points with timestamps (the revision-0
+initial quote, quote events and current quote), drawing step-style changes on
+a shared time scale across companies and a shared symmetric percentage-change
+domain from each company's initial quote with a sensible minimum (±5% minimum)
+for meaningful visual comparison without fabricated volatility. Charts show
+the initial/reference baseline, a marked last price and direction, stay flat
+when prices are unchanged, update in realtime after settlement, and expose
+accessible labels and forced-colors support; the price and percentage columns
+remain authoritative. The TV header has no sound or motion toggle buttons and
+never enables sound silently; motion follows the operating system's
+`prefers-reduced-motion` setting and the board remains fully readable and
+operable with motion reduced. Reporter and news overlays are temporary and do
+not displace the ten-row layout. A screen-reader status region announces market
+and public result updates, and full-screen mode has clear enter/exit handling.
+The TV board carries a small
 accessible Swedish navigation to the player and host views that keeps the
 active party, so a round trip from the board returns to the same board.
 Browsers keep one saved session per party and role, so switching parties never
