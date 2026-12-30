@@ -19,13 +19,16 @@ participant joins.
 
 ## Automated rehearsal
 
-The Playwright scenario builds the application, starts the production server
-against a temporary SQLite database, and creates a host, TV view and three
-fictional players. It exercises joining, trading, starting an activity with
-its automatic trading halt, activity result settlement, closing or cancelling
-the activity with safe reopen, manual halts, private mission approval, refresh,
-closing, awards and server restart recovery. It also checks mobile/TV
-horizontal overflow, accessible
+The Playwright scenarios build the application, start the production server
+against a temporary SQLite database, and create host, TV and fictional player
+views. They exercise joining, trading, starting an activity with its automatic
+trading halt, activity result settlement, closing or cancelling the activity
+with safe reopen, manual halts, private mission approval, refresh, closing,
+awards and server restart recovery. A dedicated scenario also exercises
+close -> start new game -> adjust rules -> join the next game from the old
+views -> open -> server restart while checking that both games and their saved
+sessions remain separate. The suite also checks mobile/TV horizontal overflow,
+accessible
 names for key controls, QR alternative text, a board-to-player-and-back round
 trip that keeps the active board party and 44px navigation touch targets at
 phone widths, session isolation, wrong-party rejection, recovery, explicit
@@ -89,12 +92,31 @@ The test owns and removes its temporary database directory.
    the active activity halt, public activity status, disabled trading and
    later close/reopen behavior recover, then confirm the closed market, mission
    decision, history and final awards remain available.
-8. Check the host and player views at phone width and the TV view at the
-   display's actual resolution. Use keyboard-only navigation, verify visible
-   focus, readable zoomed text, labeled controls and meaningful QR alternative
-   text. The automated test is a smoke check, not a full WCAG audit.
-9. Record the browser/device, app commit, rehearsal date, failures and follow-up
-   actions. Do not mark the release ready while a P0 acceptance check fails.
+8. From the closed host view, press **"Starta nytt spel"**, confirm the dialog,
+   and choose a name and whether the old views should show **"Gå med i nästa
+   spel"**. Confirm the host is redirected to a new lobby with a fresh party ID
+   and join code, no participants and clean initial state, while the old
+   game's final results, history and export are unchanged. Repeat the
+   confirmation or double-submit against the same game and confirm no duplicate
+   game is created. Confirm an open/halted game and unauthorized player or
+   foreign host requests cannot restart it.
+9. Wait briefly without reloading the old TV and player views. If the host
+   authorized the next-game link, confirm it appears with the new join code
+   and that the link opens the new join form without old credentials. Join the new game (optionally reusing
+   the same display and company names), adjust the new rules/settings in the
+   lobby before opening if desired, and open the new market. Confirm old
+   sessions still open the old closed game, new sessions target only the new
+   game, and old join links cannot join the closed game.
+10. Restart the server again and confirm both the closed game and the new game
+    remain reachable with separate saved sessions, that the host can still
+    reach the new lobby, and that the old TV/player next-game link visibility
+    survives the restart.
+11. Check the host and player views at phone width and the TV view at the
+    display's actual resolution. Use keyboard-only navigation, verify visible
+    focus, readable zoomed text, labeled controls and meaningful QR alternative
+    text. The automated test is a smoke check, not a full WCAG audit.
+12. Record the browser/device, app commit, rehearsal date, failures and follow-up
+    actions. Do not mark the release ready while a P0 acceptance check fails.
 
 Note: the TV board's "Värd" link opens the host view directly by design. Host
 actions still require the host password, but on a shared browser with a stored

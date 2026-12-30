@@ -501,6 +501,11 @@ export function HostLobby() {
             enabled={live.phase === "connected"}
             refresh={live.refresh}
             request={forSession(session)}
+            onNewGame={(nextSnapshot, token) => {
+              setMessage("");
+              accept(nextSnapshot, token);
+              setRecover(true);
+            }}
           />
         )}
         {live.snapshot && session && (
@@ -688,6 +693,18 @@ export function PlayerLobby() {
   if (data && session) {
     return (
       <div className="lobby-stack player-view">
+        {live.snapshot?.nextGame && (
+          <section className="lobby-panel player-next-game">
+            <h2>Gå med i nästa spel</h2>
+            <p>{live.snapshot.nextGame.name}</p>
+            <p>Spelkod {live.snapshot.nextGame.joinCode}</p>
+            <a href={live.snapshot.nextGame.joinUrl}>Gå med i nästa spel</a>
+            <p>
+              Du går med på nytt med en ny session. Det här spelets resultat
+              finns kvar.
+            </p>
+          </section>
+        )}
         {live.snapshot && (
           <PlayerAlerts
             snapshot={live.snapshot}
@@ -716,6 +733,7 @@ export function PlayerLobby() {
           <p>
             {data.player.name} · {data.player.company.name}
           </p>
+          <p className="current-game-code">Spelkod {data.party.joinCode}</p>
           <p>Kurs {showQuote(data.player.company.quote)}</p>
           {!live.snapshot && <p>{marketLabelFor(data.party)}</p>}
           <ConnectionStatus phase={live.phase} error={live.error} />

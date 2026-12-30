@@ -5,9 +5,11 @@ import type {
 } from "./missions.js";
 import type {
   ActiveActivitySummary,
+  HostNextGameLink,
   LobbyHost,
   LobbyPlayer,
   MarketStatusSummary,
+  NextGameLink,
   PublicCompany,
   PublicParty,
 } from "./lobby.js";
@@ -196,6 +198,8 @@ export interface PublicSnapshot {
   shareholderMeetings: PublicShareholderMeeting[];
   revealedMissions: RevealedMission[];
   finalResults: FinalResults | null;
+  /** Host-authorized public join link to the next game, if one exists and is shared. */
+  nextGame: NextGameLink | null;
 }
 
 export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
@@ -209,11 +213,12 @@ export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
 
 export interface HostSnapshot extends Omit<
   PublicSnapshot,
-  "optionalEvents" | "shareholderMeetings"
+  "optionalEvents" | "shareholderMeetings" | "nextGame"
 > {
   participants: LobbyHost["participants"];
   settings: LobbyHost["settings"];
   template: LobbyHost["template"];
+  nextGame: HostNextGameLink | null;
   games: GameSummary[];
   dividends: HostDividend[];
   missions: HostMission[];

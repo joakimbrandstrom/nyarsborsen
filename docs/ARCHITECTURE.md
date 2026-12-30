@@ -387,6 +387,43 @@ per-party delete endpoint: the schema deliberately protects committed audit
 records. The operator can perform a whole-database reset offline after backup;
 this is not a selective party deletion.
 
+## Starting a new game
+
+After permanent market closure (state `closed` or `archived`), an authenticated
+host of that party can start a new independent game with
+`POST /api/parties/:partyId/restart`. The request requires the displayed
+`expectedRevision` and an `idempotencyKey`, and optionally accepts a new name,
+public base URL, validated `marketRules`, party `settings`, reusable template
+reference, and `shareNextGame`. The source party must be closed; lobby, open
+and halted parties are rejected. The new party is created in the same SQLite
+transaction with a fresh party ID, fresh six-character join code, lobby state,
+zero revision and only the validated rules, setting references and template
+reference copied. No participants, companies, quotes, trades, cash, holdings,
+missions, dividends, optional events, shareholder meetings, final results,
+sessions or private data are copied. The source party row, final results,
+market events, prices, exports and sessions are not mutated.
+
+Schema migration 12 adds `party_restarts`, with the source party as primary key
+so one closed game can start at most one successor, and a unique successor ID.
+It stores the idempotency key, normalized request JSON, creation time and
+`share_next_game` flag. A retry with the same key and normalized request
+returns the same successor party with a freshly issued host session for that
+successor, so a lost response or server restart cannot create a duplicate
+game. Reusing the key with different input or using a different key after a
+successor exists is rejected with a conflict. Migration 11 adds the activity
+lifecycle fields from issue #60, and migration 12 adds this restart-link table.
+
+A requested `shareNextGame` flag (or the host-only
+`POST /api/parties/:partyId/next-game-link` command) controls whether the
+closed game's public and player snapshots expose the next game's public join
+link, name and code. Host snapshots always show the next-game metadata
+including the visibility flag. The public link never contains host or player
+session tokens or private data. Closed or archived public and player views poll
+their snapshot every few seconds so a link visibility change appears without a
+manual reload. Old sessions remain scoped to the old party ID; new sessions,
+join codes and tokens are scoped to the new party, so old credentials cannot
+access or mutate the new game and vice versa.
+
 SQLite online backups should use SQLite's backup API/CLI rather than copying a
 live database file, because committed data may still be in the WAL. Verify
 backup integrity and restore to a separate database path before replacing or

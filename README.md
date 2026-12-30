@@ -262,6 +262,22 @@ party code to confirm the restored state. A backup can only restore sessions
 and data that existed when it was taken. Keep the original database untouched
 until the restored party has been checked.
 
+## Start a new game after closing
+
+After the exchange has closed permanently (or been archived), the closed game's
+host view shows **"Starta nytt spel"** with an explicit confirmation. The host
+can choose the new game's name and whether the closed game's TV and player
+views should show a **"Gå med i nästa spel"** link. The new game has its own
+party ID, join code, lobby and clean initial market state; the previous game's
+results, rankings, audit history, exports and saved sessions remain untouched.
+By default the previous validated rules and reusable content are reused, and
+the host can adjust rules, mission packs or templates in the new lobby before
+opening the new market. Guests join the new game with a new session and may
+reuse their earlier display and company names if they choose. Old join links
+and sessions cannot access or mutate the new game. The host-only restart
+request is idempotent against double-submit and retries and is rejected before
+the market closes.
+
 After closing a market, an authenticated host can archive its party by posting
 `expectedRevision` and an `idempotencyKey` to
 `/api/parties/:partyId/archive`; this is retry-safe and preserves the results,

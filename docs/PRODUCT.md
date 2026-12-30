@@ -111,6 +111,18 @@ party-switch control.
 5. The host can announce optional events, conduct a pitch or run a duel.
 6. Close the market, snapshot final rankings, reveal awards on TV, export a
    summary, and archive the party. Do not mix subsequent parties with this one.
+7. After the market is permanently closed (or archived), the host can start a
+   new, independent game from the closed game's host view. The new game gets a
+   fresh party identifier, join code, lobby and clean initial market state. By
+   default the previous validated rules and reusable template/mission content
+   are reused, and the host can adjust them in the new lobby before opening.
+   The previous closed game keeps its results, portfolios, audit history,
+   exports and saved sessions unchanged; only the host can start it, repeated
+   submissions are idempotent, and premature or unauthorized attempts are
+   rejected. The host may authorize a "Gå med i nästa spel" link on the closed
+   game's TV and player views. Guests join the next game with a new session and
+   may reuse their display and company names if they choose; old join links and
+   sessions cannot access or mutate the new game.
 
 ## Mission examples
 - Get three people to join a voluntary toast (any drink or none).
@@ -219,14 +231,18 @@ Swedish notice says so while navigation still follows the party. The host link
 opens the host view directly by design: host actions still need the host
 password, but on a shared browser with a stored host session the controls open
 right away, so run the TV/audience board on a dedicated browser or device. Keep
-mobile UI practical, responsive and fast. Swedish UI copy, SEK clearly marked
-as virtual; code/docs in English.
+mobile UI practical, responsive and fast. The TV header and player view show
+the current game name and join code so guests can tell which game they are
+viewing when earlier saved sessions remain available. Swedish UI copy, SEK
+clearly marked as virtual; code/docs in English.
 
 ## Success criteria
 A complete rehearsal with simulated players, a TV browser, and host:
 join -> trade -> start an activity (automatic halt) -> record and settle a
 physical game -> close the activity (automatic reopen only when safe) ->
 private mission approval -> price/news/portfolio updates -> close -> show
-awards. No duplicate settlement, negative cash, overselling, leaked private
-missions, or trades during a halt or active activity. A reload or restart
-preserves the market, the active activity halt and its public status.
+awards -> start a new game -> join the next game -> open the next market.
+No duplicate settlement, negative cash, overselling, leaked private missions,
+or trades during a halt or active activity. A reload or restart preserves the
+market, the active activity halt and its public status, and the closed game
+remains available while the new game runs separately.
