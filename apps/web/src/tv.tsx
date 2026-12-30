@@ -18,6 +18,19 @@ import {
 } from "react";
 import { formatGamePlacements } from "./activity-results.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
+import {
+  activeTvActivity,
+  buildActivityResultPresentation,
+  committedActivityResult,
+  resolveResultRevealWindow,
+  resultRevealDurationMs,
+  resultRevealKey,
+  resultRevealStorageKey,
+  shouldShowReporterOverlay,
+  tvContentMode,
+  type ActivityResultEntry,
+  type ResultRevealRecord,
+} from "./tv-activity.js";
 import { PublicOptionalEvents } from "./optional-event-board.js";
 import { partyParamFrom } from "./party-param.js";
 import { ReporterOverlay } from "./reporter-overlay.js";
@@ -81,6 +94,117 @@ function useMotionEnabled(): boolean {
   }, []);
 
   return !reducedMotion;
+}
+
+interface ActiveRevealState {
+  partyId: string;
+  resultKey: string;
+  expiresAt: number;
+}
+
+function readResultRevealRecord(partyId: string): ResultRevealRecord | null {
+  try {
+    const raw = window.sessionStorage.getItem(resultRevealStorageKey(partyId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ResultRevealRecord> | null;
+    if (
+      typeof parsed?.key !== "string" ||
+      typeof parsed?.expiresAt !== "number"
+    ) {
+      return null;
+    }
+    return { key: parsed.key, expiresAt: parsed.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+function writeResultRevealRecord(
+  partyId: string,
+  record: ResultRevealRecord,
+): void {
+  try {
+    window.sessionStorage.setItem(
+      resultRevealStorageKey(partyId),
+      JSON.stringify(record),
+    );
+  } catch {
+    // Presentation state only; unavailable storage must never affect the TV.
+  }
+}
+
+function useResultReveal(
+  partyId: string | undefined,
+  resultKey: string | null,
+  durationMs: number,
+) {
+  const [active, setActive] = useState<ActiveRevealState | null>(null);
+
+  useEffect(() => {
+    if (!partyId || !resultKey) {
+      setActive(null);
+      return;
+    }
+    const resolved = resolveResultRevealWindow({
+      record: readResultRevealRecord(partyId),
+      resultKey,
+      now: Date.now(),
+      durationMs,
+    });
+    if (resolved.created) writeResultRevealRecord(partyId, resolved.record);
+    if (!resolved.visible) {
+      setActive(null);
+      return;
+    }
+    setActive((current) =>
+      current &&
+      current.partyId === partyId &&
+      current.resultKey === resultKey &&
+      current.expiresAt === resolved.record.expiresAt
+        ? current
+        : { partyId, resultKey, expiresAt: resolved.record.expiresAt },
+    );
+  }, [partyId, resultKey, durationMs]);
+
+  useEffect(() => {
+    if (!active) return;
+    const remaining = active.expiresAt - Date.now();
+    if (remaining <= 0) {
+      setActive(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setActive(null), remaining);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+
+  const visible = Boolean(
+    partyId &&
+    resultKey &&
+    active &&
+    active.partyId === partyId &&
+    active.resultKey === resultKey,
+  );
+
+  function dismiss() {
+    if (!active) return;
+    writeResultRevealRecord(active.partyId, {
+      key: active.resultKey,
+      expiresAt: Date.now(),
+    });
+    setActive(null);
+  }
+
+  function replay() {
+    if (!partyId || !resultKey) return;
+    const record: ResultRevealRecord = {
+      key: resultKey,
+      expiresAt: Date.now() + durationMs,
+    };
+    writeResultRevealRecord(partyId, record);
+    setActive({ partyId, resultKey, expiresAt: record.expiresAt });
+  }
+
+  return { visible, dismiss, replay };
 }
 
 const marketLabels: Record<PublicParty["state"], string> = {
@@ -218,10 +342,14 @@ function BoardHeader({
   party,
   partyId,
   phase,
+  activityOverview = false,
+  onShowActivity,
 }: {
   party?: PublicParty;
   partyId?: string;
   phase?: LivePhase;
+  activityOverview?: boolean;
+  onShowActivity?: () => void;
 }) {
   const connection =
     phase === "connecting"
@@ -242,6 +370,15 @@ function BoardHeader({
         {party && <p className="tv-game-code">Spelkod {party.joinCode}</p>}
       </div>
       <div className="tv-header-actions">
+        {activityOverview && onShowActivity && (
+          <button
+            type="button"
+            className="tv-activity-toggle"
+            onClick={onShowActivity}
+          >
+            Visa aktivitet
+          </button>
+        )}
         <ViewNav partyId={partyId} />
         {phase && (
           <div className="tv-status">
@@ -1056,11 +1193,244 @@ function NextGameBoard({
   );
 }
 
+function ActivityPresentation({
+  party,
+  activity,
+  hasResult,
+  onShowOverview,
+  onShowResult,
+}: {
+  party: PublicParty;
+  activity: NonNullable<PublicParty["marketStatus"]["activeActivity"]>;
+  hasResult: boolean;
+  onShowOverview: () => void;
+  onShowResult: () => void;
+}) {
+  const settled = activity.resultState === "settled";
+  return (
+    <section
+      className="tv-panel tv-activity-stage"
+      aria-labelledby="tv-activity-title"
+      data-activity-state={activity.resultState}
+    >
+      <p className="tv-activity-kicker">Aktivitet pågår</p>
+      <h2 id="tv-activity-title">{activity.name}</h2>
+      <p className="tv-activity-halt">
+        {settled
+          ? "Resultatet är fastställt. Handeln är fortsatt pausad tills värden avslutar aktiviteten."
+          : "Handeln är pausad medan aktiviteten pågår. Kurser och resultat visas när värden har fastställt resultatet."}
+      </p>
+      <dl className="tv-activity-facts">
+        <div>
+          <dt>Marknad</dt>
+          <dd>Handel pausad</dd>
+        </div>
+        <div>
+          <dt>Aktivitet</dt>
+          <dd>{settled ? "Resultat fastställt" : "Pågår"}</dd>
+        </div>
+        <div>
+          <dt>Bolag</dt>
+          <dd>{party.companies.length}</dd>
+        </div>
+      </dl>
+      <div className="tv-activity-actions">
+        {hasResult && (
+          <button type="button" onClick={onShowResult}>
+            Visa resultat
+          </button>
+        )}
+        <button
+          type="button"
+          className="tv-primary-action"
+          onClick={onShowOverview}
+        >
+          Visa marknadsöversikt
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function ResultImpact({ entry }: Readonly<{ entry: ActivityResultEntry }>) {
+  return (
+    <div className="tv-result-impact">
+      {entry.beforeQuote !== null &&
+      entry.afterQuote !== null &&
+      entry.moveLabel !== null ? (
+        <p className="tv-result-quotes">
+          <span>
+            {tvMoney(entry.beforeQuote)} → {tvMoney(entry.afterQuote)}
+          </span>
+          <span
+            className="tv-move"
+            data-direction={entry.direction ?? "flat"}
+            aria-label={`${entry.moveLabel} ${directionWord(entry.direction ?? "flat")}`}
+          >
+            {entry.moveLabel}
+          </span>
+        </p>
+      ) : (
+        <p className="tv-result-quotes tv-muted">
+          Ingen kursändring registrerad
+        </p>
+      )}
+      {entry.recordedEffectLabel && (
+        <p className="tv-result-effect">
+          Registrerad effekt {entry.recordedEffectLabel}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ResultCard({ entry }: Readonly<{ entry: ActivityResultEntry }>) {
+  return (
+    <li
+      className="tv-result-card"
+      data-rank={entry.rank ?? "other"}
+      data-winner={entry.isWinner ? "true" : undefined}
+    >
+      <span className="tv-result-card-rank">{entry.rank ?? "•"}</span>
+      <div className="tv-result-card-name">
+        <strong>{entry.companyName}</strong>
+        <span className="tv-company-ceo">Vd: {entry.ceoName}</span>
+      </div>
+      <span className="tv-result-card-outcome">{entry.outcomeLabel}</span>
+      <ResultImpact entry={entry} />
+    </li>
+  );
+}
+
+function ResultReveal({
+  result,
+  companies,
+  revealDurationMs,
+  onDismiss,
+}: {
+  result: NonNullable<ReturnType<typeof committedActivityResult>>;
+  companies: PublicParty["companies"];
+  revealDurationMs: number;
+  onDismiss: () => void;
+}) {
+  const presentation = buildActivityResultPresentation(result, companies);
+  return (
+    <section
+      className="tv-panel tv-result-reveal"
+      aria-labelledby="tv-result-title"
+      data-activity-id={result.activityId}
+    >
+      <header className="tv-result-head">
+        <div>
+          <p className="tv-result-kicker">Resultat fastställt</p>
+          <h2 id="tv-result-title">Resultat för {result.name}</h2>
+        </div>
+        <button
+          type="button"
+          className="tv-result-dismiss"
+          onClick={onDismiss}
+          aria-label="Dölj resultat"
+        >
+          Dölj resultat
+        </button>
+      </header>
+
+      <section
+        className="tv-result-winner"
+        aria-label={
+          presentation.winners.length > 1 ? "Delade vinnare" : "Vinnare"
+        }
+      >
+        <p className="tv-result-winner-label">
+          {presentation.winners.length > 1
+            ? "Delade vinnare"
+            : presentation.winners.length === 1
+              ? "Vinnare"
+              : "Inga förstaplatser registrerade"}
+        </p>
+        {presentation.winners.length > 0 && (
+          <ul className="tv-result-winner-names" role="list">
+            {presentation.winners.map((winner) => (
+              <li key={winner.companyId}>
+                <strong>{winner.companyName}</strong>
+                <span className="tv-company-ceo">Vd: {winner.ceoName}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {presentation.topThree.length > 0 && (
+        <section className="tv-result-section" aria-label="Topp tre">
+          <h3>Topp tre</h3>
+          <ol className="tv-result-cards" role="list">
+            {presentation.topThree.map((entry) => (
+              <ResultCard key={entry.companyId} entry={entry} />
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {presentation.remaining.length > 0 && (
+        <section className="tv-result-section" aria-label="Övriga resultat">
+          <h3>Övriga resultat</h3>
+          <ol className="tv-result-remaining-list" role="list">
+            {presentation.remaining.map((entry) => (
+              <li className="tv-result-row" key={entry.companyId}>
+                <span className="tv-result-rank">{entry.rank ?? "•"}</span>
+                <span className="tv-result-row-name">
+                  <strong>{entry.companyName}</strong>
+                  <span className="tv-company-ceo">Vd: {entry.ceoName}</span>
+                </span>
+                <span className="tv-result-row-outcome">
+                  {entry.outcomeLabel}
+                </span>
+                <ResultImpact entry={entry} />
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <p className="tv-result-foot">
+        Visas i {Math.round(revealDurationMs / 1000)} sekunder och återgår sedan
+        automatiskt. Marknaden påverkas inte.
+      </p>
+    </section>
+  );
+}
+
 export function TvDashboard() {
   const partyId = partyParamFrom(window.location.search) || undefined;
   const { snapshot, phase, error } = useLiveSnapshot(partyId ?? null, "public");
   const { party, standings = [], news = [], nextGame } = snapshot ?? {};
   const motion = useMotionEnabled();
+  const [revealDurationMs] = useState(() =>
+    resultRevealDurationMs(window.location.search),
+  );
+  const [activityOverview, setActivityOverview] = useState(false);
+
+  const contentMode = snapshot && party ? tvContentMode(snapshot) : null;
+  const activity = snapshot ? activeTvActivity(snapshot) : null;
+  const activityId = activity?.id ?? null;
+  const committedResult =
+    snapshot && contentMode === "activity"
+      ? committedActivityResult(snapshot)
+      : null;
+  const resultKey = committedResult ? resultRevealKey(committedResult) : null;
+  const reveal = useResultReveal(partyId, resultKey, revealDurationMs);
+  const resultRevealVisible = reveal.visible && committedResult !== null;
+
+  useEffect(() => {
+    setActivityOverview(false);
+  }, [partyId, activityId]);
+
+  useEffect(() => {
+    if (resultKey) setActivityOverview(false);
+  }, [resultKey]);
+
+  const showActivityOverview =
+    contentMode === "activity" && activityOverview && !resultRevealVisible;
 
   const activityName = activeActivityName(party);
   const announcement = party
@@ -1071,6 +1441,19 @@ export function TvDashboard() {
         companies: party.companies,
       })
     : "";
+
+  const contentKey =
+    contentMode === "lobby"
+      ? "lobby"
+      : contentMode === "final"
+        ? "final"
+        : contentMode === "activity"
+          ? resultRevealVisible
+            ? `result-${resultKey}`
+            : showActivityOverview
+              ? `activity-overview-${activityId}`
+              : `activity-${activityId}`
+          : "market";
 
   return (
     <TvMotionContext.Provider value={motion}>
@@ -1089,17 +1472,10 @@ export function TvDashboard() {
           party={party}
           partyId={partyId ?? undefined}
           phase={partyId ? phase : undefined}
+          activityOverview={showActivityOverview}
+          onShowActivity={() => setActivityOverview(false)}
         />
-        <div
-          className="tv-content"
-          key={
-            party?.state === "lobby"
-              ? "lobby"
-              : ["closed", "archived"].includes(party?.state ?? "")
-                ? "final"
-                : "market"
-          }
-        >
+        <div className="tv-content" key={contentKey}>
           {!partyId ? (
             <p className="tv-empty">
               Öppna sällskapets börstavla via länken i värdvyn.
@@ -1109,19 +1485,40 @@ export function TvDashboard() {
               {error}
             </p>
           ) : snapshot && party ? (
-            party.state === "lobby" ? (
+            contentMode === "lobby" ? (
               <LobbyBoard party={party} />
-            ) : snapshot.finalResults ? (
-              <FinalCeremony results={snapshot.finalResults} news={news} />
-            ) : party.state === "closed" || party.state === "archived" ? (
-              <div className="tv-final">
-                <StandingsBoard standings={standings} final />
-                <QuoteBoard
-                  party={party}
-                  history={snapshot.history}
-                  tradeTotals={snapshot.tradeTotals}
+            ) : contentMode === "final" ? (
+              snapshot.finalResults ? (
+                <FinalCeremony results={snapshot.finalResults} news={news} />
+              ) : (
+                <div className="tv-final">
+                  <StandingsBoard standings={standings} final />
+                  <QuoteBoard
+                    party={party}
+                    history={snapshot.history}
+                    tradeTotals={snapshot.tradeTotals}
+                  />
+                </div>
+              )
+            ) : contentMode === "activity" && activity ? (
+              resultRevealVisible && committedResult ? (
+                <ResultReveal
+                  result={committedResult}
+                  companies={party.companies}
+                  revealDurationMs={revealDurationMs}
+                  onDismiss={reveal.dismiss}
                 />
-              </div>
+              ) : showActivityOverview ? (
+                <ExchangeBoard snapshot={snapshot} />
+              ) : (
+                <ActivityPresentation
+                  party={party}
+                  activity={activity}
+                  hasResult={committedResult !== null}
+                  onShowOverview={() => setActivityOverview(true)}
+                  onShowResult={reveal.replay}
+                />
+              )
             ) : (
               <ExchangeBoard snapshot={snapshot} />
             )
@@ -1129,15 +1526,21 @@ export function TvDashboard() {
             <p className="tv-empty">Hämtar sällskapet…</p>
           )}
         </div>
-        {snapshot?.reporter.active && (
-          <ReporterOverlay
-            key={snapshot.reporter.active.id}
-            message={snapshot.reporter.active}
-            companies={party?.companies ?? []}
-          />
+        {snapshot?.reporter.active &&
+          shouldShowReporterOverlay({
+            mode: contentMode ?? undefined,
+            resultRevealVisible,
+          }) && (
+            <ReporterOverlay
+              key={snapshot.reporter.active.id}
+              message={snapshot.reporter.active}
+              companies={party?.companies ?? []}
+            />
+          )}
+        {nextGame && contentMode !== "activity" && (
+          <NextGameBoard nextGame={nextGame} />
         )}
-        {nextGame && <NextGameBoard nextGame={nextGame} />}
-        {party && !snapshot?.finalResults && (
+        {party && !snapshot?.finalResults && !resultRevealVisible && (
           <NewsTicker
             key={news[0]?.id}
             news={news}

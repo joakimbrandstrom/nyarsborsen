@@ -185,6 +185,37 @@ the effective market state to be halted, so result entry works during an
 activity-driven halt as well as a manual halt. Existing manual status commands,
 corrections and optional-event halt checks use the same effective state.
 
+## TV activity and result presentation
+
+The public snapshot exposes `activeActivity` and, only while that activity is
+active and its result is settled, `activeActivityResult`. The latter is read
+from the committed game settlement event, `game_results` and price points for
+that game; it contains the activity and event IDs, winner company IDs, recorded
+placements with effective impacts and actual old/new quote changes. It is null
+for announced activities, previews, cancelled or closed activities, and after
+final results are stored, so the TV never derives a reveal from preview data,
+unrelated news or another party's result.
+
+The TV derives its content mode (lobby, trading, activity or final) from the
+authoritative snapshot on every load and reconnect, not from local counters or
+timers. Activity mode shows the activity title, halt reason and market status; a
+local overview toggle shows the normal board without calling host endpoints.
+Committed results produce a brief Swedish reveal with shared winners, sorted
+placements, actual committed price changes and top-three highlighting, plus a
+compact remaining list and a clear dismiss action. The reveal duration is
+client-side configurable via the TV `revealMs` query parameter (default 12 s,
+bounded 1–120 s). The active reveal window is keyed by party, activity and
+settlement event in `sessionStorage` so duplicate snapshots and reconnect do
+not extend it and reload after dismissal or expiry does not replay stale
+results indefinitely; a manual replay button is user action only. Timers and
+local presentation controls never mutate market state or call activity
+lifecycle endpoints. Reporter overlays are suppressed during activity and
+result presentations and the news ticker is hidden during result reveal so
+competing announcements do not obscure results; reduced motion disables
+animations. Lobby and final award ceremony rendering remain unchanged, and
+final results take precedence over any active settled activity when the market
+closes.
+
 ## Virtual dividends
 
 Dividends are an optional market event controlled by the host and disabled by

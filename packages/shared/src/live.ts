@@ -217,10 +217,25 @@ export interface GameSummary {
   placements?: GamePlacement[];
 }
 
+export interface ActivityResultSummary {
+  activityId: string;
+  name: string;
+  settledAt: string;
+  eventId: string;
+  revision: number;
+  createdAt: string;
+  reason: string;
+  winnerCompanyIds: string[];
+  placements: GamePlacement[];
+  changes: { companyId: string; beforeQuote: number; quote: number }[];
+}
+
 export interface PublicSnapshot {
   party: PublicParty;
   marketStatus: MarketStatusSummary;
   activeActivity: ActiveActivitySummary | null;
+  /** Committed result for the active settled activity, never preview data. */
+  activeActivityResult: ActivityResultSummary | null;
   news: MarketNews[];
   history: MarketHistory[];
   tradeTotals: CompanyTradeTotals[];

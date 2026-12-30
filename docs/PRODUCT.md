@@ -26,6 +26,22 @@ background push notifications. The ordinary player view does not offer a
 one-tap party switch. A player can reset an unavailable session after
 confirmation; the host retains the party-switch control.
 
+The TV presents the evening's phase from authoritative party and activity
+state. Between activities it shows the normal ten-company trading board,
+standings and news. When an activity starts and trading halts, it switches to a
+prominent Swedish activity presentation with the activity name, the reason for
+the halt and essential market status; the TV can temporarily show the market
+overview without changing game state. After results are committed, the TV
+briefly reveals the winner or shared winners, recorded placements, actual
+committed price impacts, the highlighted top three and remaining placements
+compactly, and never shows preview data. The reveal has a clear dismiss action,
+respects reduced motion, suppresses competing reporter and news overlays, and
+automatically returns to the activity view after a configurable duration;
+presentation timers never reopen trading or close an activity. Duplicate
+updates, reload and reconnect derive the mode from the authoritative snapshot
+and do not replay stale results indefinitely. Closing the market or ending the
+game keeps the final award ceremony intact.
+
 ## Default rules (configurable before market opening)
 - Each participant is the CEO of one company, initialized at 100.00 virtual
   SEK, and separately a personal investor. Company performance and the
@@ -284,7 +300,10 @@ remain authoritative. The TV header has no sound or motion toggle buttons and
 never enables sound silently; motion follows the operating system's
 `prefers-reduced-motion` setting and the board remains fully readable and
 operable with motion reduced. Reporter and news overlays are temporary and do
-not displace the ten-row layout. The live news ticker shows only recent
+not displace the ten-row layout. Activity and result presentations replace the
+board content without changing the header, carry clear dismiss and return
+controls, fit up to ten participants at 1920×1080, honor reduced motion, and
+suppress the reporter overlay while important results are shown. The live news ticker shows only recent
 meaningful committed public events from the existing public event projection –
 activity announcements and results, notable stock changes, market status
 changes, substantial aggregate developments, public dividend announcements and
