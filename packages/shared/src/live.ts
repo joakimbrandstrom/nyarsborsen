@@ -21,6 +21,8 @@ export interface MarketNews {
   kind: "status" | "game" | "mission" | "correction";
   reason: string;
   createdAt: string;
+  /** For game news, persisted first-place company IDs; empty when none was recorded. */
+  winnerCompanyIds?: string[];
   changes: { companyId: string; beforeQuote: number; quote: number }[];
 }
 

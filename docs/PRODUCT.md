@@ -15,6 +15,13 @@ has a separate authenticated control panel. A host may also join as a player
 using a separate role/session, if desired; admin powers never grant trading
 advantages.
 
+The player view shows in-app updates for the market state, announced activities
+and recent public events, including the host-recorded first-place winner or
+shared winners of settled activities. Updates are visible while the app is
+open; they are not background push notifications. The ordinary player view
+does not offer a one-tap party switch. A player can reset an unavailable
+session after confirmation; the host retains the party-switch control.
+
 ## Default rules (configurable before market opening)
 - Each participant is the CEO of one company, initialized at 100.00 virtual
   SEK, and separately a personal investor. Company performance and the

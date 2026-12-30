@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { HostControls } from "./host-controls.js";
 import { HostMissions } from "./host-missions.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
+import { PlayerAlerts } from "./player-alerts.js";
 import { PlayerMarket } from "./player-market.js";
 import { PlayerMissionsPanel } from "./player-missions.js";
 
@@ -396,13 +397,19 @@ export function PlayerLobby() {
   if (data && session) {
     return (
       <div className="lobby-stack player-view">
+        {live.snapshot && (
+          <PlayerAlerts
+            snapshot={live.snapshot}
+            marketLabel={marketLabels[data.party.state]}
+          />
+        )}
         <section className="lobby-panel">
           <h2>{data.party.name}</h2>
           <p>
             {data.player.name} · {data.player.company.name}
           </p>
           <p>Kurs {showQuote(data.player.company.quote)}</p>
-          <p>{marketLabels[data.party.state]}</p>
+          {!live.snapshot && <p>{marketLabels[data.party.state]}</p>}
           <ConnectionStatus phase={live.phase} error={live.error} />
         </section>
         {live.snapshot && (
@@ -434,9 +441,6 @@ export function PlayerLobby() {
             <code className="recovery-code">{session.token}</code>
           </details>
           {message && <p role="alert">{message}</p>}
-          <button type="button" onClick={forget}>
-            Byt sällskap
-          </button>
         </section>
       </div>
     );
@@ -446,9 +450,27 @@ export function PlayerLobby() {
     return (
       <section className="lobby-panel">
         <ConnectionStatus phase={live.phase} error={live.error} />
-        <button type="button" onClick={forget}>
-          Byt sällskap
-        </button>
+        <details>
+          <summary>Visa min privata återställningskod</summary>
+          <p>Spelkod {session.joinCode}</p>
+          <code className="recovery-code">{session.token}</code>
+        </details>
+        {live.phase === "unavailable" && (
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Återställningskoden tas bort från den här enheten. Spara den innan du fortsätter. Fortsätta?",
+                )
+              ) {
+                forget();
+              }
+            }}
+          >
+            Återställ spelaranslutning
+          </button>
+        )}
       </section>
     );
   }

@@ -193,8 +193,14 @@ test("host, TV, and three players complete the rehearsal and recover after resta
           page.getByRole("heading", { name: "Marknaden" }),
         ).toBeVisible();
         await expectNoHorizontalOverflow(page);
+        await expect(
+          page.getByRole("button", { name: "Byt sällskap" }),
+        ).toHaveCount(0);
       }
 
+      await expect(
+        hostPage.getByRole("button", { name: "Byt sällskap" }),
+      ).toBeVisible();
       for (const player of players) {
         await expect(
           tvPage.getByText(player.companyName, { exact: true }),
@@ -296,6 +302,8 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         .getByRole("button", { name: "Lägg till aktivitet" })
         .click();
       await expect(hostPage.getByText("Aktiviteten lades till.")).toBeVisible();
+      const alerts = buyerPage.getByRole("region", { name: "Börshändelser" });
+      await expect(alerts).toContainText("Aktivitet: Stjärnbanan");
 
       await hostPage
         .getByLabel("Anledning till ändringen (valfri)")
@@ -305,6 +313,7 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await expect(
         buyerPage.getByText("Handeln är pausad.", { exact: true }),
       ).toBeVisible();
+      await expect(alerts).toContainText("Handeln är pausad");
 
       const observerQuote = getPlayerPage(1)
         .locator(".player-quote")
@@ -332,7 +341,7 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         ),
       ).toBeVisible();
       await game.getByLabel(players[0].companyName).selectOption("first");
-      await game.getByLabel(players[1].companyName).selectOption("second");
+      await game.getByLabel(players[1].companyName).selectOption("first");
       await game
         .getByLabel(players[2].companyName)
         .selectOption("personal_record");
@@ -364,6 +373,34 @@ test("host, TV, and three players complete the rehearsal and recover after resta
         }),
       ).toContainText("Fastställd");
       await expect(observerQuote).toContainText("120,00 virtuella SEK");
+      await expect(alerts).toContainText("Resultat för Stjärnbanan");
+      await expect(alerts).toContainText("Vinnare:");
+      await expect(alerts).toContainText(players[0].name);
+      await expect(alerts).toContainText(players[1].name);
+      const expandAlerts = alerts.getByRole("button", {
+        name: "Visa fler händelser",
+      });
+      await expandAlerts.click();
+      await expect(
+        alerts.getByRole("button", { name: "Dölj fler händelser" }),
+      ).toHaveAttribute("aria-expanded", "true");
+      await alerts.getByRole("button", { name: "Dölj fler händelser" }).click();
+      await buyerPage.setViewportSize({ width: 390, height: 320 });
+      const recoverySummary = buyerPage.getByText(
+        "Visa min privata återställningskod",
+      );
+      await recoverySummary.focus();
+      expect(
+        await recoverySummary.evaluate((element) => {
+          const banner = document.querySelector(".player-alerts");
+          if (!banner) return false;
+          return (
+            element.getBoundingClientRect().top >=
+            banner.getBoundingClientRect().bottom
+          );
+        }),
+      ).toBe(true);
+      await buyerPage.setViewportSize({ width: 390, height: 844 });
       await expect(
         tvPage.getByText("Handeln är pausad", { exact: true }),
       ).toBeVisible();
@@ -519,6 +556,47 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       );
       await expectNoHorizontalOverflow(hostPage);
       await expectNoHorizontalOverflow(tvPage);
+    });
+
+    await test.step("reset an unavailable player session only after confirmation", async () => {
+      const playerPage = getPlayerPage(0);
+      await playerPage.route("**/snapshot/player", (route) =>
+        route.fulfill({ status: 503 }),
+      );
+      await playerPage.reload();
+      await expect(
+        playerPage.getByText("Återansluter till börsen…"),
+      ).toBeVisible();
+      await playerPage.getByText("Visa min privata återställningskod").click();
+      await expect(playerPage.locator(".recovery-code")).toBeVisible();
+      await expect(
+        playerPage.getByRole("button", { name: "Återställ spelaranslutning" }),
+      ).toHaveCount(0);
+      await playerPage.unroute("**/snapshot/player");
+      await playerPage.route("**/snapshot/player", (route) =>
+        route.fulfill({
+          status: 401,
+          json: { message: "Sessionen har upphört." },
+        }),
+      );
+      await playerPage.reload();
+      const reset = playerPage.getByRole("button", {
+        name: "Återställ spelaranslutning",
+      });
+      await expect(reset).toBeVisible();
+      await playerPage.getByText("Visa min privata återställningskod").click();
+      await expect(playerPage.locator(".recovery-code")).toBeVisible();
+      await expect(
+        playerPage.getByRole("button", { name: "Byt sällskap" }),
+      ).toHaveCount(0);
+      playerPage.once("dialog", (dialog) => void dialog.dismiss());
+      await reset.click();
+      await expect(reset).toBeVisible();
+      playerPage.once("dialog", (dialog) => void dialog.accept());
+      await reset.click();
+      await expect(
+        playerPage.getByRole("heading", { name: "Gå med i sällskapet" }),
+      ).toBeVisible();
     });
   } finally {
     await Promise.all([
