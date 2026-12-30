@@ -15,7 +15,7 @@ import type {
   DividendPreview,
   HostDividend,
 } from "@nyarsborsen/shared/dividends";
-import type { PublicCompany } from "@nyarsborsen/shared/lobby";
+import type { LobbyHost, PublicCompany } from "@nyarsborsen/shared/lobby";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   activityDifficultyOptions,
@@ -318,6 +318,157 @@ function ClosingControl({
         >
           Stäng börsen
         </button>
+      )}
+      {feedback}
+    </ControlPanel>
+  );
+}
+
+function RestartControl({
+  snapshot,
+  request,
+  enabled,
+  onNewGame,
+}: HostControlProps) {
+  const { party, nextGame } = snapshot;
+  const { busy, run, feedback } = useHostCommand();
+  const [pending, setPending] = useState<{
+    expectedRevision: number;
+    idempotencyKey: string;
+    name: string;
+    shareNextGame: boolean;
+  }>();
+  const [visible, setVisible] = useState(nextGame?.visible ?? false);
+  if (party.state !== "closed" && party.state !== "archived") return null;
+
+  if (nextGame) {
+    return (
+      <ControlPanel title="Nytt spel">
+        <p>
+          Ett nytt spel är redan startat: <strong>{nextGame.name}</strong>{" "}
+          (spelkod {nextGame.joinCode}).
+        </p>
+        <a href={`/host?party=${encodeURIComponent(nextGame.partyId)}`}>
+          Öppna det nya sällskapet
+        </a>
+        <label className="host-check">
+          <input
+            type="checkbox"
+            checked={visible}
+            disabled={!enabled || busy}
+            onChange={(event) => {
+              const next = event.target.checked;
+              void run(
+                async () => {
+                  const updated = await request<LobbyHost>("next-game-link", {
+                    visible: next,
+                  });
+                  setVisible(updated.nextGame?.visible ?? next);
+                },
+                next
+                  ? "Länken visas nu på den gamla spelplanen."
+                  : "Länken visas inte längre.",
+              );
+            }}
+          />{" "}
+          Visa ”Gå med i nästa spel” på den gamla börstavlan och spelarnas vyer
+        </label>
+        {feedback}
+      </ControlPanel>
+    );
+  }
+
+  const isStale = pending && pending.expectedRevision !== party.revision;
+  return (
+    <ControlPanel title="Nytt spel">
+      {pending ? (
+        <div className="host-confirm">
+          <p>
+            Ett nytt, oberoende spel skapas med ny spelkod och tom lobby. Det
+            här spelets slutresultat, historik och sessioner behålls
+            oförändrade.
+          </p>
+          <label>
+            Namn på nytt sällskap
+            <input
+              value={pending.name}
+              maxLength={80}
+              onChange={(event) =>
+                setPending({ ...pending, name: event.target.value })
+              }
+            />
+          </label>
+          <p>
+            Reglerna och det valda innehållet återanvänds. Du kan ändra dem i
+            den nya lobbyn innan nästa börs öppnar.
+          </p>
+          <label className="host-check">
+            <input
+              type="checkbox"
+              checked={pending.shareNextGame}
+              onChange={(event) =>
+                setPending({
+                  ...pending,
+                  shareNextGame: event.target.checked,
+                })
+              }
+            />{" "}
+            Visa ”Gå med i nästa spel” på den gamla börstavlan och spelarnas
+            vyer
+          </label>
+          {isStale && (
+            <p role="status">
+              Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
+            </p>
+          )}
+          <div className="lobby-actions">
+            <button
+              type="button"
+              disabled={
+                !enabled || busy || isStale || pending.name.trim().length === 0
+              }
+              onClick={() =>
+                void run(async () => {
+                  const { token, ...nextSnapshot } = await request<
+                    LobbyHost & { token: string }
+                  >("restart", pending);
+                  setPending(undefined);
+                  onNewGame(nextSnapshot, token);
+                })
+              }
+            >
+              Bekräfta nytt spel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPending(undefined)}
+            >
+              Avbryt
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p>
+            Starta ett nytt, separat spel. Det avslutade spelet stängs aldrig
+            upp igen och dess resultat och historik bevaras.
+          </p>
+          <button
+            type="button"
+            disabled={!enabled || busy}
+            onClick={() =>
+              setPending({
+                expectedRevision: party.revision,
+                idempotencyKey: commandKey(),
+                name: party.name,
+                shareNextGame: true,
+              })
+            }
+          >
+            Starta nytt spel
+          </button>
+        </>
       )}
       {feedback}
     </ControlPanel>
@@ -1240,6 +1391,7 @@ export interface HostControlProps {
   enabled: boolean;
   request: HostRequest;
   refresh: () => void;
+  onNewGame: (snapshot: LobbyHost, token: string) => void;
 }
 
 export function HostControls(props: HostControlProps) {
@@ -1248,6 +1400,7 @@ export function HostControls(props: HostControlProps) {
     <div className="lobby-stack host-controls">
       <StatusControl {...props} />
       <ClosingControl {...props} />
+      <RestartControl {...props} />
       <ActivityControl {...props} />
       <DividendControl {...props} />
       <HostOptionalEvents {...props} />

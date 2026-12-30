@@ -24,6 +24,7 @@ interface LiveState<Snapshot> {
 const firstRetryMs = 1000;
 const maxRetryMs = 8000;
 const snapshotTimeoutMs = 10000;
+const finishedPollMs = 3000;
 
 function isRevision(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -54,6 +55,7 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
     let interrupted = false;
     let streamRetry: number | undefined;
     let snapshotRetry: number | undefined;
+    let finishedPoll: number | undefined;
     let streamDelay = firstRetryMs;
     let snapshotDelay = firstRetryMs;
     let displayedRevision = -1;
@@ -76,6 +78,21 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
       stream?.close();
       window.clearTimeout(streamRetry);
       window.clearTimeout(snapshotRetry);
+      if (finishedPoll !== undefined) {
+        window.clearInterval(finishedPoll);
+        finishedPoll = undefined;
+      }
+    }
+
+    function syncFinishedPoll(finished: boolean) {
+      if (finished && finishedPoll === undefined) {
+        finishedPoll = window.setInterval(() => {
+          if (pageActive && !controller.signal.aborted) refresh();
+        }, finishedPollMs);
+      } else if (!finished && finishedPoll !== undefined) {
+        window.clearInterval(finishedPoll);
+        finishedPoll = undefined;
+      }
     }
 
     function retrySnapshot() {
@@ -147,8 +164,12 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
             ? "reconnecting"
             : "connecting";
         snapshotDelay = firstRetryMs;
-        if (revision > displayedRevision) {
+        if (revision >= displayedRevision) {
           displayedRevision = revision;
+          syncFinishedPoll(
+            snapshot.party.state === "closed" ||
+              snapshot.party.state === "archived",
+          );
           update({ phase, snapshot });
         } else {
           update({ phase });
@@ -195,7 +216,10 @@ export function useLiveSnapshot<Role extends keyof Snapshots>(
         }
         if (!isRevision(revision) || revision <= announcedRevision) return;
         announcedRevision = revision;
-        if (revision > displayedRevision) void readSnapshot();
+        if (revision > displayedRevision) {
+          if (loading) refreshRequested = true;
+          else void readSnapshot();
+        }
       });
 
       source.onerror = () => {

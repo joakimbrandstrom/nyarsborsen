@@ -229,6 +229,7 @@ export function createSnapshotReader(
       shareholderMeetings: shareholderMeetingReader.public(party.id),
       revealedMissions: missionReader.revealed(party.id),
       finalResults,
+      nextGame: lobby.projectPublicNextGame(party.id),
     };
   }
 
@@ -274,13 +275,12 @@ export function createSnapshotReader(
     host(partyId: string, authorization: string | undefined): HostSnapshot {
       const scoped = lobby.repository.forParty(partyId);
       requireRoleSession(scoped, authorization, "host");
-      const { party, participants, settings, template } = lobby.projectHost(
-        lobby.requireParty(scoped.getParty()),
-        scoped,
-      );
+      const { party, participants, settings, template, nextGame } =
+        lobby.projectHost(lobby.requireParty(scoped.getParty()), scoped);
       const games = listGames(db, partyId);
       return {
         ...project(party, scoped, games),
+        nextGame,
         participants,
         settings,
         template,

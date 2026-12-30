@@ -188,6 +188,18 @@ export function registerLobbyRoutes(
     );
   });
 
+  app.post<{ Params: PartyParams }>("/:partyId/restart", (request) => {
+    const { partyId } = request.params;
+    requireRoleSession(scope(partyId), request.headers.authorization, "host");
+    return lobby.restart(partyId, request.body);
+  });
+
+  app.post<{ Params: PartyParams }>("/:partyId/next-game-link", (request) => {
+    const { partyId } = request.params;
+    requireRoleSession(scope(partyId), request.headers.authorization, "host");
+    return lobby.setNextGameLink(partyId, request.body);
+  });
+
   app.post<{ Params: PartyParams }>("/:partyId/roster", (request) => {
     const { partyId } = request.params;
     requireRoleSession(scope(partyId), request.headers.authorization, "host");

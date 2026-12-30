@@ -44,6 +44,18 @@ export interface PublicParty {
   marketStatus: MarketStatusSummary;
 }
 
+export interface NextGameLink {
+  partyId: string;
+  name: string;
+  joinCode: string;
+  joinUrl: string;
+  state: PublicParty["state"];
+}
+
+export interface HostNextGameLink extends NextGameLink {
+  visible: boolean;
+}
+
 export interface LobbyPlayer {
   party: PublicParty;
   player: { id: string; name: string; company: PublicCompany };
@@ -54,6 +66,7 @@ export interface LobbyHost {
   participants: { id: string; name: string; companyName: string | null }[];
   settings: PartySettings;
   template: PartyTemplateRef | null;
+  nextGame: HostNextGameLink | null;
 }
 
 export interface LobbyErrorResponse {

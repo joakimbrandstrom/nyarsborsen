@@ -849,4 +849,36 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 12,
+    sql: `
+      CREATE TABLE party_restarts (
+        source_party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+        next_party_id TEXT NOT NULL UNIQUE REFERENCES parties(id) ON DELETE CASCADE,
+        idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 128),
+        request_json TEXT NOT NULL
+          CHECK (json_valid(request_json) AND json_type(request_json) = 'object'),
+        share_next_game INTEGER NOT NULL DEFAULT 0 CHECK (share_next_game IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (source_party_id != next_party_id)
+      ) STRICT;
+
+      CREATE TRIGGER party_restarts_immutable BEFORE UPDATE ON party_restarts
+      WHEN OLD.source_party_id != NEW.source_party_id
+        OR OLD.next_party_id != NEW.next_party_id
+        OR OLD.idempotency_key != NEW.idempotency_key
+        OR OLD.request_json != NEW.request_json
+        OR OLD.created_at != NEW.created_at
+      BEGIN
+        SELECT RAISE(ABORT, 'party restart link is immutable');
+      END;
+
+      CREATE TRIGGER party_restarts_preserved BEFORE DELETE ON party_restarts
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.source_party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'party restart link is preserved');
+      END;
+    `,
+  },
 ] as const;

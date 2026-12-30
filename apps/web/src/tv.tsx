@@ -167,6 +167,7 @@ function BoardHeader({
           <span aria-hidden="true">✦</span> Nyårsbörsen
         </p>
         <h1>{party?.name ?? "Börstavlan"}</h1>
+        {party && <p className="tv-game-code">Spelkod {party.joinCode}</p>}
       </div>
       <div className="tv-header-actions">
         <ViewNav partyId={partyId} />
@@ -668,10 +669,33 @@ function NewsTicker({
   );
 }
 
+function NextGameBoard({
+  nextGame,
+}: {
+  nextGame: NonNullable<PublicSnapshot["nextGame"]>;
+}) {
+  return (
+    <section className="tv-panel tv-next-game" aria-label="Nästa spel">
+      <h2>Gå med i nästa spel</h2>
+      <p>{nextGame.name}</p>
+      <img
+        src={`/api/parties/${encodeURIComponent(nextGame.partyId)}/join-qr`}
+        alt="Skanna QR-koden för att gå med i nästa spel"
+        width={240}
+        height={240}
+      />
+      <p>
+        Spelkod <strong className="tv-join-code">{nextGame.joinCode}</strong>
+      </p>
+      <a href={nextGame.joinUrl}>{new URL(nextGame.joinUrl).host}/play</a>
+    </section>
+  );
+}
+
 export function TvDashboard() {
   const partyId = partyParamFrom(window.location.search) || undefined;
   const { snapshot, phase, error } = useLiveSnapshot(partyId ?? null, "public");
-  const { party, standings = [], news = [] } = snapshot ?? {};
+  const { party, standings = [], news = [], nextGame } = snapshot ?? {};
 
   return (
     <main className="tv-board">
@@ -719,6 +743,7 @@ export function TvDashboard() {
           <p className="tv-empty">Hämtar sällskapet…</p>
         )}
       </div>
+      {nextGame && <NextGameBoard nextGame={nextGame} />}
       {party && !snapshot?.finalResults && (
         <NewsTicker key={news[0]?.id} news={news} companies={party.companies} />
       )}
