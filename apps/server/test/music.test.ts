@@ -4,7 +4,6 @@ import type {
   PublicSnapshot,
 } from "@nyarsborsen/shared/live";
 import type { LobbyHost, LobbyPlayer } from "@nyarsborsen/shared/lobby";
-import { toBuffer } from "qrcode";
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { openDatabase } from "../src/db/database.js";
@@ -93,7 +92,6 @@ describe("party Spotify Jam panel", () => {
     expect(host.party.music).toBeNull();
     expect((await publicSnapshot(host)).party.music).toBeNull();
     expect((await playerSnapshot(host, player)).party.music).toBeNull();
-    expect((await app.inject(`${base}/music-qr`)).statusCode).toBe(404);
 
     const added = await configure(host, {
       invitationUrl: jamUrl,
@@ -114,31 +112,9 @@ describe("party Spotify Jam panel", () => {
       invitationUrl: jamUrl,
     });
 
-    const qr = await app.inject(`${base}/music-qr`);
-    expect(qr.statusCode).toBe(200);
-    expect(qr.headers["content-type"]).toBe("image/png");
-    expect(qr.headers["cache-control"]).toBe("no-store");
-    expect([...qr.rawPayload.subarray(0, 8)]).toEqual([
-      137, 80, 78, 71, 13, 10, 26, 10,
-    ]);
-    const expectedQr = await toBuffer(jamUrl, {
-      width: 384,
-      margin: 4,
-      errorCorrectionLevel: "M",
-    });
-    expect(Buffer.compare(qr.rawPayload, expectedQr)).toBe(0);
-    const versioned = await app.inject(
-      `${base}/music-qr?u=${encodeURIComponent(jamUrl)}`,
-    );
-    expect(versioned.statusCode).toBe(200);
-    expect(versioned.headers["cache-control"]).toBe("no-store");
-    expect(Buffer.compare(qr.rawPayload, versioned.rawPayload)).toBe(0);
     const joinQr = await app.inject(`${base}/join-qr`);
     expect(joinQr.statusCode).toBe(200);
-    expect(Buffer.compare(qr.rawPayload, joinQr.rawPayload)).not.toBe(0);
-    expect(
-      (await app.inject(`${endpoint}/unknown-party/music-qr`)).statusCode,
-    ).toBe(404);
+    expect(joinQr.headers["content-type"]).toBe("image/png");
 
     const replaced = await configure(host, {
       invitationUrl: replacementJamUrl,
@@ -161,7 +137,6 @@ describe("party Spotify Jam panel", () => {
       enabled: false,
       invitationUrl: replacementJamUrl,
     });
-    expect((await app.inject(`${base}/music-qr`)).statusCode).toBe(404);
 
     const shown = await configure(host, { enabled: true });
     expect(shown.statusCode).toBe(200);
@@ -184,7 +159,6 @@ describe("party Spotify Jam panel", () => {
         ?.prepare("SELECT 1 FROM party_music WHERE party_id = ?")
         .get(host.party.id),
     ).toBeUndefined();
-    expect((await app.inject(`${base}/music-qr`)).statusCode).toBe(404);
   });
 
   it("rejects non-Spotify, insecure, credentialed and padded links without echoing them", async () => {

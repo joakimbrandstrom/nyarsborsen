@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   expectNoHorizontalOverflow,
   getHostSecret,
@@ -11,6 +11,16 @@ import {
 const jamUrl =
   "https://open.spotify.com/socialsession/0123456789abcdef?si=fixture";
 
+// The TV dashboard must never render a Spotify Jam panel, heading or music QR,
+// even when a valid invitation is configured (issue #83).
+const expectNoTvJamPanel = async (tvPage: Page) => {
+  await expect(
+    tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
+  ).toHaveCount(0);
+  await expect(tvPage.locator('[class*="tv-music"]')).toHaveCount(0);
+  await expect(tvPage.locator("img[src*='music-qr']")).toHaveCount(0);
+};
+
 test.beforeAll(async () => {
   await startTestServer("music.sqlite");
 });
@@ -19,7 +29,7 @@ test.afterAll(async () => {
   await stopTestServer();
 });
 
-test("host configures, hides, replaces and removes a Spotify Jam panel on TV and player views", async ({
+test("host configures, replaces and removes a Spotify Jam invitation without any TV panel", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -58,9 +68,7 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
         name: "Skanna QR-koden för att gå med i sällskapet",
       }),
     ).toBeVisible();
-    await expect(
-      tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
-    ).toHaveCount(0);
+    await expectNoTvJamPanel(tvPage);
 
     await openPage(playerPage, `/play?code=${encodeURIComponent(joinCode)}`);
     await playerPage.getByLabel("Spelarnamn").fill("Snöflingan");
@@ -70,7 +78,7 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
       playerPage.getByRole("heading", { name: "Musikrepetitionens börs" }),
     ).toBeVisible();
 
-    await test.step("add and replace an invitation with live updates", async () => {
+    await test.step("add and replace an invitation, TV stays panel-free", async () => {
       await hostPage.getByLabel("Spotify Jam-länk").fill(jamUrl);
       await hostPage.getByRole("button", { name: "Spara och visa" }).click();
       await expect(hostPage.locator(".host-music-status")).toContainText(
@@ -80,26 +88,7 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
         jamUrl,
       );
 
-      await expect(
-        tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
-      ).toBeVisible();
-      const musicQr = tvPage.getByRole("img", {
-        name: "QR-kod för att gå med i Spotify Jam",
-      });
-      await expect(musicQr).toBeVisible();
-      const firstQrSrc = await musicQr.getAttribute("src");
-      expect(firstQrSrc).toContain(`/music-qr?u=${encodeURIComponent(jamUrl)}`);
-      await expect(
-        tvPage.getByRole("img", {
-          name: "Skanna QR-koden för att gå med i sällskapet",
-        }),
-      ).toBeVisible();
-      const tvMusicPanel = tvPage.locator(".tv-music-panel");
-      await expect(tvMusicPanel).toHaveAttribute(
-        "aria-labelledby",
-        "tv-music-heading",
-      );
-      await expect(tvMusicPanel).not.toHaveClass(/tv-join/);
+      await expectNoTvJamPanel(tvPage);
 
       const playerLink = playerPage.getByRole("link", {
         name: "Gå med i Spotify Jam",
@@ -115,53 +104,17 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
         replacement,
       );
       await expect(playerLink).toHaveAttribute("href", replacement);
-      await expect(musicQr).not.toHaveAttribute("src", firstQrSrc ?? "");
-      const replacedQrSrc = await musicQr.getAttribute("src");
-      expect(replacedQrSrc).toContain(
-        `/music-qr?u=${encodeURIComponent(replacement)}`,
-      );
+      await expectNoTvJamPanel(tvPage);
       await expectNoHorizontalOverflow(hostPage);
       await expectNoHorizontalOverflow(tvPage);
       await expectNoHorizontalOverflow(playerPage);
     });
 
-    await test.step("show a fallback when the QR fails and retry after re-showing", async () => {
-      const failedUrl = "https://open.spotify.com/socialsession/failed-qr";
-      await tvPage.route("**/music-qr*", (route) => route.abort());
-      await hostPage.getByLabel("Ersätt Spotify Jam-länk").fill(failedUrl);
-      await hostPage.getByRole("button", { name: "Byt länk och visa" }).click();
-      await expect(
-        tvPage.getByText(
-          "QR-koden kunde inte visas. Öppna Spotify Jam-länken från spelarvyn i stället.",
-        ),
-      ).toBeVisible();
-      await expect(
-        tvPage.getByRole("img", {
-          name: "QR-kod för att gå med i Spotify Jam",
-        }),
-      ).toHaveCount(0);
-
-      await tvPage.unroute("**/music-qr*");
+    await test.step("hide, show and remove the invitation", async () => {
       await hostPage.getByRole("button", { name: "Dölj panelen" }).click();
       await expect(hostPage.locator(".host-music-status")).toContainText(
         "Panelen är dold.",
       );
-      await hostPage.getByRole("button", { name: "Visa panelen" }).click();
-      await expect(
-        tvPage.getByRole("img", {
-          name: "QR-kod för att gå med i Spotify Jam",
-        }),
-      ).toBeVisible();
-    });
-
-    await test.step("hide, show and remove the panel", async () => {
-      await hostPage.getByRole("button", { name: "Dölj panelen" }).click();
-      await expect(hostPage.locator(".host-music-status")).toContainText(
-        "Panelen är dold.",
-      );
-      await expect(
-        tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
-      ).toHaveCount(0);
       await expect(
         playerPage.getByRole("link", { name: "Gå med i Spotify Jam" }),
       ).toHaveCount(0);
@@ -171,7 +124,7 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
         "Panelen visas.",
       );
       await expect(
-        tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
+        playerPage.getByRole("link", { name: "Gå med i Spotify Jam" }),
       ).toBeVisible();
 
       await hostPage.getByRole("button", { name: "Ta bort länken" }).click();
@@ -182,11 +135,9 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
         hostPage.getByText("Ingen Jam-länk är konfigurerad."),
       ).toBeVisible();
       await expect(
-        tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
-      ).toHaveCount(0);
-      await expect(
         playerPage.getByRole("link", { name: "Gå med i Spotify Jam" }),
       ).toHaveCount(0);
+      await expectNoTvJamPanel(tvPage);
     });
 
     await test.step("reject non-Spotify links gracefully", async () => {
@@ -202,9 +153,7 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
       await expect(
         hostPage.getByText("Ingen Jam-länk är konfigurerad."),
       ).toBeVisible();
-      await expect(
-        tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
-      ).toHaveCount(0);
+      await expectNoTvJamPanel(tvPage);
     });
   } finally {
     await hostContext.close();
@@ -244,9 +193,7 @@ test("a player who joined with Jam enabled loses the link when the host hides it
       "Panelen visas.",
     );
     await openPage(tvPage, tvHref);
-    await expect(
-      tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
-    ).toBeVisible();
+    await expectNoTvJamPanel(tvPage);
 
     await openPage(playerPage, `/play?code=${encodeURIComponent(joinCode)}`);
     await playerPage.getByLabel("Spelarnamn").fill("Snöflingan");
@@ -263,9 +210,7 @@ test("a player who joined with Jam enabled loses the link when the host hides it
     await expect(
       playerPage.getByRole("link", { name: "Gå med i Spotify Jam" }),
     ).toHaveCount(0);
-    await expect(
-      tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
-    ).toHaveCount(0);
+    await expectNoTvJamPanel(tvPage);
   } finally {
     await hostContext.close();
     await tvContext.close();
