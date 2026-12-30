@@ -8,7 +8,9 @@
     "./trading": "./dist/trading.js",
     "./live": "./dist/live.js",
     "./missions": "./dist/missions.js",
-    "./content": "./dist/content.js"
+    "./content": "./dist/content.js",
+    "./dividends": "./dist/dividends.js",
+    "./optional-events": "./dist/optional-events.js"
   },
   "scripts": {
     "build": "tsc -b",

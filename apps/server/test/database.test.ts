@@ -38,6 +38,117 @@ it("migrates a new file, persists changes, and safely reopens the current schema
   }
 });
 
+it("preserves v6 ledger data and enforces dividend ledger invariants after the stacked migrations to v9", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-migration-"));
+  const path = join(directory, "party.sqlite");
+  const time = "2026-12-31T18:00:00.000Z";
+
+  try {
+    {
+      using legacy = new DatabaseSync(path);
+      legacy.exec("PRAGMA foreign_keys = ON; PRAGMA recursive_triggers = ON;");
+      for (const migration of migrations.filter(
+        ({ version }) => version <= 7,
+      )) {
+        legacy.exec(migration.sql);
+        legacy.exec(`PRAGMA user_version = ${migration.version}`);
+      }
+      legacy.exec(`
+        INSERT INTO parties (id, join_code, name, created_at)
+        VALUES ('legacy-party', 'LEGACY', 'Frostbörsen', '${time}');
+        INSERT INTO participants (party_id, id, name, name_key, joined_at)
+        VALUES ('legacy-party', 'buyer', 'Snöflingan', 'snöflingan', '${time}'),
+          ('legacy-party', 'seller', 'Norrskenet', 'norrskenet', '${time}');
+        INSERT INTO companies (
+          party_id, id, owner_id, name, name_key, initial_quote, quote
+        ) VALUES (
+          'legacy-party', 'company', 'seller', 'Flinga AB', 'flinga ab', 10000, 10000
+        );
+        INSERT INTO trades (
+          party_id, id, participant_id, company_id, side, quantity, quote,
+          quote_revision, idempotency_key, created_at
+        ) VALUES (
+          'legacy-party', 'trade-1', 'buyer', 'company', 'buy', 2, 10000, 0,
+          'legacy-buy', '${time}'
+        );
+        INSERT INTO cash_entries (
+          party_id, participant_id, id, kind, delta, trade_id, created_at
+        ) VALUES (
+          'legacy-party', 'buyer', 'start-cash', 'starting_cash', 1000000,
+          NULL, '${time}'
+        ), (
+          'legacy-party', 'buyer', 'trade-cash', 'trade', -20000,
+          'trade-1', '${time}'
+        );
+      `);
+    }
+
+    using migrated = openDatabase(path);
+    expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(
+      migrations.length,
+    );
+    expect(
+      migrated
+        .prepare(
+          `SELECT party_id AS partyId, participant_id AS participantId, id,
+             kind, delta, trade_id AS tradeId, dividend_id AS dividendId
+           FROM cash_entries ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        partyId: "legacy-party",
+        participantId: "buyer",
+        id: "start-cash",
+        kind: "starting_cash",
+        delta: 1_000_000,
+        tradeId: null,
+        dividendId: null,
+      },
+      {
+        partyId: "legacy-party",
+        participantId: "buyer",
+        id: "trade-cash",
+        kind: "trade",
+        delta: -20_000,
+        tradeId: "trade-1",
+        dividendId: null,
+      },
+    ]);
+
+    migrated
+      .prepare(
+        `INSERT INTO dividends (
+           party_id, id, company_id, amount_per_share, state, idempotency_key,
+           reason, revision, created_at
+         ) VALUES (?, 'dividend-1', 'company', 250, 'announced', 'legacy-dividend',
+           'Virtuell utdelning från Flinga AB: 2,50 virtuella SEK per aktie.',
+           1, ?)`,
+      )
+      .run("legacy-party", time);
+    const insertEntry = migrated.prepare(
+      `INSERT INTO cash_entries (
+         party_id, participant_id, id, kind, delta, trade_id, dividend_id, created_at
+       ) VALUES ('legacy-party', 'buyer', ?, ?, ?, NULL, ?, ?)`,
+    );
+    expect(() =>
+      insertEntry.run("bad-zero", "dividend", 0, "dividend-1", time),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertEntry.run("bad-kind", "bonus", 100, "dividend-1", time),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertEntry.run("bad-trade", "dividend", 100, null, time),
+    ).toThrow(/CHECK/);
+    insertEntry.run("dividend-cash", "dividend", 500, "dividend-1", time);
+    expect(() =>
+      insertEntry.run("dividend-cash-2", "dividend", 500, "dividend-1", time),
+    ).toThrow(/UNIQUE/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("rejects a database written by a newer application version", () => {
   const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-db-"));
   const path = join(directory, "party.sqlite");
@@ -107,4 +218,101 @@ it("closes its database with the server", async () => {
   expect(app.db).toBe(db);
   await app.close();
   expect(db.isOpen).toBe(false);
+});
+
+it("preserves existing market events and prices when migrating to optional events", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-db-"));
+  const path = join(directory, "legacy.sqlite");
+  const time = "2026-12-31T18:00:00.000Z";
+
+  try {
+    {
+      const legacy = new DatabaseSync(path, {
+        enableForeignKeyConstraints: true,
+      });
+      for (const migration of migrations) {
+        if (migration.version > 6) break;
+        legacy.exec(migration.sql);
+      }
+      legacy.exec("PRAGMA user_version = 6");
+      legacy
+        .prepare(
+          "INSERT INTO parties (id, join_code, name, state, roster_locked, rules_json, revision, created_at) VALUES (?, ?, ?, 'open', 1, '{}', 1, ?)",
+        )
+        .run("legacy-party", "LEGACY", "Frostbörsen", time);
+      legacy
+        .prepare(
+          "INSERT INTO participants (party_id, id, name, name_key, joined_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run("legacy-party", "p1", "Snöflingan", "snöflingan", time);
+      legacy
+        .prepare(
+          "INSERT INTO companies (party_id, id, owner_id, name, name_key, initial_quote, quote, quote_revision) VALUES (?, ?, ?, ?, ?, 10000, 12000, 1)",
+        )
+        .run("legacy-party", "c1", "p1", "Flinga AB", "flinga ab");
+      legacy
+        .prepare(
+          "INSERT INTO price_points (party_id, company_id, revision, quote, created_at) VALUES (?, ?, 0, 10000, ?)",
+        )
+        .run("legacy-party", "c1", time);
+      legacy
+        .prepare(
+          "INSERT INTO market_events (party_id, id, revision, kind, reason, idempotency_key, created_at) VALUES (?, ?, 1, 'correction', ?, ?, ?)",
+        )
+        .run(
+          "legacy-party",
+          "event-1",
+          "Äldre rättelse",
+          "legacy-correction",
+          time,
+        );
+      legacy
+        .prepare(
+          "INSERT INTO price_points (party_id, company_id, revision, event_id, before_quote, quote, created_at) VALUES (?, ?, 1, ?, 10000, 12000, ?)",
+        )
+        .run("legacy-party", "c1", "event-1", time);
+      legacy.close();
+    }
+
+    {
+      using db = openDatabase(path);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(
+        migrations.length,
+      );
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(db.prepare("PRAGMA integrity_check").get()?.integrity_check).toBe(
+        "ok",
+      );
+      expect(
+        db
+          .prepare(
+            "SELECT kind, reason, request_json AS requestJson FROM market_events WHERE party_id = ? AND id = ?",
+          )
+          .get("legacy-party", "event-1"),
+      ).toEqual({
+        kind: "correction",
+        reason: "Äldre rättelse",
+        requestJson: null,
+      });
+      expect(
+        db
+          .prepare(
+            "SELECT quote FROM price_points WHERE party_id = ? AND company_id = ? AND revision = 1",
+          )
+          .get("legacy-party", "c1")?.quote,
+      ).toBe(12000);
+      const triggerNames = db
+        .prepare(
+          "SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'market_events' ORDER BY name",
+        )
+        .all()
+        .map(({ name }) => name);
+      expect(triggerNames).toEqual([
+        "market_events_immutable",
+        "market_events_preserved",
+      ]);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

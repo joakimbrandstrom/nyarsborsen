@@ -1,3 +1,9 @@
+import {
+  DEFAULT_OPTIONAL_EVENT_SETTINGS,
+  OPTIONAL_EVENT_SETTING_KEYS,
+  type OptionalEventSettings,
+} from "./optional-events.js";
+
 export const MARKET_IMPACT_KEYS = [
   "first",
   "second",
@@ -34,7 +40,10 @@ export interface MarketRules {
   minImpactBps: number;
   maxImpactBps: number;
   lastPlacePenalty: boolean;
+  /** Optional virtual dividend events stay off unless the host enables them. */
+  dividendsEnabled: boolean;
   impacts: Record<MarketImpact, number>;
+  optionalEvents: OptionalEventSettings;
 }
 
 export const MAX_QUOTE = 1_000_000_000;
@@ -48,6 +57,7 @@ export const DEFAULT_MARKET_RULES = Object.freeze({
   minImpactBps: -5_000,
   maxImpactBps: 5_000,
   lastPlacePenalty: false,
+  dividendsEnabled: false,
   impacts: Object.freeze({
     first: 2_000,
     second: 1_000,
@@ -57,6 +67,7 @@ export const DEFAULT_MARKET_RULES = Object.freeze({
     mission_approved: 1_500,
     mission_exposed: -500,
   }),
+  optionalEvents: DEFAULT_OPTIONAL_EVENT_SETTINGS,
 }) satisfies MarketRules;
 
 const ruleFields = [
@@ -66,8 +77,11 @@ const ruleFields = [
   "minImpactBps",
   "maxImpactBps",
   "lastPlacePenalty",
+  "dividendsEnabled",
   "impacts",
 ] as const satisfies readonly (keyof MarketRules)[];
+
+const optionalRuleField = "optionalEvents";
 
 function requireFields(
   input: unknown,
@@ -104,8 +118,56 @@ function requireInteger(
   return value;
 }
 
+function requireRuleFields(input: unknown): Record<string, unknown> {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new RangeError("Invalid market rule fields");
+  }
+  const values = input as Record<string, unknown>;
+  const keys = Object.keys(values);
+  const allowed = new Set<string>([...ruleFields, optionalRuleField]);
+  if (
+    keys.some((key) => !allowed.has(key)) ||
+    !ruleFields.every((field) => Object.hasOwn(values, field))
+  ) {
+    throw new RangeError("Invalid market rule fields");
+  }
+  return values;
+}
+
+function validateOptionalEventSettings(value: unknown): OptionalEventSettings {
+  if (value === undefined) {
+    return { ...DEFAULT_OPTIONAL_EVENT_SETTINGS };
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new RangeError("Optional event settings must be an object");
+  }
+  const values = value as Record<string, unknown>;
+  const keys = Object.keys(values);
+  if (
+    keys.length !== OPTIONAL_EVENT_SETTING_KEYS.length ||
+    !OPTIONAL_EVENT_SETTING_KEYS.every(
+      (key) => Object.hasOwn(values, key) && typeof values[key] === "boolean",
+    )
+  ) {
+    throw new RangeError("Invalid optional event settings");
+  }
+  return {
+    insider: values.insider as boolean,
+    press_conference: values.press_conference as boolean,
+    duel: values.duel as boolean,
+    alliance: values.alliance as boolean,
+  };
+}
+
 export function validateMarketRules(input: unknown): MarketRules {
-  const values = requireFields(input, ruleFields, "market rule");
+  const compatibleInput =
+    input &&
+    typeof input === "object" &&
+    !Array.isArray(input) &&
+    !Object.hasOwn(input, "dividendsEnabled")
+      ? { ...input, dividendsEnabled: false }
+      : input;
+  const values = requireRuleFields(compatibleInput);
   const initialQuote = requireInteger(
     values.initialQuote,
     1,
@@ -134,6 +196,9 @@ export function validateMarketRules(input: unknown): MarketRules {
   if (typeof values.lastPlacePenalty !== "boolean") {
     throw new RangeError("Last place penalty must be a boolean");
   }
+  if (typeof values.dividendsEnabled !== "boolean") {
+    throw new RangeError("Dividends setting must be a boolean");
+  }
 
   const impactValues = requireFields(
     values.impacts,
@@ -159,7 +224,9 @@ export function validateMarketRules(input: unknown): MarketRules {
     minImpactBps,
     maxImpactBps,
     lastPlacePenalty: values.lastPlacePenalty,
+    dividendsEnabled: values.dividendsEnabled,
     impacts,
+    optionalEvents: validateOptionalEventSettings(values.optionalEvents),
   };
 }
 

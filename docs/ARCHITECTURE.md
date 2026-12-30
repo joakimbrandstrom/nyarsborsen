@@ -94,6 +94,26 @@ receipt, and reusing a key for a different trade is rejected. Portfolio
 valuation uses exact integer arithmetic, with position value and net value
 encoded as decimal strings in minor units.
 
+## Virtual dividends
+
+Dividends are an optional market event controlled by the host and disabled by
+default in the locked market rules. Schema migration 8 adds the dividend tables
+and extends the cash ledger with the dividend kind and reference after the
+optional-events migration 7. The host previews a company dividend from
+the current positive holdings, then announces it. Announcement persists the
+immutable record-date holdings snapshot and amount per share in one
+transaction and advances the party revision. Later trades do not affect the
+stored snapshot. Settlement runs in one writer transaction: it credits each
+snapshotted holder once through a `cash_entries` row with `kind = 'dividend'`
+and the dividend ID, marks the dividend settled, and advances the revision.
+A unique partial index plus the settled state make retries harmless and prevent
+duplicate credits. Dividend preview, announcement and settlement are rejected
+when the setting is disabled or after the market closes, and closing waits for
+any announced dividend to settle. The public snapshot exposes only announced
+dividend summaries and settled dividend news, while the host snapshot includes
+the stored holders and totals and the player snapshot includes only that
+player's dividend credits.
+
 ## Lobby and session scopes
 
 The host enters a server-configured passphrase to create or recover a host
@@ -163,7 +183,9 @@ operational logs contain no host secret or session token.
 ## Party templates and reusable mission packs
 
 Reusable content is stored separately from party and participant records.
-Versioned mission pack rows hold only a stable pack id, version, Swedish name
+Schema migration 9 adds the versioned template and mission-pack tables plus
+per-party settings and template references. Versioned mission pack rows hold
+only a stable pack id, version, Swedish name
 and mission ids/content; versioned party template rows hold only rules,
 per-party mission-pack settings and the embedded pack versions they reference.
 Version rows are immutable and stored data rejects unexpected fields, client
@@ -209,6 +231,49 @@ activities and recent public events while the page is open. Settled game
 news identifies explicitly recorded first-place companies, including ties;
 it does not infer a winner from a price movement. On a local network, the
 display requires neither browser push services nor internet access.
+
+## Optional market events
+
+Optional event settings live in `MarketRules.optionalEvents` with `insider`,
+`press_conference`, `duel` and `alliance` defaulting to false. `validateMarketRules`
+accepts legacy party rule JSON that omits this field and defaults every template
+to disabled, so existing stored rules and `{}` keep working. The settings lock
+with the rest of the rules when the market opens. The four templates are fixed
+and validated server-side; activity categories are a fixed catalog of category
+IDs and Swedish labels.
+
+The `optional_events` table stores the event lifecycle, launch/finalize request
+keys, public safe reasons, private insider target/category and optional
+JSON results. Schema migration 7 creates the table and extends
+`market_events` with the `optional` kind and `optional_event_id` foreign key;
+the migration runner disables foreign keys around schema migrations and runs
+`PRAGMA foreign_key_check` before re-enabling them so the table rebuild
+preserves existing events, price points and triggers. Public snapshots include
+public-safe optional events and event news but never insider target,
+participant ID, category or private quotes; targeted players receive only
+their own `insiderTips` with the category, while the host snapshot includes full
+host details. Insider tips remain visible only to that targeted player after
+the event is settled, cancelled or skipped, labelled with the event's current
+state; the category is never copied to other players, public snapshot fields or
+public news. Press conference events store `startedAt` and an `endsAt` exactly
+30 seconds later; the server owns the deadline and clients only render a
+countdown from the snapshot.
+
+Host-only endpoints under `/api/parties/:partyId/optional-events` list, launch,
+preview, settle, cancel and skip events. Launch, cancel and skip are idempotent
+by request key and advance the party revision while publishing derived
+optional event news. Insider and press-conference settlements are
+no-price-change receipts: they still require a fresh `expectedRevision` and an
+idempotency key, advance the party revision for event news and return an
+idempotent receipt without quote changes. Duel/alliance preview computes the
+same exact quote changes as settlement without writing, requires the party to
+be halted and only accepts companies participating in that event. Duel/alliance
+settlement with price changes uses the existing single-writer quote event path
+(`kind = 'optional'`) so quotes, price points, audit request keys and revision
+advance atomically with the event finalization; duplicate keys return the
+original receipt and a different key cannot settle the event twice. Existing
+trading-halt commands, visible reasons and status news continue to work, and
+optional event settlement cannot touch unrelated results.
 
 ## Live updates
 
@@ -298,5 +363,6 @@ This is a starting point for Codex; keep it simple for a one-night party.
 2. P0 core: exchange, game result settlement, player/host/TV views,
    missions, realtime news and market closing.
 3. P0 release gate: hardening, LAN deployment, rehearsal and recovery.
-4. P1 optional: extra events, dividends, voting, presentation polish and
-   customizable content once core works. Do not block MVP on these.
+4. P1 optional: general meeting/voting (#18) and presentation polish once the
+   implemented opt-in optional events and virtual dividends have been rehearsed.
+   Do not block MVP on these.

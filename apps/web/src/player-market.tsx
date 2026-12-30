@@ -75,7 +75,15 @@ export function PlayerMarket({
   token: string;
   refresh: () => void;
 }) {
-  const { party, player, portfolio, history, news } = snapshot;
+  const {
+    party,
+    player,
+    portfolio,
+    history,
+    news,
+    announcedDividends,
+    dividendCredits,
+  } = snapshot;
   const storageKey = `nyarsborsen.pending-trade.${party.id}.${player.id}`;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [quantity, setQuantity] = useState("1");
@@ -234,6 +242,51 @@ export function PlayerMarket({
           <p>Du äger inga aktier ännu.</p>
         )}
       </section>
+
+      {announcedDividends.length > 0 && (
+        <section
+          className="player-panel"
+          aria-labelledby="announced-dividend-heading"
+        >
+          <h2 id="announced-dividend-heading">Annoncerade utdelningar</h2>
+          <p>
+            Pågående virtuella utdelningar. Utdelningen per aktie är fastställd
+            och avstämningen påverkas inte av sena affärer.
+          </p>
+          <ul className="player-lines">
+            {announcedDividends.map((dividend) => (
+              <li key={dividend.id}>
+                <span>{dividend.companyName}</span>
+                <span>
+                  {formatVirtualMoney(dividend.amountPerShare)} per aktie
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {dividendCredits.length > 0 && (
+        <section className="player-panel" aria-labelledby="dividend-heading">
+          <h2 id="dividend-heading">Utdelningar</h2>
+          <p>
+            Virtuella utdelningar som betalats in i din kassa. Beloppet bygger
+            på innehavet vid den annonserade avstämningen.
+          </p>
+          <ul className="player-lines">
+            {dividendCredits.slice(0, 5).map((credit) => (
+              <li key={credit.dividendId}>
+                <span>
+                  {credit.companyName}: {credit.quantity}{" "}
+                  {credit.quantity === 1 ? "aktie" : "aktier"} ×{" "}
+                  {formatVirtualMoney(credit.amountPerShare)} per aktie
+                </span>
+                <span>{formatVirtualMoney(credit.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="player-panel" aria-labelledby="quotes-heading">
         <h2 id="quotes-heading">Marknaden</h2>
@@ -434,6 +487,12 @@ export function PlayerMarket({
                 {percentFormat.format(party.marketRules.maxImpactBps / 10_000)}
               </li>
               <li>Handla hela aktier i andra spelares bolag.</li>
+              <li>
+                Virtuella utdelningar:{" "}
+                {party.marketRules.dividendsEnabled
+                  ? "aktiverade"
+                  : "avstängda"}
+              </li>
             </ul>
           </details>
         )}

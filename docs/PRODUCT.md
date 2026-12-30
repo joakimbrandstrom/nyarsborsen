@@ -79,7 +79,8 @@ session after confirmation; the host retains the party-switch control.
    selects reusable Swedish mission packs and rules, and opens registration.
    Templates and mission packs can be edited, previewed, imported and exported
    before the party; personal party and game data stays separate from reusable
-   content. Once the market opens, rules and party settings are locked.
+   content. Templates preserve optional-event and dividend settings. Once the
+   market opens, rules and party settings are locked.
 2. Players join by scanning a TV QR code, choose company names; names must be
    unique within a session. Host can lock the roster and open the market.
 3. Guests invest in others between activities; host announces a real-world
@@ -107,21 +108,54 @@ A player may decline or swap a mission without penalty. No drinking penalties,
 forced participation, volume requirements, timed drinking, or real wagers.
 
 ## Optional market events
-- Insider information: one selected player learns the next activity category;
-  no private final result or quote leak. Host controls whether enabled.
-- Trading halt: freeze/reopen trading with visible reason.
-- Press conference: a 30-second company pitch.
-- General meeting: shareholders vote on a harmless optional company challenge,
-  with one vote per eligible shareholder by default.
-- Temporary alliance/duel: teams compete in a normal party game; host records
-  the resulting price change.
-- Optional dividends: announced virtual cash payment per share, with explicit
-  eligible holdings snapshot and single settlement. Disabled in MVP.
+Optional events and virtual dividends are disabled by default in the party
+rules; the core party works unchanged with all of them off. Before opening the
+market, the host can enable each optional event template and virtual dividends
+independently in the party rules, and the locked rules remain visible to
+players. Existing party rule JSON without these settings is read as disabled.
+- Insider information: one selected player learns the next activity category
+  (for example knowledge, physical activity or creativity). The category is
+  private to that player and the host; it never includes outcomes, final
+  results or private quotes. Public news only says that insider information was
+  given. For the selected player, the tip remains labelled with its state
+  (active, settled, cancelled or skipped); it is never shown to other players
+  or in public snapshots.
+- Trading halt: the host can explicitly pause or reopen trading with a visible
+  reason and public news; trades are blocked while paused. Price-changing
+  optional events are only settled while trading is halted.
+- Press conference: a 30-second company pitch with a visible countdown timer
+  for the host, selected company, TV and players.
+- Temporary alliance/duel: voluntary templates between at least two companies.
+  The host records the resulting price change with an impact preview before
+  confirmation; only companies in that event can be affected.
+- Optional dividends: announced virtual cash payment per share for one
+  company, with an explicit record-date holdings snapshot and single
+  settlement. The setting is disabled by default and locked when trading
+  opens. The host previews the eligible holders and total payout, announces the
+  dividend to lock the snapshot, and later settles it atomically. Trades after
+  the announcement do not change the snapshot, repeated settlement is
+  harmless, and each eligible holder receives exactly
+  `quantity × amount per share` once in the virtual cash ledger with a clear
+  dividend entry and public news. Dividend actions are unavailable after the
+  market closes.
+- General meeting: voting on a harmless optional company challenge remains
+  planned future work (#18) and is not part of this implementation.
 
-Events are controlled by the host and never secretly alter past trades.
-Random events must be opt-in, shown in news; enforce rules and avoid
-unexplained manipulation. Keep the MVP deterministic and focus on real-world
-performance and secret missions before adding these features.
+The dividend announcement is visible on the TV and player views. Settled
+dividend news names the company and virtual amount per share, the host can
+review the stored snapshot, and each player sees the virtual dividend credits
+paid into their own cash with an explanation.
+
+The host can launch, cancel, skip or settle optional events without affecting
+unrelated results. Every command is transactional and idempotent: retrying a
+command with the same key and input returns the original receipt, while a
+different key cannot create a duplicate adjustment. Insider and press-conference
+settlements return no-price-change receipts and still require a fresh expected
+revision check. Duel and alliance events require a halted market, show an impact
+preview before confirmation and only affect selected participating companies.
+Launch, cancellation, skip and settlement are shown in public event news;
+cancelling or skipping never changes quotes. Event templates and play are
+voluntary and work without alcohol.
 
 ## Visual identity
 Original premium Swedish exchange / New Year gala styling: dark navy and

@@ -24,7 +24,16 @@ export class MarketError extends Error {
 
 export function readMarketRules(rulesJson: string): MarketRules {
   if (rulesJson === "{}") return validateMarketRules(DEFAULT_MARKET_RULES);
-  return validateMarketRules(JSON.parse(rulesJson));
+  const parsed: unknown = JSON.parse(rulesJson);
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    !Array.isArray(parsed) &&
+    !Object.hasOwn(parsed, "dividendsEnabled")
+  ) {
+    return validateMarketRules({ ...parsed, dividendsEnabled: false });
+  }
+  return validateMarketRules(parsed);
 }
 
 export function configureMarketRules(

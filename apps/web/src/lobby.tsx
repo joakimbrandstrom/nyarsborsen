@@ -19,6 +19,10 @@ import {
 } from "./session-store.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import { partyParamFrom } from "./party-param.js";
+import {
+  InsiderTipsPanel,
+  PublicOptionalEvents,
+} from "./optional-event-board.js";
 import { PlayerAlerts } from "./player-alerts.js";
 import { PlayerMarket } from "./player-market.js";
 import { PlayerMissionsPanel } from "./player-missions.js";
@@ -683,6 +687,14 @@ export function PlayerLobby() {
             marketLabel={marketLabels[data.party.state]}
           />
         )}
+        {live.snapshot && (
+          <PublicOptionalEvents
+            events={live.snapshot.optionalEvents}
+            companies={live.snapshot.party.companies}
+            className="player-optional-events"
+          />
+        )}
+        {live.snapshot && <InsiderTipsPanel tips={live.snapshot.insiderTips} />}
         <section className="lobby-panel">
           <h2>{data.party.name}</h2>
           <p>

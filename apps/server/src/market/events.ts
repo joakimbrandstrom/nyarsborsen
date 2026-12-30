@@ -23,7 +23,7 @@ export type QuoteEventCommand = {
   expectedRevision?: number;
   difficulty?: ActivityDifficulty;
 } & (
-  | { kind: "game" | "mission"; sourceId: string }
+  | { kind: "game" | "mission" | "optional"; sourceId: string }
   | { kind: "correction"; sourceId?: string }
 );
 
@@ -127,6 +127,16 @@ function checkSource(
       )
         return;
       break;
+    case "optional":
+      if (
+        db
+          .prepare(
+            "SELECT 1 FROM optional_events WHERE party_id = ? AND id = ?",
+          )
+          .get(partyId, command.sourceId)
+      )
+        return;
+      break;
   }
   throw new MarketError("invalid_event");
 }
@@ -212,8 +222,8 @@ export function applyQuoteEventInTransaction(
   };
 
   db.prepare(
-    `INSERT INTO market_events (party_id,id,revision,kind,reason,idempotency_key,game_id,mission_id,created_at,request_json)
-     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO market_events (party_id,id,revision,kind,reason,idempotency_key,game_id,mission_id,optional_event_id,created_at,request_json)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     partyId,
     event.id,
@@ -223,6 +233,7 @@ export function applyQuoteEventInTransaction(
     command.idempotencyKey,
     command.kind === "game" ? command.sourceId : null,
     command.kind === "mission" ? command.sourceId : null,
+    command.kind === "optional" ? command.sourceId : null,
     event.createdAt,
     request,
   );

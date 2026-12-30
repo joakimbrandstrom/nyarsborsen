@@ -6,13 +6,21 @@ import { requireRoleSession } from "../lobby/session.js";
 import { createClosingService } from "./closing.js";
 import { archiveParty } from "./archive.js";
 import { previewCorrection, settleCorrection } from "./corrections.js";
+import {
+  announceDividend,
+  previewDividend,
+  settleDividend,
+} from "./dividends.js";
 import { createGame, listGames, previewGame, settleGame } from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
+import { createOptionalEvents } from "./optional-events.js";
 import { configureMarketRules } from "./rules.js";
 import { changeMarketStatus } from "./status.js";
 
 type PartyParams = { partyId: string };
 type GameParams = PartyParams & { gameId: string };
+type DividendParams = PartyParams & { dividendId: string };
+type OptionalEventParams = PartyParams & { eventId: string };
 
 export function registerMarketRoutes(
   app: FastifyInstance,
@@ -20,6 +28,7 @@ export function registerMarketRoutes(
   repository: Repository,
 ) {
   const closing = createClosingService(db);
+  const optionalEvents = createOptionalEvents(db);
 
   function asHost<T>(
     partyId: string,
@@ -116,6 +125,90 @@ export function registerMarketRoutes(
       const { partyId, gameId } = request.params;
       return asHost(partyId, request.headers.authorization, () =>
         settleGame(db, partyId, gameId, request.body),
+      );
+    },
+  );
+
+  app.get<{ Params: PartyParams }>("/:partyId/optional-events", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () =>
+      optionalEvents.list(partyId),
+    );
+  });
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/optional-events/launch",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        optionalEvents.launch(partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: OptionalEventParams }>(
+    "/:partyId/optional-events/:eventId/preview",
+    (request) => {
+      const { partyId, eventId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        optionalEvents.preview(partyId, eventId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: OptionalEventParams }>(
+    "/:partyId/optional-events/:eventId/settle",
+    (request) => {
+      const { partyId, eventId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        optionalEvents.settle(partyId, eventId, request.body),
+      );
+    },
+  );
+
+  for (const action of ["cancel", "skip"] as const) {
+    app.post<{ Params: OptionalEventParams }>(
+      `/:partyId/optional-events/:eventId/${action}`,
+      (request) => {
+        const { partyId, eventId } = request.params;
+        return asHost(partyId, request.headers.authorization, () =>
+          optionalEvents.finalizeWithoutAdjustment(
+            partyId,
+            eventId,
+            action === "cancel" ? "cancelled" : "skipped",
+            request.body,
+          ),
+        );
+      },
+    );
+  }
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/market/dividends/preview",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        previewDividend(db, partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/market/dividends/announce",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        announceDividend(db, partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: DividendParams }>(
+    "/:partyId/market/dividends/:dividendId/settle",
+    (request) => {
+      const { partyId, dividendId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        settleDividend(db, partyId, dividendId, request.body),
       );
     },
   );

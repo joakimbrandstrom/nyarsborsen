@@ -54,8 +54,42 @@ export {
 } from "./content.js";
 
 export {
+  ACTIVITY_CATEGORIES,
+  activityCategoryLabel,
+  DEFAULT_OPTIONAL_EVENT_SETTINGS,
+  isActivityCategory,
+  isOptionalEventType,
+  OPTIONAL_EVENT_SETTING_KEYS,
+  OPTIONAL_EVENT_STATES,
+  OPTIONAL_EVENT_TEMPLATES,
+  OPTIONAL_EVENT_TYPES,
+  PRESS_CONFERENCE_MS,
+  PRESS_CONFERENCE_SECONDS,
+  type ActivityCategoryId,
+  type HostOptionalEvent,
+  type InsiderTip,
+  type OptionalEventChange,
+  type OptionalEventPreview,
+  type OptionalEventQuoteChange,
+  type OptionalEventSettings,
+  type OptionalEventSettlement,
+  type OptionalEventState,
+  type OptionalEventTemplate,
+  type OptionalEventType,
+  type PublicOptionalEvent,
+} from "./optional-events.js";
+
+export {
   companyCeoName,
   investorAwardNames,
   standingInvestorName,
   storedDisplayName,
 } from "./live.js";
+
+export type {
+  DividendCredit,
+  DividendHolder,
+  DividendPreview,
+  HostDividend,
+  PublicDividend,
+} from "./dividends.js";

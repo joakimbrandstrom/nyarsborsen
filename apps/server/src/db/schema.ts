@@ -282,6 +282,249 @@ export const migrations = [
   {
     version: 7,
     sql: `
+            CREATE TABLE optional_events (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        type TEXT NOT NULL
+          CHECK (type IN ('insider', 'press_conference', 'duel', 'alliance')),
+        state TEXT NOT NULL DEFAULT 'active'
+          CHECK (state IN ('active', 'settled', 'cancelled', 'skipped')),
+        title TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 140),
+        participant_id TEXT,
+        category TEXT,
+        company_id TEXT,
+        company_ids_json TEXT NOT NULL DEFAULT '[]'
+          CHECK (json_valid(company_ids_json) AND json_type(company_ids_json) = 'array'),
+        started_at TEXT NOT NULL,
+        ends_at TEXT,
+        duration_seconds INTEGER,
+        created_at TEXT NOT NULL,
+        created_revision INTEGER NOT NULL
+          CHECK (created_revision BETWEEN 1 AND 9007199254740991),
+        launch_reason TEXT NOT NULL CHECK (length(trim(launch_reason)) BETWEEN 1 AND 240),
+        launch_key TEXT NOT NULL CHECK (length(launch_key) BETWEEN 1 AND 128),
+        launch_request_json TEXT NOT NULL
+          CHECK (json_valid(launch_request_json) AND json_type(launch_request_json) = 'object'),
+        finalized_at TEXT,
+        finalized_revision INTEGER
+          CHECK (finalized_revision IS NULL OR finalized_revision BETWEEN 1 AND 9007199254740991),
+        finalize_action TEXT
+          CHECK (finalize_action IS NULL OR finalize_action IN ('settled', 'cancelled', 'skipped')),
+        finalize_reason TEXT
+          CHECK (finalize_reason IS NULL OR length(trim(finalize_reason)) BETWEEN 1 AND 240),
+        finalize_key TEXT CHECK (finalize_key IS NULL OR length(finalize_key) BETWEEN 1 AND 128),
+        finalize_request_json TEXT
+          CHECK (finalize_request_json IS NULL OR (json_valid(finalize_request_json) AND json_type(finalize_request_json) = 'object')),
+        result_json TEXT
+          CHECK (result_json IS NULL OR (json_valid(result_json) AND json_type(result_json) = 'object')),
+        settlement_event_id TEXT,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, launch_key),
+        UNIQUE (party_id, finalize_key),
+        FOREIGN KEY (party_id, participant_id) REFERENCES participants(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, company_id) REFERENCES companies(party_id, id) ON DELETE CASCADE,
+        CHECK ((state = 'active') = (finalized_at IS NULL)),
+        CHECK ((state = 'active') = (finalized_revision IS NULL)),
+        CHECK ((state = 'active') = (finalize_action IS NULL)),
+        CHECK ((state = 'active') = (finalize_reason IS NULL)),
+        CHECK ((state = 'active') = (finalize_key IS NULL)),
+        CHECK ((state = 'active') = (finalize_request_json IS NULL)),
+        CHECK ((state = 'settled') = (result_json IS NOT NULL)),
+        CHECK ((type = 'insider') = (participant_id IS NOT NULL AND category IS NOT NULL AND company_id IS NOT NULL)),
+        CHECK ((type = 'press_conference') = (company_id IS NOT NULL AND ends_at IS NOT NULL AND duration_seconds = 30)),
+        CHECK ((type IN ('insider', 'press_conference')) = (company_ids_json = '[]')),
+        CHECK ((type IN ('duel', 'alliance')) = (json_array_length(company_ids_json) BETWEEN 2 AND 20)),
+        CHECK ((type IN ('duel', 'alliance')) = (participant_id IS NULL AND company_id IS NULL)),
+        CHECK (type != 'press_conference' OR participant_id IS NULL),
+        CHECK (type = 'insider' OR category IS NULL)
+      ) STRICT;
+
+      CREATE INDEX optional_events_party ON optional_events(party_id, created_at, id);
+
+      CREATE TRIGGER optional_events_lifecycle BEFORE UPDATE ON optional_events
+      WHEN OLD.state != 'active' OR NEW.state = 'active'
+      BEGIN
+        SELECT RAISE(ABORT, 'illegal optional event transition');
+      END;
+
+      CREATE TRIGGER optional_events_preserved BEFORE DELETE ON optional_events
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'optional events are immutable');
+      END;
+
+      CREATE TABLE market_events_v7 (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+        kind TEXT NOT NULL CHECK (kind IN ('status', 'game', 'mission', 'correction', 'optional')),
+        reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 240),
+        idempotency_key TEXT,
+        game_id TEXT,
+        mission_id TEXT,
+        optional_event_id TEXT,
+        created_at TEXT NOT NULL,
+        request_json TEXT CHECK (request_json IS NULL OR json_valid(request_json)),
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, revision),
+        UNIQUE (party_id, id, revision),
+        UNIQUE (party_id, idempotency_key),
+        UNIQUE (party_id, mission_id),
+        FOREIGN KEY (party_id, game_id) REFERENCES games(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, mission_id) REFERENCES missions(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, optional_event_id) REFERENCES optional_events(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      INSERT INTO market_events_v7 (
+        party_id, id, revision, kind, reason, idempotency_key,
+        game_id, mission_id, created_at, request_json
+      )
+      SELECT party_id, id, revision, kind, reason, idempotency_key,
+        game_id, mission_id, created_at, request_json
+      FROM market_events;
+
+      DROP TABLE market_events;
+      ALTER TABLE market_events_v7 RENAME TO market_events;
+
+      CREATE INDEX market_events_game ON market_events(party_id, game_id);
+      CREATE UNIQUE INDEX market_events_game_settlement ON market_events(party_id, game_id)
+        WHERE kind = 'game' AND game_id IS NOT NULL;
+      CREATE INDEX market_events_optional ON market_events(party_id, optional_event_id);
+
+      CREATE TRIGGER market_events_immutable BEFORE UPDATE ON market_events
+      BEGIN
+        SELECT RAISE(ABORT, 'market events are immutable');
+      END;
+
+      CREATE TRIGGER market_events_preserved BEFORE DELETE ON market_events
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'market events are immutable');
+      END;
+    `,
+  },
+  {
+    version: 8,
+    sql: `
+            CREATE TABLE dividends (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        amount_per_share INTEGER NOT NULL
+          CHECK (amount_per_share BETWEEN 1 AND 9007199254740991),
+        state TEXT NOT NULL DEFAULT 'announced'
+          CHECK (state IN ('announced', 'settled')),
+        idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 128),
+        reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 240),
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+        settled_revision INTEGER
+          CHECK (settled_revision BETWEEN 1 AND 9007199254740991),
+        settled_idempotency_key TEXT
+          CHECK (settled_idempotency_key IS NULL OR length(settled_idempotency_key) BETWEEN 1 AND 128),
+        created_at TEXT NOT NULL,
+        settled_at TEXT,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, idempotency_key),
+        UNIQUE (party_id, revision),
+        UNIQUE (party_id, settled_revision),
+        FOREIGN KEY (party_id, company_id)
+          REFERENCES companies(party_id, id) ON DELETE CASCADE,
+        CHECK ((state = 'settled') = (
+          settled_at IS NOT NULL
+          AND settled_revision IS NOT NULL
+          AND settled_idempotency_key IS NOT NULL
+        ))
+      ) STRICT;
+
+      CREATE TRIGGER dividends_only_settle BEFORE UPDATE ON dividends
+      WHEN OLD.state = 'settled'
+        OR OLD.company_id != NEW.company_id
+        OR OLD.amount_per_share != NEW.amount_per_share
+        OR OLD.idempotency_key != NEW.idempotency_key
+        OR OLD.reason != NEW.reason
+        OR OLD.revision != NEW.revision
+        OR OLD.created_at != NEW.created_at
+        OR NEW.state != 'settled'
+      BEGIN
+        SELECT RAISE(ABORT, 'settled dividends are immutable');
+      END;
+
+      CREATE TRIGGER dividends_preserved BEFORE DELETE ON dividends
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'dividends are preserved');
+      END;
+
+      CREATE TABLE dividend_holdings (
+        party_id TEXT NOT NULL,
+        dividend_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 9007199254740991),
+        amount INTEGER NOT NULL CHECK (amount BETWEEN 1 AND 9007199254740991),
+        PRIMARY KEY (party_id, dividend_id, participant_id),
+        FOREIGN KEY (party_id, dividend_id)
+          REFERENCES dividends(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, participant_id)
+          REFERENCES participants(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE TRIGGER dividend_holdings_immutable BEFORE UPDATE ON dividend_holdings
+      BEGIN
+        SELECT RAISE(ABORT, 'dividend record snapshots are immutable');
+      END;
+
+      CREATE TRIGGER dividend_holdings_preserved BEFORE DELETE ON dividend_holdings
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'dividend record snapshots are immutable');
+      END;
+
+      CREATE TABLE cash_entries_v8 (
+        party_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        kind TEXT NOT NULL
+          CHECK (kind IN ('starting_cash', 'trade', 'dividend')),
+        delta INTEGER NOT NULL
+          CHECK (delta BETWEEN -9007199254740991 AND 9007199254740991),
+        trade_id TEXT,
+        dividend_id TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, trade_id),
+        FOREIGN KEY (party_id, participant_id)
+          REFERENCES participants(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, participant_id, trade_id)
+          REFERENCES trades(party_id, participant_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, dividend_id)
+          REFERENCES dividends(party_id, id) ON DELETE CASCADE,
+        CHECK (
+          (kind = 'trade' AND trade_id IS NOT NULL AND dividend_id IS NULL AND delta != 0)
+          OR (kind = 'starting_cash' AND trade_id IS NULL AND dividend_id IS NULL AND delta >= 0)
+          OR (kind = 'dividend' AND trade_id IS NULL AND dividend_id IS NOT NULL AND delta > 0)
+        )
+      ) STRICT;
+
+      INSERT INTO cash_entries_v8 (
+        party_id, participant_id, id, kind, delta, trade_id, dividend_id, created_at
+      )
+      SELECT party_id, participant_id, id, kind, delta, trade_id, NULL, created_at
+      FROM cash_entries;
+
+      DROP TABLE cash_entries;
+      ALTER TABLE cash_entries_v8 RENAME TO cash_entries;
+
+      CREATE INDEX cash_entries_participant ON cash_entries(party_id, participant_id);
+      CREATE UNIQUE INDEX cash_starting_once ON cash_entries(party_id, participant_id)
+        WHERE kind = 'starting_cash';
+      CREATE UNIQUE INDEX cash_dividend_once
+        ON cash_entries(party_id, participant_id, dividend_id)
+        WHERE kind = 'dividend';
+    `,
+  },
+  {
+    version: 9,
+    sql: `
       CREATE TABLE mission_pack_versions (
         pack_id TEXT NOT NULL CHECK (length(pack_id) BETWEEN 1 AND 40),
         version INTEGER NOT NULL CHECK (version BETWEEN 1 AND 1000000),

@@ -1,5 +1,7 @@
 import {
   MARKET_IMPACT_KEYS,
+  OPTIONAL_EVENT_TEMPLATES,
+  OPTIONAL_EVENT_TYPES,
   type MarketImpact,
   type MarketRules,
   type MissionPackInput,
@@ -72,6 +74,13 @@ function readRules(form: FormData): MarketRules {
     minImpactBps: minor("templateMinImpactBps"),
     maxImpactBps: minor("templateMaxImpactBps"),
     lastPlacePenalty: form.has("templateLastPlacePenalty"),
+    dividendsEnabled: form.has("templateDividendsEnabled"),
+    optionalEvents: {
+      insider: form.has("templateOptionalEvent:insider"),
+      press_conference: form.has("templateOptionalEvent:press_conference"),
+      duel: form.has("templateOptionalEvent:duel"),
+      alliance: form.has("templateOptionalEvent:alliance"),
+    },
   };
 }
 
@@ -163,6 +172,27 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
           />{" "}
           Använd sistaplatsavdrag i mallen
         </label>
+        <label className="host-check">
+          <input
+            name="templateDividendsEnabled"
+            type="checkbox"
+            defaultChecked={rules.dividendsEnabled}
+          />{" "}
+          Mallens utdelningar (virtuella)
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Mallens valfria evenemang (avstängda som standard)</legend>
+        {OPTIONAL_EVENT_TYPES.map((type) => (
+          <label key={type} className="host-check">
+            <input
+              name={`templateOptionalEvent:${type}`}
+              type="checkbox"
+              defaultChecked={rules.optionalEvents[type]}
+            />{" "}
+            Mallens evenemangsval: {type}
+          </label>
+        ))}
       </fieldset>
     </>
   );
@@ -189,6 +219,10 @@ function TemplatePreview({
         Tillåten kursändring {template.marketRules.minImpactBps / 100} % till{" "}
         {template.marketRules.maxImpactBps / 100} %
       </p>
+      <p>
+        Utdelningar:{" "}
+        {template.marketRules.dividendsEnabled ? "aktiverade" : "avstängda"}
+      </p>
       <ul className="host-records">
         {MARKET_IMPACT_KEYS.filter(
           (key) => key !== "last" || template.marketRules.lastPlacePenalty,
@@ -199,6 +233,18 @@ function TemplatePreview({
           </li>
         ))}
       </ul>
+      <p>
+        Valfria evenemang:{" "}
+        {OPTIONAL_EVENT_TYPES.filter(
+          (type) => template.marketRules.optionalEvents[type],
+        ).length > 0
+          ? OPTIONAL_EVENT_TYPES.filter(
+              (type) => template.marketRules.optionalEvents[type],
+            )
+              .map((type) => OPTIONAL_EVENT_TEMPLATES[type].label)
+              .join(", ")
+          : "avstängda"}
+      </p>
       {template.missionPacks.map((pack) => (
         <div key={packKey(pack)}>
           <p>

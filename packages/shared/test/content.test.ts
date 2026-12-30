@@ -38,6 +38,15 @@ const validTemplate = {
   missionPacks: [validPack],
 };
 
+const validTemplateDraft = {
+  templateId: validTemplate.templateId,
+  name: validTemplate.name,
+  description: validTemplate.description,
+  marketRules: validTemplate.marketRules,
+  settings: validTemplate.settings,
+  missionPacks: validTemplate.missionPacks,
+};
+
 describe("reusable content validation", () => {
   it("normalizes a valid mission pack and rejects missing fields", () => {
     expect(validateMissionPackInput(validPackDraft)).toEqual({
@@ -83,12 +92,38 @@ describe("reusable content validation", () => {
     ).toThrow(RangeError);
   });
 
+  it("preserves optional event and dividend settings in templates", () => {
+    const marketRules = {
+      ...DEFAULT_MARKET_RULES,
+      dividendsEnabled: true,
+      optionalEvents: {
+        insider: true,
+        press_conference: true,
+        duel: false,
+        alliance: true,
+      },
+    };
+    expect(
+      validateTemplateInput({ ...validTemplateDraft, marketRules }).marketRules,
+    ).toEqual(marketRules);
+  });
+
   it("rejects invalid event bounds and mismatched template content", () => {
     const invalidRules = [
       { ...DEFAULT_MARKET_RULES, floor: DEFAULT_MARKET_RULES.initialQuote + 1 },
       { ...DEFAULT_MARKET_RULES, minImpactBps: 100 },
       { ...DEFAULT_MARKET_RULES, maxImpactBps: -1 },
       { ...DEFAULT_MARKET_RULES, maxImpactBps: 10_001 },
+      { ...DEFAULT_MARKET_RULES, dividendsEnabled: 1 },
+      { ...DEFAULT_MARKET_RULES, optionalEvents: true },
+      {
+        ...DEFAULT_MARKET_RULES,
+        optionalEvents: {
+          insider: true,
+          press_conference: true,
+          duel: true,
+        },
+      },
       {
         ...DEFAULT_MARKET_RULES,
         maxImpactBps: 2_000,
@@ -98,7 +133,7 @@ describe("reusable content validation", () => {
     ];
     for (const marketRules of invalidRules) {
       expect(() =>
-        validateTemplateInput({ ...validTemplate, marketRules }),
+        validateTemplateInput({ ...validTemplateDraft, marketRules }),
       ).toThrow(RangeError);
     }
     expect(() =>
@@ -122,7 +157,7 @@ describe("reusable content validation", () => {
       }),
     ).toThrow(RangeError);
     expect(() =>
-      validateTemplateInput({ ...validTemplate, partyId: "party" }),
+      validateTemplateInput({ ...validTemplateDraft, partyId: "party" }),
     ).toThrow(RangeError);
   });
 

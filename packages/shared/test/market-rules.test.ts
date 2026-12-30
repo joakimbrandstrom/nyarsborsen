@@ -19,6 +19,7 @@ describe("market rules", () => {
       minImpactBps: -5_000,
       maxImpactBps: 5_000,
       lastPlacePenalty: false,
+      dividendsEnabled: false,
       impacts: {
         first: 2_000,
         second: 1_000,
@@ -28,6 +29,59 @@ describe("market rules", () => {
         mission_approved: 1_500,
         mission_exposed: -500,
       },
+      optionalEvents: {
+        insider: false,
+        press_conference: false,
+        duel: false,
+        alliance: false,
+      },
+    });
+  });
+
+  it("keeps legacy party rule JSON compatible with optional events disabled", () => {
+    const {
+      initialQuote,
+      initialCash,
+      floor,
+      minImpactBps,
+      maxImpactBps,
+      lastPlacePenalty,
+      impacts,
+    } = DEFAULT_MARKET_RULES;
+    const legacyRules = {
+      initialQuote,
+      initialCash,
+      floor,
+      minImpactBps,
+      maxImpactBps,
+      lastPlacePenalty,
+      impacts,
+    };
+    expect(validateMarketRules(legacyRules)).toMatchObject({
+      ...legacyRules,
+      dividendsEnabled: false,
+      optionalEvents: {
+        insider: false,
+        press_conference: false,
+        duel: false,
+        alliance: false,
+      },
+    });
+    expect(
+      validateMarketRules({
+        ...legacyRules,
+        optionalEvents: {
+          insider: true,
+          press_conference: true,
+          duel: true,
+          alliance: true,
+        },
+      }).optionalEvents,
+    ).toEqual({
+      insider: true,
+      press_conference: true,
+      duel: true,
+      alliance: true,
     });
   });
 
@@ -64,6 +118,7 @@ describe("market rules", () => {
       { ...DEFAULT_MARKET_RULES, maxImpactBps: -1 },
       { ...DEFAULT_MARKET_RULES, maxImpactBps: 10_001 },
       { ...DEFAULT_MARKET_RULES, lastPlacePenalty: 1 },
+      { ...DEFAULT_MARKET_RULES, dividendsEnabled: 1 },
       { ...DEFAULT_MARKET_RULES, impacts: { first: 2_000 } },
       {
         ...DEFAULT_MARKET_RULES,
@@ -72,6 +127,20 @@ describe("market rules", () => {
       {
         ...DEFAULT_MARKET_RULES,
         impacts: { ...DEFAULT_MARKET_RULES.impacts, duel: 0.1 },
+      },
+      { ...DEFAULT_MARKET_RULES, optionalEvents: true },
+      {
+        ...DEFAULT_MARKET_RULES,
+        optionalEvents: { insider: true, press_conference: true, duel: true },
+      },
+      {
+        ...DEFAULT_MARKET_RULES,
+        optionalEvents: {
+          insider: true,
+          press_conference: true,
+          duel: true,
+          alliance: "yes",
+        },
       },
     ].map((input) => ({ input })),
   )("rejects malformed or out-of-range rules $input", ({ input }) => {
