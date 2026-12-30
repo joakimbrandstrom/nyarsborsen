@@ -23,6 +23,7 @@ import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
 import { optionalReason, optionalRevision, clip } from "./command-helpers.js";
 import { applyQuoteEventInTransaction, previewQuoteChanges } from "./events.js";
+import { readPartyMarketState } from "./market-state.js";
 import { readMarketRules } from "./rules.js";
 
 type FinalizeAction = "settled" | "cancelled" | "skipped";
@@ -850,7 +851,7 @@ export function createOptionalEvents(db: DatabaseSync) {
         if (impacts.length === 0) {
           return { revision: party.revision, changes: [] };
         }
-        if (party.state !== "halted") {
+        if (readPartyMarketState(db, partyId)?.state !== "halted") {
           throw new LobbyError(
             409,
             "market_not_halted",
@@ -918,7 +919,10 @@ export function createOptionalEvents(db: DatabaseSync) {
         }
 
         requireMutableParty(party, "evenemang");
-        if (impacts.length > 0 && party.state !== "halted") {
+        if (
+          impacts.length > 0 &&
+          readPartyMarketState(db, partyId)?.state !== "halted"
+        ) {
           throw new LobbyError(
             409,
             "market_not_halted",

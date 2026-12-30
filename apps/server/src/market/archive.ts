@@ -4,6 +4,7 @@ import { transaction } from "../db/database.js";
 import type { PartyRepository } from "../db/repository.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields } from "../lobby/validation.js";
+import { requireRevision } from "./command-helpers.js";
 import { requireMarketKey } from "./status.js";
 
 type ArchiveReceipt = { state: "archived"; revision: number };
@@ -13,19 +14,9 @@ export function archiveParty(
   scoped: PartyRepository,
   input: unknown,
 ): ArchiveReceipt {
-  const { expectedRevision, idempotencyKey } = requireFields(input);
-  if (
-    typeof expectedRevision !== "number" ||
-    !Number.isSafeInteger(expectedRevision) ||
-    expectedRevision < 0
-  ) {
-    throw new LobbyError(
-      400,
-      "invalid_revision",
-      "Bekräftelsen saknar en giltig börsrevision.",
-    );
-  }
-  const key = `archive:${requireMarketKey(idempotencyKey)}`;
+  const values = requireFields(input);
+  const expectedRevision = requireRevision(values.expectedRevision);
+  const key = `archive:${requireMarketKey(values.idempotencyKey)}`;
 
   return transaction(db, () => {
     const party = scoped.getParty();

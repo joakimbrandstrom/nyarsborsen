@@ -21,9 +21,11 @@ participant joins.
 
 The Playwright scenario builds the application, starts the production server
 against a temporary SQLite database, and creates a host, TV view and three
-fictional players. It exercises joining, trading, halting, game settlement,
-reopening, private mission approval, refresh, closing, awards and server
-restart recovery. It also checks mobile/TV horizontal overflow, accessible
+fictional players. It exercises joining, trading, starting an activity with
+its automatic trading halt, activity result settlement, closing or cancelling
+the activity with safe reopen, manual halts, private mission approval, refresh,
+closing, awards and server restart recovery. It also checks mobile/TV
+horizontal overflow, accessible
 names for key controls, QR alternative text, a board-to-player-and-back round
 trip that keeps the active board party and 44px navigation touch targets at
 phone widths, session isolation, wrong-party rejection, recovery, explicit
@@ -50,26 +52,43 @@ The test owns and removes its temporary database directory.
    this version, confirm the host notified and received acceptance from them as
    described above.
 3. Open trading. Buy and sell a small number of shares. Confirm the virtual
-   cash, holdings and quote history update, then halt trading and confirm a
-   player cannot trade while halted. Confirm the player view displays the
-   market-state update and has no ordinary "Byt sällskap" button.
-4. Announce a physical game, check that the result form shows each configured
-   result percentage with an example price effect and explains that custom
-   percentages ignore difficulty, choose a difficulty (normal is preselected;
-   easy, normal or hard) for preset results or enter an exact custom percentage,
-   preview the price changes, and settle. Confirm the player view displays the
-   new activity and the explicitly recorded first-place winner or tied winners,
-   and that the host, players and TV show the resulting market state. These
+   cash, holdings and quote history update, then halt trading manually and
+   confirm a player cannot trade while halted. Confirm the player view displays
+   the market-state update and has no ordinary "Byt sällskap" button. Reopen
+   trading manually and confirm trading works again.
+4. Announce a physical activity while trading remains open. Start the
+   activity and confirm trading halts automatically without a separate host
+   action: both buy and sell are disabled on player views, direct API trade
+   requests are rejected, and the TV and player views immediately show
+   "Handel pausad – aktivitet pågår" together with the public activity name.
+   Confirm the result form shows each configured result percentage with an
+   example price effect and explains that custom percentages ignore difficulty,
+   choose a difficulty (normal is preselected; easy, normal or hard) for preset
+   results or enter an exact custom percentage, preview the price changes, and
+   settle. Confirm preview and settlement keep trading halted, the player view
+   displays the new activity and explicitly recorded first-place winner or tied
+   winners, and the host, players and TV show the resulting market state. These
    alerts are in-app only, not background phone notifications.
-5. Reopen trading. Assign a voluntary mission, claim it, and approve it from
-   the host. Confirm the text stays private to that player and the host unless
-   the host explicitly reveals it.
+5. Try a manual reopen while the activity is still active and confirm it is
+   rejected with a clear Swedish explanation. Close the settled activity and
+   confirm trading reopens automatically only because it was open before the
+   activity. Repeat with a manual halt left in place (both before and during an
+   activity) and confirm closing the activity leaves the market halted. Repeat
+   with an explicitly cancelled active activity and confirm the same halt and
+   reopen rules. Confirm a permanently closed market never reopens after an
+   activity closes. Reconnect or reload a player and the TV view during an
+   active activity and confirm the halt status and disabled trading recover.
+   Then assign a voluntary mission, claim it, and approve it from the host.
+   Confirm the text stays private to that player and the host unless the host
+   explicitly reveals it.
 6. Refresh host and player views. Close the market and confirm the TV shows
    investor names in final standings and the investor award, plus company names
    with their CEO names for the company awards.
-7. Restart the server against the same database. Recover the host and player
-   sessions; confirm the closed market, mission decision, history and final
-   awards remain available.
+7. Restart the server against the same database while an activity is active
+   at least once if practical. Recover the host and player sessions; confirm
+   the active activity halt, public activity status, disabled trading and
+   later close/reopen behavior recover, then confirm the closed market, mission
+   decision, history and final awards remain available.
 8. Check the host and player views at phone width and the TV view at the
    display's actual resolution. Use keyboard-only navigation, verify visible
    focus, readable zoomed text, labeled controls and meaningful QR alternative
@@ -110,6 +129,7 @@ navigation still points at the new party.
 - [ ] Host notified already-joined participants before enabling public names.
 - [ ] Backup and restore tested using a copy; original party data left intact.
 - [ ] No unresolved P0 issues or private mission text exposed without approval.
+- [ ] Automatic activity halts, manual-hold preservation, final-closure protection and TV/player status verified in rehearsal.
 
 For a manual seeded lobby, follow the guarded `seed-demo.mjs` command in the
 README. It creates a new party and three fictional participants and does not

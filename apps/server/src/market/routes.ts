@@ -11,7 +11,15 @@ import {
   previewDividend,
   settleDividend,
 } from "./dividends.js";
-import { createGame, listGames, previewGame, settleGame } from "./games.js";
+import {
+  cancelGame,
+  closeGame,
+  createGame,
+  listGames,
+  previewGame,
+  settleGame,
+  startGame,
+} from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
 import { createOptionalEvents } from "./optional-events.js";
 import { configureMarketRules } from "./rules.js";
@@ -124,6 +132,36 @@ export function registerMarketRoutes(
       createGame(db, partyId, request.body),
     );
   });
+
+  app.post<{ Params: GameParams }>(
+    "/:partyId/games/:gameId/start",
+    (request) => {
+      const { partyId, gameId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        startGame(db, partyId, gameId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: GameParams }>(
+    "/:partyId/games/:gameId/close",
+    (request) => {
+      const { partyId, gameId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        closeGame(db, partyId, gameId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: GameParams }>(
+    "/:partyId/games/:gameId/cancel",
+    (request) => {
+      const { partyId, gameId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        cancelGame(db, partyId, gameId, request.body),
+      );
+    },
+  );
 
   app.post<{ Params: GameParams }>(
     "/:partyId/games/:gameId/preview",

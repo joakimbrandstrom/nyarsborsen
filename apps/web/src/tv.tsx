@@ -156,6 +156,10 @@ function BoardHeader({
         : phase === "unavailable"
           ? "Ingen anslutning"
           : "Direktansluten";
+  const activeActivity =
+    party?.marketStatus?.activityHalt === true
+      ? party.marketStatus.activeActivity
+      : null;
   return (
     <header className="tv-header">
       <div className="tv-heading">
@@ -169,7 +173,16 @@ function BoardHeader({
         {phase && (
           <div className="tv-status">
             {party && (
-              <p data-market={party.state}>{marketLabels[party.state]}</p>
+              <>
+                <p data-market={party.state}>
+                  {activeActivity
+                    ? "Handel pausad – aktivitet pågår"
+                    : marketLabels[party.state]}
+                </p>
+                {activeActivity && (
+                  <p className="tv-activity-status">{activeActivity.name}</p>
+                )}
+              </>
             )}
             <span role="status">{connection}</span>
           </div>

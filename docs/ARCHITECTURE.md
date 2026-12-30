@@ -54,8 +54,11 @@ mission workflows can settle their results and prices in one transaction.
 
 ## Game settlement
 
-Host commands open or halt the market and record a public reason. Physical
-games can be announced before settlement. Result outcomes are explicitly
+Host commands open or halt the market and record a public reason. Activities
+can be announced before settlement. Starting an activity atomically enforces
+the activity halt, so result preview, confirmation and settlement are allowed
+while the market is effectively halted without a separate host pause.
+Result outcomes are explicitly
 selected per company, so sharing a rank applies the same configured impact to
 each tied company. A result preview reads the current quotes and revision.
 Confirmation requires that revision, and records the settlement, outcomes,
@@ -93,6 +96,45 @@ is scoped to the player and party. Retrying the same trade returns its original
 receipt, and reusing a key for a different trade is rejected. Portfolio
 valuation uses exact integer arithmetic, with position value and net value
 encoded as decimal strings in minor units.
+
+## Activity-driven trading halts
+
+Schema migration 11 extends `games` with immutable activity lifecycle fields
+(`started_at`, `closed_at`, `cancelled_at`) and idempotent request keys for
+start, close and cancel. A partial unique index enforces at most one active
+activity per party (`started_at IS NOT NULL`, `closed_at IS NULL`, and not
+`cancelled`). `parties.state` remains the independent market lifecycle and
+manual-hold state; `readEffectiveMarketState` centralizes effective trade
+eligibility on the server by combining that stored state with any active
+activity. An active activity projects the public market state as `halted`,
+blocks both buy and sell trades, and exposes `marketStatus`/`activeActivity`
+in public, player and host snapshots. Because the check is transactionally
+re-evaluated from SQLite on every trade, concurrent requests and stale clients
+cannot trade once the start transaction commits. Starting, closing and
+cancelling an activity run in `BEGIN IMMEDIATE` writer transactions, advance
+the party revision and append immutable status news for the live stream.
+They are retry-safe through stored idempotency keys and request JSON, and the
+state recovers after restart with no in-memory lifecycle state.
+
+Announced activities leave trading open. Starting an activity halts trading in
+the same committed transition. Previewing, settling and recording results keep
+the activity active and trading halted; settling does not remove the activity
+halt. Closing a settled activity (or explicitly cancelling one) removes only
+that activity halt. Trading reopens automatically only when the market was
+open before the activity and no independent manual halt was left in place.
+A manual halt before or during an activity remains in force after the activity
+closes, and a permanently closed market never reopens. Any manual attempt to
+reopen trading while an activity is active is rejected with a 409 Swedish
+explanation. The TV and player views show "Handel pausad – aktivitet pågår"
+with the public activity name while the activity halt is effective, disable
+buy/sell controls, and reconcile from the next snapshot after reconnect or
+restart.
+
+Host endpoints under `/api/parties/:partyId/games/:gameId` add `start`, `close`
+and `cancel` commands. The existing preview and settlement endpoints require
+the effective market state to be halted, so result entry works during an
+activity-driven halt as well as a manual halt. Existing manual status commands,
+corrections and optional-event halt checks use the same effective state.
 
 ## Virtual dividends
 

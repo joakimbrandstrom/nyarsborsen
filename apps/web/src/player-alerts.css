@@ -20,6 +20,10 @@
   font-size: 1rem;
 }
 
+.player-alerts > output {
+  display: block;
+}
+
 .player-alerts p {
   margin: 0.2rem 0;
   overflow-wrap: anywhere;

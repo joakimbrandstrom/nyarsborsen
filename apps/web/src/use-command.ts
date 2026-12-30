@@ -9,27 +9,27 @@ export function commandKey(): string {
 export type CommandFeedback = { text: string; error: boolean };
 
 export function useCommand({
-  enabled,
+  enabled = true,
   refresh,
   refreshOnError = false,
 }: {
-  enabled: boolean;
-  refresh: () => void;
+  enabled?: boolean;
+  refresh?: () => void;
   refreshOnError?: boolean;
-}) {
+} = {}) {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<CommandFeedback>();
 
-  async function runAction(action: () => Promise<void>, success: string) {
+  async function runAction(action: () => Promise<void>, success?: string) {
     if (!enabled || running.current) return;
     running.current = true;
     setBusy(true);
     setFeedback(undefined);
     try {
       await action();
-      setFeedback({ text: success, error: false });
-      refresh();
+      if (success !== undefined) setFeedback({ text: success, error: false });
+      refresh?.();
     } catch (error) {
       setFeedback({
         text:
@@ -38,7 +38,7 @@ export function useCommand({
             : "Åtgärden kunde inte genomföras.",
         error: true,
       });
-      if (refreshOnError) refresh();
+      if (refreshOnError) refresh?.();
     } finally {
       running.current = false;
       setBusy(false);

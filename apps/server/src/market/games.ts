@@ -11,11 +11,13 @@ import { transaction } from "../db/database.js";
 import { createRepository } from "../db/repository.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
+import { optionalRevision } from "./command-helpers.js";
 import {
   applyQuoteEventInTransaction,
   previewQuoteChanges,
   type QuoteEvent,
 } from "./events.js";
+import { readActiveActivity, readPartyMarketState } from "./market-state.js";
 import { readMarketRules } from "./rules.js";
 
 const rankedOutcomes = [
@@ -31,16 +33,60 @@ type Outcome = { companyId: string } & (
   { outcome: RankedOutcome } | { outcome: "custom"; impactBps: number }
 );
 
-export type GameRecord = {
+export type GameActivityState =
+  "announced" | "active" | "settled" | "closed" | "cancelled";
+
+type GameRow = {
   id: string;
   name: string;
   state: "announced" | "settled" | "cancelled";
   createdAt: string;
+  startedAt: string | null;
   settledAt: string | null;
+  closedAt: string | null;
+  cancelledAt: string | null;
 };
 
-const gameFields =
-  "id, name, state, created_at AS createdAt, settled_at AS settledAt";
+export type GameRecord = GameRow & { activityState: GameActivityState };
+
+const gameFields = `id, name, state, created_at AS createdAt,
+  started_at AS startedAt, settled_at AS settledAt,
+  closed_at AS closedAt, cancelled_at AS cancelledAt`;
+
+function activityStateFor(row: GameRow): GameActivityState {
+  if (row.state === "cancelled") return "cancelled";
+  if (row.closedAt !== null) return "closed";
+  if (row.startedAt !== null) return "active";
+  return row.state === "settled" ? "settled" : "announced";
+}
+
+function toGameRecord(row: GameRow): GameRecord {
+  return { ...row, activityState: activityStateFor(row) };
+}
+
+function closeActivityReason(partyState: string, activityName: string): string {
+  if (partyState === "open") {
+    return `Aktiviteten ${activityName} avslutades. Handeln är öppen igen.`;
+  }
+  if (partyState === "halted") {
+    return `Aktiviteten ${activityName} avslutades. Handeln förblir pausad.`;
+  }
+  return `Aktiviteten ${activityName} avslutades.`;
+}
+
+function cancelActivityReason(
+  wasActive: boolean,
+  partyState: string,
+  activityName: string,
+): string {
+  if (wasActive && partyState === "open") {
+    return `Aktiviteten ${activityName} avbröts. Handeln är öppen igen.`;
+  }
+  if (wasActive && partyState === "halted") {
+    return `Aktiviteten ${activityName} avbröts. Handeln förblir pausad.`;
+  }
+  return `Aktiviteten ${activityName} ställdes in.`;
+}
 
 function getParty(db: DatabaseSync, partyId: string) {
   const party = createRepository(db).forParty(partyId).getParty();
@@ -56,10 +102,10 @@ function getGame(
 ): GameRecord {
   const game = db
     .prepare(`SELECT ${gameFields} FROM games WHERE party_id = ? AND id = ?`)
-    .get(partyId, gameId) as GameRecord | undefined;
+    .get(partyId, gameId) as GameRow | undefined;
   if (!game)
     throw new LobbyError(404, "game_missing", "Aktiviteten finns inte.");
-  return game;
+  return toGameRecord(game);
 }
 
 function requireRequestKey(value: unknown): string {
@@ -210,12 +256,18 @@ function requireUnsettled(game: GameRecord): void {
   }
 }
 
-function requireHalted(state: string): void {
-  if (state !== "halted") {
+function requireHalted(db: DatabaseSync, partyId: string): void {
+  const market = readPartyMarketState(db, partyId);
+  if (!market) {
+    throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
+  }
+  if (market.state !== "halted") {
     throw new LobbyError(
       409,
       "market_not_halted",
-      "Pausa handeln innan du hanterar resultatet.",
+      market.activityHalt
+        ? "Handel pausad – aktivitet pågår."
+        : "Pausa handeln innan du hanterar resultatet.",
     );
   }
 }
@@ -265,11 +317,13 @@ function requireGameRetry(
 
 export function listGames(db: DatabaseSync, partyId: string): GameRecord[] {
   getParty(db, partyId);
-  return db
-    .prepare(
-      `SELECT ${gameFields} FROM games WHERE party_id = ? ORDER BY created_at, id`,
-    )
-    .all(partyId) as GameRecord[];
+  return (
+    db
+      .prepare(
+        `SELECT ${gameFields} FROM games WHERE party_id = ? ORDER BY created_at, id`,
+      )
+      .all(partyId) as GameRow[]
+  ).map(toGameRecord);
 }
 
 export function createGame(
@@ -283,12 +337,13 @@ export function createGame(
 
   return transaction(db, () => {
     const party = getParty(db, partyId);
-    const previous = db
+    const previousRow = db
       .prepare(
         `SELECT ${gameFields} FROM games WHERE party_id = ? AND creation_key = ?`,
       )
-      .get(partyId, key) as GameRecord | undefined;
-    if (previous) {
+      .get(partyId, key) as GameRow | undefined;
+    if (previousRow) {
+      const previous = toGameRecord(previousRow);
       if (previous.name !== name) {
         throw new LobbyError(
           409,
@@ -309,8 +364,12 @@ export function createGame(
       id: randomUUID(),
       name,
       state: "announced",
+      activityState: "announced",
       createdAt: new Date().toISOString(),
+      startedAt: null,
       settledAt: null,
+      closedAt: null,
+      cancelledAt: null,
     };
     db.prepare(
       `INSERT INTO games (party_id,id,name,created_at,creation_key) VALUES (?,?,?,?,?)`,
@@ -319,6 +378,314 @@ export function createGame(
       partyId,
     );
     return game;
+  });
+}
+
+function readActivityAction(input: unknown) {
+  const body = requireFields(input);
+  return {
+    key: requireRequestKey(body.idempotencyKey),
+    expectedRevision: optionalRevision(body.expectedRevision),
+  };
+}
+
+function activityRequest(
+  action: "start" | "close" | "cancel",
+  gameId: string,
+  expectedRevision: number | undefined,
+) {
+  return JSON.stringify({
+    action,
+    gameId,
+    ...(expectedRevision === undefined ? {} : { expectedRevision }),
+  });
+}
+
+function requireActionRevision(
+  party: { revision: number },
+  expectedRevision: number | undefined,
+) {
+  if (expectedRevision !== undefined && party.revision !== expectedRevision) {
+    throw new LobbyError(
+      409,
+      "stale_market_revision",
+      "Börsläget har ändrats. Försök igen.",
+    );
+  }
+}
+
+function replayActivityAction(
+  db: DatabaseSync,
+  partyId: string,
+  gameId: string,
+  column: "start_key" | "close_key" | "cancel_key",
+  requestColumn:
+    "start_request_json" | "close_request_json" | "cancel_request_json",
+  key: string,
+  request: string,
+): GameRecord | undefined {
+  const row = db
+    .prepare(
+      `SELECT ${gameFields}, ${requestColumn} AS requestJson
+       FROM games WHERE party_id = ? AND ${column} = ?`,
+    )
+    .get(partyId, key) as
+    (GameRow & { requestJson: string | null }) | undefined;
+  if (!row) return;
+  if (row.id !== gameId || row.requestJson !== request) {
+    throw new LobbyError(
+      409,
+      "request_conflict",
+      "Bekräftelsekoden har redan använts.",
+    );
+  }
+  return toGameRecord({
+    id: row.id,
+    name: row.name,
+    state: row.state,
+    createdAt: row.createdAt,
+    startedAt: row.startedAt,
+    settledAt: row.settledAt,
+    closedAt: row.closedAt,
+    cancelledAt: row.cancelledAt,
+  });
+}
+
+function recordActivityEvent(
+  db: DatabaseSync,
+  partyId: string,
+  revision: number,
+  reason: string,
+  eventKey: string,
+  request: string,
+  createdAt: string,
+) {
+  db.prepare(
+    `INSERT INTO market_events
+       (party_id,id,revision,kind,reason,idempotency_key,created_at,request_json)
+     VALUES (?,?,?,'status',?,?,?,?)`,
+  ).run(partyId, randomUUID(), revision, reason, eventKey, createdAt, request);
+  db.prepare("UPDATE parties SET revision = ? WHERE id = ?").run(
+    revision,
+    partyId,
+  );
+}
+
+export function startGame(
+  db: DatabaseSync,
+  partyId: string,
+  gameId: string,
+  input: unknown,
+): GameRecord {
+  const { key, expectedRevision } = readActivityAction(input);
+  const request = activityRequest("start", gameId, expectedRevision);
+  return transaction(db, () => {
+    const game = getGame(db, partyId, gameId);
+    const party = getParty(db, partyId);
+    const replay = replayActivityAction(
+      db,
+      partyId,
+      gameId,
+      "start_key",
+      "start_request_json",
+      key,
+      request,
+    );
+    if (replay) return replay;
+    requireActionRevision(party, expectedRevision);
+    if (party.state === "lobby") {
+      throw new LobbyError(
+        409,
+        "activity_unavailable",
+        "Öppna handeln innan du startar en aktivitet.",
+      );
+    }
+    if (party.state === "closed" || party.state === "archived") {
+      throw new LobbyError(
+        409,
+        "market_closed",
+        "Börsen är stängd för aktiviteter.",
+      );
+    }
+    if (game.startedAt !== null) {
+      throw new LobbyError(
+        409,
+        "activity_already_started",
+        "Aktiviteten har redan startats.",
+      );
+    }
+    if (game.state !== "announced") {
+      throw new LobbyError(
+        409,
+        "game_not_announced",
+        "Aktiviteten kan inte startas i sitt nuvarande läge.",
+      );
+    }
+    const active = readActiveActivity(db, partyId);
+    if (active) {
+      throw new LobbyError(
+        409,
+        "activity_active",
+        `En annan aktivitet pågår redan: ${active.name}.`,
+      );
+    }
+    const now = new Date().toISOString();
+    const revision = party.revision + 1;
+    const reason =
+      party.state === "open"
+        ? `Aktiviteten ${game.name} startade. Handeln pausades.`
+        : `Aktiviteten ${game.name} startade. Handeln är redan pausad.`;
+    db.prepare(
+      `UPDATE games
+       SET started_at = ?, start_key = ?, start_request_json = ?
+       WHERE party_id = ? AND id = ?`,
+    ).run(now, key, request, partyId, gameId);
+    recordActivityEvent(
+      db,
+      partyId,
+      revision,
+      reason,
+      `activity:start:${gameId}:${key}`,
+      request,
+      now,
+    );
+    return getGame(db, partyId, gameId);
+  });
+}
+
+export function closeGame(
+  db: DatabaseSync,
+  partyId: string,
+  gameId: string,
+  input: unknown,
+): GameRecord {
+  const { key, expectedRevision } = readActivityAction(input);
+  const request = activityRequest("close", gameId, expectedRevision);
+  return transaction(db, () => {
+    const game = getGame(db, partyId, gameId);
+    const party = getParty(db, partyId);
+    const replay = replayActivityAction(
+      db,
+      partyId,
+      gameId,
+      "close_key",
+      "close_request_json",
+      key,
+      request,
+    );
+    if (replay) return replay;
+    requireActionRevision(party, expectedRevision);
+    if (game.closedAt !== null) {
+      throw new LobbyError(
+        409,
+        "activity_already_closed",
+        "Aktiviteten är redan avslutad.",
+      );
+    }
+    if (game.state === "cancelled") {
+      throw new LobbyError(
+        409,
+        "activity_already_cancelled",
+        "Aktiviteten är redan inställd.",
+      );
+    }
+    if (game.startedAt === null) {
+      throw new LobbyError(
+        409,
+        "activity_not_started",
+        "Aktiviteten har inte startats.",
+      );
+    }
+    if (game.state === "announced") {
+      throw new LobbyError(
+        409,
+        "activity_results_pending",
+        "Fastställ resultatet eller avbryt aktiviteten innan den avslutas.",
+      );
+    }
+    const now = new Date().toISOString();
+    const revision = party.revision + 1;
+    db.prepare(
+      `UPDATE games
+       SET closed_at = ?, close_key = ?, close_request_json = ?
+       WHERE party_id = ? AND id = ?`,
+    ).run(now, key, request, partyId, gameId);
+    const reason = closeActivityReason(party.state, game.name);
+    recordActivityEvent(
+      db,
+      partyId,
+      revision,
+      reason,
+      `activity:close:${gameId}:${key}`,
+      request,
+      now,
+    );
+    return getGame(db, partyId, gameId);
+  });
+}
+
+export function cancelGame(
+  db: DatabaseSync,
+  partyId: string,
+  gameId: string,
+  input: unknown,
+): GameRecord {
+  const { key, expectedRevision } = readActivityAction(input);
+  const request = activityRequest("cancel", gameId, expectedRevision);
+  return transaction(db, () => {
+    const game = getGame(db, partyId, gameId);
+    const party = getParty(db, partyId);
+    const replay = replayActivityAction(
+      db,
+      partyId,
+      gameId,
+      "cancel_key",
+      "cancel_request_json",
+      key,
+      request,
+    );
+    if (replay) return replay;
+    requireActionRevision(party, expectedRevision);
+    if (game.state === "cancelled") {
+      throw new LobbyError(
+        409,
+        "activity_already_cancelled",
+        "Aktiviteten är redan inställd.",
+      );
+    }
+    if (game.closedAt !== null) {
+      throw new LobbyError(
+        409,
+        "activity_already_closed",
+        "Aktiviteten är redan avslutad.",
+      );
+    }
+    if (game.state === "settled") {
+      throw new LobbyError(
+        409,
+        "activity_already_settled",
+        "Aktiviteten har redan fastställt resultat. Avsluta aktiviteten i stället.",
+      );
+    }
+    const wasActive = game.startedAt !== null && game.closedAt === null;
+    const now = new Date().toISOString();
+    const revision = party.revision + 1;
+    db.prepare(
+      `UPDATE games
+       SET state = 'cancelled', cancelled_at = ?, cancel_key = ?, cancel_request_json = ?
+       WHERE party_id = ? AND id = ?`,
+    ).run(now, key, request, partyId, gameId);
+    const reason = cancelActivityReason(wasActive, party.state, game.name);
+    recordActivityEvent(
+      db,
+      partyId,
+      revision,
+      reason,
+      `activity:cancel:${gameId}:${key}`,
+      request,
+      now,
+    );
+    return getGame(db, partyId, gameId);
   });
 }
 
@@ -333,7 +700,7 @@ export function previewGame(
   const difficulty = requireDifficulty(body.difficulty);
   requireUnsettled(getGame(db, partyId, gameId));
   const party = getParty(db, partyId);
-  requireHalted(party.state);
+  requireHalted(db, partyId);
   const impacts = quoteImpacts(
     readMarketRules(party.rulesJson),
     outcomes,
@@ -373,7 +740,7 @@ export function settleGame(
       requireGameRetry(db, partyId, gameId, idempotencyKey, outcomes);
     } else {
       requireUnsettled(game);
-      requireHalted(party.state);
+      requireHalted(db, partyId);
     }
 
     const impacts = quoteImpacts(

@@ -16,7 +16,7 @@ import {
   toggleSettingsPackSelection,
 } from "./content-selection.js";
 import { impactLabels, minorUnits as units } from "./market-format.js";
-import { commandKey } from "./use-command.js";
+import { commandKey, useCommand } from "./use-command.js";
 import "./host-content.css";
 
 type ContentRequest = <Result>(
@@ -244,9 +244,7 @@ export function HostContent({
   refresh,
 }: Readonly<HostContentProps>) {
   const { party } = snapshot;
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
+  const { busy, feedback, setFeedback, runAction: run } = useCommand();
   const [packs, setPacks] = useState<MissionPackVersion[]>([]);
   const [templates, setTemplates] = useState<PartyTemplateVersion[]>([]);
   const [packDraft, setPackDraft] = useState<PackDraft>(() => ({
@@ -300,28 +298,6 @@ export function HostContent({
   useEffect(() => {
     setSettingsSelection(snapshot.settings.missionPacks.map(packKey));
   }, [settingsKey]);
-
-  async function run(action: () => Promise<void>, success?: string) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setFeedback(undefined);
-    try {
-      await action();
-      if (success) setFeedback({ text: success, error: false });
-    } catch (error) {
-      setFeedback({
-        error: true,
-        text:
-          error instanceof Error
-            ? error.message
-            : "Åtgärden kunde inte genomföras.",
-      });
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
 
   function buildPackInput(): MissionPackInput {
     return {

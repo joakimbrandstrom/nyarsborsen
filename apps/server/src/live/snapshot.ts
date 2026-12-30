@@ -213,6 +213,8 @@ export function createSnapshotReader(
       party: finalResults
         ? { ...party, companies: finalResults.companies }
         : party,
+      marketStatus: party.marketStatus,
+      activeActivity: party.marketStatus.activeActivity,
       news: readNews(party.id),
       history: readHistory(party),
       tradeTotals: readTradeTotals(party),

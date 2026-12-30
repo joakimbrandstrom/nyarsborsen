@@ -780,4 +780,73 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 11,
+    sql: `
+      ALTER TABLE games ADD COLUMN started_at TEXT;
+      ALTER TABLE games ADD COLUMN closed_at TEXT;
+      ALTER TABLE games ADD COLUMN cancelled_at TEXT;
+      ALTER TABLE games ADD COLUMN start_key TEXT
+        CHECK (start_key IS NULL OR length(start_key) BETWEEN 1 AND 128);
+      ALTER TABLE games ADD COLUMN start_request_json TEXT
+        CHECK (start_request_json IS NULL OR (
+          json_valid(start_request_json) AND json_type(start_request_json) = 'object'
+        ));
+      ALTER TABLE games ADD COLUMN close_key TEXT
+        CHECK (close_key IS NULL OR length(close_key) BETWEEN 1 AND 128);
+      ALTER TABLE games ADD COLUMN close_request_json TEXT
+        CHECK (close_request_json IS NULL OR (
+          json_valid(close_request_json) AND json_type(close_request_json) = 'object'
+        ));
+      ALTER TABLE games ADD COLUMN cancel_key TEXT
+        CHECK (cancel_key IS NULL OR length(cancel_key) BETWEEN 1 AND 128);
+      ALTER TABLE games ADD COLUMN cancel_request_json TEXT
+        CHECK (cancel_request_json IS NULL OR (
+          json_valid(cancel_request_json) AND json_type(cancel_request_json) = 'object'
+        ));
+
+      CREATE UNIQUE INDEX games_start_key ON games(party_id, start_key)
+        WHERE start_key IS NOT NULL;
+      CREATE UNIQUE INDEX games_close_key ON games(party_id, close_key)
+        WHERE close_key IS NOT NULL;
+      CREATE UNIQUE INDEX games_cancel_key ON games(party_id, cancel_key)
+        WHERE cancel_key IS NOT NULL;
+      CREATE UNIQUE INDEX games_one_active_activity ON games(party_id)
+        WHERE started_at IS NOT NULL
+          AND closed_at IS NULL
+          AND state != 'cancelled';
+
+      CREATE TRIGGER games_lifecycle BEFORE UPDATE OF state ON games
+      WHEN NOT (
+        OLD.state = NEW.state
+        OR (OLD.state = 'announced' AND NEW.state IN ('settled', 'cancelled'))
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'illegal game state transition');
+      END;
+
+      CREATE TRIGGER games_activity_immutable BEFORE UPDATE ON games
+      WHEN OLD.party_id != NEW.party_id
+        OR OLD.id != NEW.id
+        OR OLD.name != NEW.name
+        OR OLD.created_at != NEW.created_at
+        OR (OLD.settled_at IS NOT NULL AND OLD.settled_at IS NOT NEW.settled_at)
+        OR OLD.creation_key IS NOT NEW.creation_key
+        OR (OLD.started_at IS NOT NULL AND OLD.started_at IS NOT NEW.started_at)
+        OR (OLD.start_key IS NOT NULL AND OLD.start_key IS NOT NEW.start_key)
+        OR (OLD.start_request_json IS NOT NULL
+          AND OLD.start_request_json IS NOT NEW.start_request_json)
+        OR (OLD.cancelled_at IS NOT NULL AND OLD.cancelled_at IS NOT NEW.cancelled_at)
+        OR (OLD.cancel_key IS NOT NULL AND OLD.cancel_key IS NOT NEW.cancel_key)
+        OR (OLD.cancel_request_json IS NOT NULL
+          AND OLD.cancel_request_json IS NOT NEW.cancel_request_json)
+        OR (OLD.closed_at IS NOT NULL AND OLD.closed_at IS NOT NEW.closed_at)
+        OR (OLD.close_key IS NOT NULL AND OLD.close_key IS NOT NEW.close_key)
+        OR (OLD.close_request_json IS NOT NULL
+          AND OLD.close_request_json IS NOT NEW.close_request_json)
+      BEGIN
+        SELECT RAISE(ABORT, 'game activity fields are immutable');
+      END;
+    `,
+  },
 ] as const;

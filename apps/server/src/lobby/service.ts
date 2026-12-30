@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   LobbyHost,
   LobbyPlayer,
+  MarketStatusSummary,
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
 import type { PartyTemplateVersion } from "@nyarsborsen/shared";
@@ -14,6 +15,7 @@ import {
   type PartyRepository,
   type SessionRecord,
 } from "../db/repository.js";
+import { readEffectiveMarketState } from "../market/market-state.js";
 import { readMarketRules } from "../market/rules.js";
 import { LobbyError } from "./errors.js";
 import { issueSession } from "./session.js";
@@ -51,10 +53,19 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
     const participantNames = new Map(
       scoped.listParticipants().map(({ id, name }) => [id, name]),
     );
+    const market = readEffectiveMarketState(db, party.id, party.state);
+    const marketStatus: MarketStatusSummary = {
+      state: market.state,
+      tradingOpen: market.tradingOpen,
+      manualHalt: market.manualHalt,
+      activityHalt: market.activityHalt,
+      canReopen: market.canReopen,
+      activeActivity: market.activeActivity,
+    };
     return {
       id: party.id,
       name: party.name,
-      state: party.state,
+      state: market.state,
       rosterLocked: party.rosterLocked,
       revision: party.revision,
       joinCode: party.joinCode,
@@ -70,6 +81,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
           quote,
           quoteRevision,
         })),
+      marketStatus,
     };
   }
 

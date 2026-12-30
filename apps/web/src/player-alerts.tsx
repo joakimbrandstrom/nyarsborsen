@@ -9,17 +9,24 @@ import "./player-alerts.css";
 export function PlayerAlerts({
   snapshot,
   marketLabel,
-}: {
+}: Readonly<{
   snapshot: PlayerSnapshot;
   marketLabel: string;
-}) {
+}>) {
   const [expanded, setExpanded] = useState(false);
   const activeGames = snapshot.announcedGames.slice(-3).reverse();
   const news = snapshot.news.slice(0, 3);
   const latestGame = activeGames[0];
   const latestNews = news[0];
+  const activityHalt =
+    snapshot.party.marketStatus?.activityHalt === true
+      ? snapshot.party.marketStatus.activeActivity
+      : null;
   const showLatestGame =
     latestGame && (!latestNews || latestGame.createdAt >= latestNews.createdAt);
+  const stateLabel = activityHalt
+    ? "Handel pausad – aktivitet pågår"
+    : marketLabel;
 
   function newsText(item: MarketNews): string {
     const winners =
@@ -39,14 +46,14 @@ export function PlayerAlerts({
   return (
     <section className="player-alerts" aria-label="Börshändelser">
       <h2>Börshändelser</h2>
-      <div role="status">
-        <p className="player-alerts-state">{marketLabel}</p>
-        {showLatestGame ? (
-          <p>Aktivitet: {latestGame.name}</p>
-        ) : (
-          latestNews && <p>{newsText(latestNews)}</p>
+      <output>
+        <p className="player-alerts-state">{stateLabel}</p>
+        {activityHalt && <p>Aktivitet pågår: {activityHalt.name}</p>}
+        {!activityHalt && showLatestGame && <p>Aktivitet: {latestGame.name}</p>}
+        {!activityHalt && !showLatestGame && latestNews && (
+          <p>{newsText(latestNews)}</p>
         )}
-      </div>
+      </output>
       {(activeGames.length > 0 || news.length > 0) && (
         <button
           type="button"

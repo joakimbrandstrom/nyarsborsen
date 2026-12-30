@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
+import { readActiveActivity } from "./market-state.js";
 import { readMarketRules } from "./rules.js";
 
 export function requireMarketKey(value: unknown): string {
@@ -68,6 +69,16 @@ export function changeMarketStatus(
       .get(partyId);
     if (!party)
       throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
+
+    const activeActivity =
+      state === "open" ? readActiveActivity(db, partyId) : undefined;
+    if (activeActivity) {
+      throw new LobbyError(
+        409,
+        "activity_active",
+        `Handeln kan inte öppnas medan aktiviteten "${activeActivity.name}" pågår. Avsluta eller avbryt aktiviteten först.`,
+      );
+    }
 
     const allowed =
       state === "open"

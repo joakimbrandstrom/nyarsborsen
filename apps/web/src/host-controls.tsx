@@ -34,7 +34,8 @@ import {
 import { HostOptionalEvents } from "./host-optional-events.js";
 import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
 import { formString } from "./form-value.js";
-import { commandKey } from "./use-command.js";
+import { CompanySelect } from "./company-select.js";
+import { commandKey, useCommand } from "./use-command.js";
 import {
   eventTime,
   formatMinor,
@@ -51,37 +52,12 @@ type Outcome =
 type GameOutcome = { companyId: string; outcome: Outcome; impactBps?: number };
 
 function useHostCommand() {
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error: boolean }>();
-
-  async function run(action: () => Promise<void>, success?: string) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setMessage(undefined);
-    try {
-      await action();
-      if (success) setMessage({ text: success, error: false });
-    } catch (error) {
-      setMessage({
-        error: true,
-        text:
-          error instanceof Error
-            ? error.message
-            : "Åtgärden kunde inte genomföras.",
-      });
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
-
+  const { busy, feedback, runAction } = useCommand();
   return {
     busy,
-    run,
-    feedback: message && (
-      <p role={message.error ? "alert" : "status"}>{message.text}</p>
+    run: runAction,
+    feedback: feedback && (
+      <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>
     ),
   };
 }
@@ -101,6 +77,42 @@ function ControlPanel({
   );
 }
 
+function marketStatusLabel(partyState: HostSnapshot["party"]["state"]): string {
+  if (partyState === "lobby") return "Öppna handeln";
+  if (partyState === "open") return "Pausa handeln";
+  return "Återuppta handeln";
+}
+
+function statusConfirmMessage(
+  partyState: HostSnapshot["party"]["state"],
+  pendingState: "open" | "halted",
+  activityName: string | undefined,
+): string {
+  if (partyState === "lobby") {
+    return "När handeln öppnar låses deltagarlistan och börsreglerna.";
+  }
+  if (pendingState === "halted") {
+    return "Spelarna kan inte handla medan börsen är pausad.";
+  }
+  if (activityName) {
+    return `Handeln kan inte öppnas medan aktiviteten "${activityName}" pågår. Avsluta eller avbryt aktiviteten först.`;
+  }
+  return "Spelarna kan handla till de aktuella kurserna.";
+}
+
+function activityStatusText(game: GameSummary): string {
+  if (game.state === "cancelled") return "Inställd";
+  if (game.activityState === "closed") {
+    return game.state === "settled" ? "Fastställd · Avslutad" : "Avslutad";
+  }
+  if (game.activityState === "active") {
+    return game.state === "settled"
+      ? "Fastställd · Aktivitet pågår"
+      : "Aktivitet pågår";
+  }
+  return game.state === "settled" ? "Fastställd" : "Väntar på resultat";
+}
+
 function StatusControl({
   snapshot,
   request,
@@ -116,12 +128,12 @@ function StatusControl({
     reason?: string;
   }>();
   const next = party.state === "open" ? "halted" : "open";
-  const label =
-    party.state === "lobby"
-      ? "Öppna handeln"
-      : party.state === "open"
-        ? "Pausa handeln"
-        : "Återuppta handeln";
+  const activityHalt =
+    party.marketStatus?.activityHalt === true
+      ? party.marketStatus.activeActivity
+      : null;
+  const label = marketStatusLabel(party.state);
+  const reopenBlocked = next === "open" && Boolean(activityHalt);
   if (party.state === "closed" || party.state === "archived") return null;
 
   function stage(event: FormEvent<HTMLFormElement>) {
@@ -142,16 +154,16 @@ function StatusControl({
       {pending?.from === party.state ? (
         <div className="host-confirm">
           <p>
-            {party.state === "lobby"
-              ? "När handeln öppnar låses deltagarlistan och börsreglerna."
-              : pending.state === "halted"
-                ? "Spelarna kan inte handla medan börsen är pausad."
-                : "Spelarna kan handla till de aktuella kurserna."}
+            {statusConfirmMessage(
+              party.state,
+              pending.state,
+              activityHalt?.name,
+            )}
           </p>
           <div className="lobby-actions">
             <button
               type="button"
-              disabled={!enabled || busy}
+              disabled={!enabled || busy || reopenBlocked}
               onClick={() =>
                 void run(async () => {
                   const { state, idempotencyKey, reason } = pending;
@@ -187,6 +199,7 @@ function StatusControl({
             disabled={
               !enabled ||
               busy ||
+              reopenBlocked ||
               (party.state === "lobby" && snapshot.participants.length === 0)
             }
           >
@@ -196,6 +209,12 @@ function StatusControl({
       )}
       {party.state === "lobby" && snapshot.participants.length === 0 && (
         <p>Minst en deltagare behöver gå med.</p>
+      )}
+      {activityHalt && (
+        <p>
+          Handel pausad – aktivitet pågår: {activityHalt.name}. Avsluta eller
+          avbryt aktiviteten för att kunna öppna handeln igen.
+        </p>
       )}
       {feedback}
     </ControlPanel>
@@ -732,6 +751,7 @@ function ActivityControl(props: HostControlProps) {
     name: string;
     idempotencyKey: string;
   }>();
+  const actionKeys = useRef<Record<string, string>>({});
   const active = party.state !== "closed" && party.state !== "archived";
 
   function create(event: FormEvent<HTMLFormElement>) {
@@ -749,6 +769,21 @@ function ActivityControl(props: HostControlProps) {
     }, "Aktiviteten lades till.");
   }
 
+  function runAction(
+    game: GameSummary,
+    action: "start" | "close" | "cancel",
+    success: string,
+  ) {
+    const path = `games/${encodeURIComponent(game.id)}/${action}`;
+    const key = actionKeys.current[path] ?? commandKey();
+    actionKeys.current[path] = key;
+    void run(async () => {
+      await request(path, { idempotencyKey: key });
+      delete actionKeys.current[path];
+      refresh();
+    }, success);
+  }
+
   return (
     <ControlPanel title="Aktiviteter">
       {active && (
@@ -764,25 +799,81 @@ function ActivityControl(props: HostControlProps) {
       )}
       {feedback}
       <div className="host-activities">
-        {games.map((game) =>
-          game.state === "announced" && party.state === "halted" ? (
-            <GameResults key={game.id} game={game} {...props} />
-          ) : (
-            <p key={game.id}>
-              <strong>{game.name}</strong> ·{" "}
-              {game.state === "settled"
-                ? "Fastställd"
-                : game.state === "cancelled"
-                  ? "Inställd"
-                  : "Väntar på resultat"}
-            </p>
-          ),
-        )}
+        {games.map((game) => {
+          const showResults =
+            game.state === "announced" && party.state === "halted";
+          const canStart =
+            active &&
+            !snapshot.activeActivity &&
+            game.activityState === "announced" &&
+            (party.state === "open" || party.state === "halted");
+          const canClose =
+            active &&
+            game.activityState === "active" &&
+            game.state === "settled";
+          const canCancel =
+            active &&
+            game.state === "announced" &&
+            game.activityState !== "cancelled";
+          return (
+            <div key={game.id} className="host-activity-entry">
+              {showResults ? (
+                <GameResults game={game} {...props} />
+              ) : (
+                <p>
+                  <strong>{game.name}</strong> · {activityStatusText(game)}
+                </p>
+              )}
+              <div className="lobby-actions">
+                {canStart && (
+                  <button
+                    type="button"
+                    disabled={!enabled || busy}
+                    onClick={() =>
+                      runAction(
+                        game,
+                        "start",
+                        "Aktiviteten startade och handeln pausades.",
+                      )
+                    }
+                  >
+                    Starta aktivitet
+                  </button>
+                )}
+                {canClose && (
+                  <button
+                    type="button"
+                    disabled={!enabled || busy}
+                    onClick={() =>
+                      runAction(game, "close", "Aktiviteten avslutades.")
+                    }
+                  >
+                    Avsluta aktivitet
+                  </button>
+                )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    disabled={!enabled || busy}
+                    onClick={() =>
+                      runAction(game, "cancel", "Aktiviteten ställdes in.")
+                    }
+                  >
+                    Avbryt aktivitet
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
       {active &&
         party.state !== "halted" &&
         games.some(({ state }) => state === "announced") && (
-          <p>Pausa handeln innan du registrerar resultat.</p>
+          <p>
+            Starta en aktivitet eller pausa handeln innan du registrerar
+            resultat.
+          </p>
         )}
     </ControlPanel>
   );
@@ -871,17 +962,7 @@ function DividendControl({
       )}
       {active && (
         <form className="lobby-form" onSubmit={preview}>
-          <label>
-            Bolag{" "}
-            <select name="companyId" required defaultValue="">
-              <option value="">Välj bolag</option>
-              {party.companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CompanySelect companies={party.companies} />
           <label>
             Utdelning per aktie (virtuella SEK){" "}
             <input

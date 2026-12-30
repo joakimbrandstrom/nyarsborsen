@@ -100,6 +100,10 @@ export function PlayerMarket({
   const selectedCompany = party.companies.find(
     ({ id }) => id === (ticket ?? draft)?.companyId,
   );
+  const activityHalt =
+    party.marketStatus?.activityHalt === true
+      ? party.marketStatus.activeActivity
+      : null;
   const canTrade = phase === "connected" && party.state === "open";
   const quoteChanged =
     preview !== null && !matchesTradeQuote(preview, selectedCompany);
@@ -293,7 +297,15 @@ export function PlayerMarket({
         {party.state === "lobby" && (
           <p>Handeln öppnar när värden startar börsen.</p>
         )}
-        {party.state === "halted" && <p>Handeln är pausad.</p>}
+        {party.state === "halted" &&
+          (activityHalt ? (
+            <>
+              <p>Handel pausad – aktivitet pågår</p>
+              <p>Aktivitet: {activityHalt.name}</p>
+            </>
+          ) : (
+            <p>Handeln är pausad.</p>
+          ))}
         {(party.state === "closed" || party.state === "archived") && (
           <p>Handeln är stängd.</p>
         )}

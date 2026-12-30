@@ -17,10 +17,14 @@ advantages.
 
 The player view shows in-app updates for the market state, announced activities
 and recent public events, including the host-recorded first-place winner or
-shared winners of settled activities. Updates are visible while the app is
-open; they are not background push notifications. The ordinary player view
-does not offer a one-tap party switch. A player can reset an unavailable
-session after confirmation; the host retains the party-switch control.
+shared winners of settled activities. While an activity is active, the TV and
+player views immediately show the Swedish status "Handel pausad – aktivitet
+pågår" together with the public activity name where available, and buy/sell
+controls are disabled with clear feedback until the halt is released. Updates
+are visible while the app is open; they are not background push notifications.
+The ordinary player view does not offer a one-tap party switch. A player can
+reset an unavailable session after confirmation; the host retains the
+party-switch control.
 
 ## Default rules (configurable before market opening)
 - Each participant is the CEO of one company, initialized at 100.00 virtual
@@ -65,9 +69,16 @@ session after confirmation; the host retains the party-switch control.
   company together with its CEO name. Show shared ties rather than arbitrary
   tiebreaks.
 - Net value = virtual cash plus sum(quantity × final official share quote).
-- Trading is open between games. The host can freeze trading before the
-  performance outcomes become known and keep it frozen through settlement;
-  close the exchange permanently for final standings. Public news displays
+- Trading is open between activities. Starting an activity automatically
+  halts trading in the same committed state transition, so players cannot trade
+  on information obtained during the activity; the halt stays in place through
+  result entry, preview and settlement. Closing a settled activity or
+  cancelling it removes the activity halt and reopens trading only when it was
+  open before the activity and no independent manual halt remains. The host
+  can still pause or reopen trading manually between activities, but a manual
+  reopen is rejected while an activity is active. A permanently closed exchange
+  never reopens, and manual halts are never overridden by closing an activity.
+  Only one activity can be active per party. Public news displays
   already-committed changes, not preview data.
 - The public board shows cumulative shares bought and sold per company since
   the party began while trading is open or halted, without publishing the names
@@ -86,11 +97,14 @@ session after confirmation; the host retains the party-switch control.
    parties. Once the market opens, rules and party settings are locked.
 2. Players join by scanning a TV QR code, choose company names; names must be
    unique within a session. Host can lock the roster and open the market.
-3. Guests invest in others between activities; host announces a real-world
-   game, freezes the market before outcomes, records results and chooses the
-   activity difficulty on the fly, previews the scaled effects, confirms all
-   changes atomically, and then can reopen trading. Committed results keep the
-   effects that were settled.
+3. Guests invest in others between activities. The host can prepare an
+   upcoming activity while trading remains open, then start it to atomically
+   halt trading. The host records results, chooses the activity difficulty on
+   the fly, previews the scaled effects and confirms all changes atomically
+   while trading remains halted throughout. After confirming the results the
+   host closes the activity (or cancels it explicitly) to release the activity
+   halt and reopen trading only if it was open before the activity and no
+   manual halt remains. Committed results keep the effects that were settled.
 4. Players receive private missions and submit claims. Host approves, rejects
    or records an exposure. Mission status is private; only the approved
    resulting price event is public unless the host explicitly reveals it.
@@ -124,8 +138,11 @@ players. Existing party rule JSON without these settings is read as disabled.
   (active, settled, cancelled or skipped); it is never shown to other players
   or in public snapshots.
 - Trading halt: the host can explicitly pause or reopen trading with a visible
-  reason and public news; trades are blocked while paused. Price-changing
-  optional events are only settled while trading is halted.
+  reason and public news; trades are blocked while paused. An active activity
+  also halts trading automatically and independently of manual holds. A manual
+  reopen is rejected while an activity is active, and closing an activity never
+  clears a manual halt or a permanently closed market. Price-changing optional
+  events are only settled while trading is halted.
 - Press conference: a 30-second company pitch with a visible countdown timer
   for the host, selected company, TV and players.
 - Temporary alliance/duel: voluntary templates between at least two companies.
@@ -207,7 +224,9 @@ as virtual; code/docs in English.
 
 ## Success criteria
 A complete rehearsal with simulated players, a TV browser, and host:
-join -> trade -> halt -> record a physical game -> settle -> reopen -> private
-mission approval -> price/news/portfolio updates -> close -> show awards.
-No duplicate settlement, negative cash, overselling, leaked private missions,
-or trades during a halt. A reload or restart preserves the market.
+join -> trade -> start an activity (automatic halt) -> record and settle a
+physical game -> close the activity (automatic reopen only when safe) ->
+private mission approval -> price/news/portfolio updates -> close -> show
+awards. No duplicate settlement, negative cash, overselling, leaked private
+missions, or trades during a halt or active activity. A reload or restart
+preserves the market, the active activity halt and its public status.
