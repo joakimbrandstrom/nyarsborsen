@@ -13,6 +13,7 @@ import { LobbyError } from "../lobby/errors.js";
 import { requireFields } from "../lobby/validation.js";
 import { createStandingsReader } from "../trading/standings.js";
 import { readActiveActivity } from "./market-state.js";
+import { requireRevision } from "./command-helpers.js";
 import { requireMarketKey } from "./status.js";
 
 function highestGrowth(companies: readonly PublicCompany[]): string[] {
@@ -166,19 +167,9 @@ export function createClosingService(db: DatabaseSync) {
 
   return {
     close(scoped: PartyRepository, input: unknown): FinalResults {
-      const { expectedRevision, idempotencyKey } = requireFields(input);
-      if (
-        typeof expectedRevision !== "number" ||
-        !Number.isSafeInteger(expectedRevision) ||
-        expectedRevision < 0
-      ) {
-        throw new LobbyError(
-          400,
-          "invalid_revision",
-          "Bekräftelsen saknar en giltig börsrevision.",
-        );
-      }
-      const key = requireMarketKey(idempotencyKey);
+      const values = requireFields(input);
+      const expectedRevision = requireRevision(values.expectedRevision);
+      const key = requireMarketKey(values.idempotencyKey);
 
       return transaction(db, () => {
         const party = requireParty(scoped);

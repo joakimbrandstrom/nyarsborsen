@@ -39,3 +39,14 @@ export function requireReferenceId(
   }
   return value;
 }
+
+export function requireRevision(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new LobbyError(
+      400,
+      "invalid_revision",
+      "Bekräftelsen saknar en giltig börsrevision.",
+    );
+  }
+  return value;
+}
