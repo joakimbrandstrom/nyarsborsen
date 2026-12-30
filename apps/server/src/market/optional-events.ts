@@ -21,6 +21,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
+import { optionalReason, optionalRevision, clip } from "./command-helpers.js";
 import { applyQuoteEventInTransaction, previewQuoteChanges } from "./events.js";
 import { readMarketRules } from "./rules.js";
 
@@ -235,18 +236,6 @@ function requireKey(value: unknown): string {
   return value;
 }
 
-function optionalRevision(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new LobbyError(
-      400,
-      "invalid_revision",
-      "Förhandsgranska evenemanget innan du bekräftar.",
-    );
-  }
-  return value;
-}
-
 function requireSettlementRevision(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new LobbyError(
@@ -256,17 +245,6 @@ function requireSettlementRevision(value: unknown): number {
     );
   }
   return value;
-}
-
-function optionalReason(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value === "string" && value.trim() === "") return undefined;
-  return requireName(value, 240, "Anledningen");
-}
-
-function clip(value: string, limit: number): string {
-  const normalized = value.normalize("NFC").trim().replace(/\s+/gu, " ");
-  return [...normalized].slice(0, limit).join("");
 }
 
 function insiderLaunchReason(): string {

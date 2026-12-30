@@ -19,7 +19,9 @@ function commandKey() {
   ).join("");
 }
 
-function MeetingResultText({ meeting }: { meeting: PlayerShareholderMeeting }) {
+function MeetingResultText({
+  meeting,
+}: Readonly<{ meeting: PlayerShareholderMeeting }>) {
   if (meeting.state === "closed" && meeting.result) {
     return (
       <p className="shareholder-meeting-result">
@@ -46,12 +48,12 @@ function PlayerMeetingCard({
   enabled,
   request,
   refresh,
-}: {
+}: Readonly<{
   meeting: PlayerShareholderMeeting;
   enabled: boolean;
   request: PlayerMeetingRequest;
   refresh: () => void;
-}) {
+}>) {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
@@ -250,12 +252,12 @@ export function PlayerShareholderMeetings({
   enabled,
   request,
   refresh,
-}: {
+}: Readonly<{
   snapshot: PlayerSnapshot;
   enabled: boolean;
   request: PlayerMeetingRequest;
   refresh: () => void;
-}) {
+}>) {
   const { party, shareholderMeetings } = snapshot;
   if (
     !party.marketRules.optionalEvents.general_meeting ||

@@ -73,7 +73,7 @@ function readRules(form: FormData): MarketRules {
   };
 }
 
-function RuleInputs({ rules }: { rules: MarketRules }) {
+function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
   return (
     <>
       <div className="host-grid">
@@ -111,7 +111,7 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
           />
         </label>
         <label>
-          Mallens nedre gräns (procent)
+          Mallens nedre gräns (procent){" "}
           <input
             name="templateMinImpactBps"
             type="number"
@@ -123,7 +123,7 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
           />
         </label>
         <label>
-          Mallens övre gräns (procent)
+          Mallens övre gräns (procent){" "}
           <input
             name="templateMaxImpactBps"
             type="number"
@@ -556,7 +556,7 @@ export function HostContent({
           }}
         >
           <label>
-            Paketets id (gemener, bindestreck)
+            Paketets id (gemener, bindestreck){" "}
             <input
               value={packDraft.packId}
               onChange={(event) =>
@@ -588,7 +588,7 @@ export function HostContent({
             {packDraft.missions.map((mission, index) => (
               <div className="host-mission-edit" key={index}>
                 <label>
-                  Id
+                  Id{" "}
                   <input
                     value={mission.id}
                     onChange={(event) =>
@@ -773,7 +773,7 @@ export function HostContent({
           }}
         >
           <label>
-            Mallens id (gemener, bindestreck)
+            Mallens id (gemener, bindestreck){" "}
             <input
               value={templateMeta.templateId}
               onChange={(event) =>
@@ -787,7 +787,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Mallens namn
+            Mallens namn{" "}
             <input
               value={templateMeta.name}
               onChange={(event) =>
@@ -872,7 +872,7 @@ export function HostContent({
         <summary>Importera och exportera</summary>
         <div className="lobby-form">
           <label>
-            Typ av innehåll
+            Typ av innehåll{" "}
             <select
               value={importKind}
               onChange={(event) =>
@@ -895,7 +895,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Importerad JSON
+            Importerad JSON{" "}
             <textarea
               value={importText}
               onChange={(event) => setImportText(event.currentTarget.value)}

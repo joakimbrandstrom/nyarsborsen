@@ -34,6 +34,7 @@ import {
 } from "./dividend-input.js";
 import { HostOptionalEvents } from "./host-optional-events.js";
 import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
+import { formString } from "./form-value.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -398,9 +399,9 @@ function RuleControl({
           </ul>
           <p>
             Valfria evenemang:{" "}
-            {OPTIONAL_EVENT_SETTING_KEYS.filter(
+            {OPTIONAL_EVENT_SETTING_KEYS.some(
               (key) => rules.optionalEvents[key],
-            ).length > 0
+            )
               ? OPTIONAL_EVENT_SETTING_KEYS.filter(
                   (key) => rules.optionalEvents[key],
                 )
@@ -837,9 +838,9 @@ function DividendControl({
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const companyId = String(form.get("companyId") ?? "").trim();
+    const companyId = formString(form, "companyId").trim();
     const amountPerShare = parseDividendAmount(
-      String(form.get("amountPerShare") ?? ""),
+      formString(form, "amountPerShare"),
     );
     void run(async () => {
       if (!companyId) throw new Error("Välj ett bolag för utdelningen.");
@@ -1045,9 +1046,9 @@ function CorrectionControl({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const sourceId = String(form.get("sourceId") ?? "");
+    const sourceId = formString(form, "sourceId");
     const input: Correction = {
-      reason: String(form.get("reason") ?? "").trim(),
+      reason: formString(form, "reason").trim(),
       sourceId: sourceId || undefined,
       changes: [
         {

@@ -8,11 +8,11 @@ export function PublicShareholderMeetings({
   meetings,
   companies,
   className = "",
-}: {
+}: Readonly<{
   meetings: readonly PublicShareholderMeeting[];
   companies: readonly { id: string; name: string }[];
   className?: string;
-}) {
+}>) {
   const open = meetings.filter(({ state }) => state === "open");
   const latestClosed = meetings.find(({ state }) => state === "closed");
   const visible = latestClosed ? [...open, latestClosed] : open;

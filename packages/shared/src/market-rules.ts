@@ -160,16 +160,13 @@ function validateOptionalEventSettings(value: unknown): OptionalEventSettings {
   const current = OPTIONAL_EVENT_SETTING_KEYS.every((key) =>
     Object.hasOwn(values, key),
   );
-  const requiredKeys =
-    keys.length === OPTIONAL_EVENT_SETTING_KEYS.length && current
-      ? OPTIONAL_EVENT_SETTING_KEYS
-      : keys.length === legacyOptionalEventSettingKeys.length && legacy
-        ? legacyOptionalEventSettingKeys
-        : undefined;
-  if (
-    !requiredKeys ||
-    !requiredKeys.every((key) => typeof values[key] === "boolean")
-  ) {
+  let requiredKeys: readonly string[] | undefined;
+  if (keys.length === OPTIONAL_EVENT_SETTING_KEYS.length && current) {
+    requiredKeys = OPTIONAL_EVENT_SETTING_KEYS;
+  } else if (keys.length === legacyOptionalEventSettingKeys.length && legacy) {
+    requiredKeys = legacyOptionalEventSettingKeys;
+  }
+  if (!requiredKeys?.every((key) => typeof values[key] === "boolean")) {
     throw new RangeError("Invalid optional event settings");
   }
   return {
