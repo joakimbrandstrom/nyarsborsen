@@ -29,6 +29,7 @@ import type {
   PlayerShareholderMeeting,
   PublicShareholderMeeting,
 } from "./shareholder-meetings.js";
+import type { HostReporterState, PublicReporterState } from "./reporter.js";
 
 export interface RevisionNotice {
   revision: number;
@@ -231,6 +232,8 @@ export interface PublicSnapshot {
   finalResults: FinalResults | null;
   /** Host-authorized public join link to the next game, if one exists and is shared. */
   nextGame: NextGameLink | null;
+  /** Optional market reporter messages and bounded reconnect history. */
+  reporter: PublicReporterState;
 }
 
 export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
@@ -244,7 +247,7 @@ export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
 
 export interface HostSnapshot extends Omit<
   PublicSnapshot,
-  "optionalEvents" | "shareholderMeetings" | "nextGame"
+  "optionalEvents" | "shareholderMeetings" | "nextGame" | "reporter"
 > {
   participants: LobbyHost["participants"];
   settings: LobbyHost["settings"];
@@ -255,4 +258,5 @@ export interface HostSnapshot extends Omit<
   missions: HostMission[];
   optionalEvents: HostOptionalEvent[];
   shareholderMeetings: HostShareholderMeeting[];
+  reporter: HostReporterState;
 }

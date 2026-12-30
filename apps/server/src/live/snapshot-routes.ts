@@ -1,17 +1,12 @@
-import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
-import type { createLobby } from "../lobby/service.js";
-import { createSnapshotReader } from "./snapshot.js";
+import type { createSnapshotReader } from "./snapshot.js";
 
 type PartyRoute = { Params: { partyId: string } };
 
 export function registerSnapshotRoutes(
   app: FastifyInstance,
-  db: DatabaseSync,
-  lobby: ReturnType<typeof createLobby>,
+  snapshots: ReturnType<typeof createSnapshotReader>,
 ): void {
-  const snapshots = createSnapshotReader(db, lobby);
-
   app.get<PartyRoute>("/:partyId/snapshot/public", ({ params }) =>
     snapshots.public(params.partyId),
   );

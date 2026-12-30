@@ -24,7 +24,8 @@ against a temporary SQLite database, and create host, TV and fictional player
 views. They exercise joining, trading, starting an activity with its automatic
 trading halt, activity result settlement, closing or cancelling the activity
 with safe reopen, manual halts, private mission approval, refresh, closing,
-awards and server restart recovery. A dedicated scenario also exercises
+awards, host reporter controls with the dismissible reduced-motion TV overlay
+in no-LLM mode, and server restart recovery. A dedicated scenario also exercises
 close -> start new game -> adjust rules -> join the next game from the old
 views -> open -> server restart while checking that both games and their saved
 sessions remain separate. The suite also checks mobile/TV horizontal overflow,
@@ -119,11 +120,40 @@ The test owns and removes its temporary database directory.
     remain reachable with separate saved sessions, that the host can still
     reach the new lobby, and that the old TV/player next-game link visibility
     survives the restart.
-11. Check the host and player views at phone width and the TV view at the
+11. Optional market reporter (exercise the no-LLM mode by leaving all
+    `REPORTER_LLM_*` variables unset, then repeat if a local OpenAI-compatible
+    model is configured). In the host view, confirm **"Börsreportern"** starts
+    disabled. Enable it, choose a short frequency (for example 1–2 minutes),
+    enable quiet mode and confirm no automatic report appears after the interval
+    and while the market is in the lobby, halted/active result entry or closed
+    award ceremony. Turn quiet mode off, open the market, trigger a report with
+    **"Skicka rapport nu"**, and confirm the TV shows the lower-third overlay
+    with a grounded Swedish headline, report and public company/market change,
+    readable at 16:9 without horizontal overflow. Confirm a second trigger
+    during the cooldown is rejected, trigger again after the cooldown, and
+    confirm the TV's **"Dölj rapport"** button and the host's **"Dölj aktuell
+    rapport"** button each hide the overlay. Confirm repetitive or burst
+    triggers do not queue, multiple TV connections show the same report without
+    duplicate generation, and reconnecting a TV during the display window
+    recovers the active report from bounded snapshot history. Trigger a game
+    result or price movement after closing an activity and confirm an event
+    report appears once, while prices, standings and awards are unchanged by
+    the reporter. Restart the server and confirm the reporter resets to
+    disabled defaults and clears its in-memory settings, history, dismissals,
+    trigger receipts and scheduling state while game state remains intact. If testing a local model,
+    verify `REPORTER_LLM_BASE_URL`/`REPORTER_LLM_MODEL` validation, bounded
+    timeout, fallback when the model endpoint is stopped or returns invalid
+    text, and that no `REPORTER_LLM_API_KEY` appears in browser traffic,
+    snapshots or logs. Treat `REPORTER_LLM_BASE_URL` as trusted operator
+    configuration and point it only at a local endpoint you control; only
+    public committed facts (including public news reasons) are sent, and
+    numeric grounding is a global fact-set check rather than per-company
+    attribution.
+12. Check the host and player views at phone width and the TV view at the
     display's actual resolution. Use keyboard-only navigation, verify visible
     focus, readable zoomed text, labeled controls and meaningful QR alternative
     text. The automated test is a smoke check, not a full WCAG audit.
-12. Record the browser/device, app commit, rehearsal date, failures and follow-up
+13. Record the browser/device, app commit, rehearsal date, failures and follow-up
     actions. Do not mark the release ready while a P0 acceptance check fails.
 
 Note: the TV board's "Värd" link opens the host view directly by design. Host

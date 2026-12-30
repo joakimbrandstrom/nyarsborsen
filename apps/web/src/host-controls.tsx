@@ -37,6 +37,7 @@ import {
   parseDividendAmount,
 } from "./dividend-input.js";
 import { HostOptionalEvents } from "./host-optional-events.js";
+import { HostReporter } from "./host-reporter.js";
 import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
 import { formString } from "./form-value.js";
 import { CompanySelect } from "./company-select.js";
@@ -354,7 +355,7 @@ function RestartControl({
   refresh,
   enabled,
   onNewGame,
-}: HostControlProps) {
+}: Readonly<HostControlProps>) {
   const { party, nextGame } = snapshot;
   const { busy, run, feedback } = useHostCommand();
   const [pending, setPending] = useState<{
@@ -411,7 +412,7 @@ function RestartControl({
             oförändrade.
           </p>
           <label>
-            Namn på nytt sällskap
+            Namn på nytt sällskap{" "}
             <input
               value={pending.name}
               maxLength={80}
@@ -441,9 +442,9 @@ function RestartControl({
             vyer
           </label>
           {isStale && (
-            <p role="status">
+            <output>
               Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
-            </p>
+            </output>
           )}
           <div className="lobby-actions">
             <button
@@ -1546,21 +1547,28 @@ function CorrectionControl({
 }
 
 export interface HostControlProps {
-  snapshot: HostSnapshot;
-  enabled: boolean;
-  request: HostRequest;
-  refresh: () => void;
-  onNewGame: (snapshot: LobbyHost, token: string) => void;
+  readonly snapshot: HostSnapshot;
+  readonly enabled: boolean;
+  readonly request: HostRequest;
+  readonly refresh: () => void;
+  readonly onNewGame: (snapshot: LobbyHost, token: string) => void;
 }
 
-export function HostControls(props: HostControlProps) {
+export function HostControls(props: Readonly<HostControlProps>) {
   const { news, party } = props.snapshot;
+  const { onNewGame } = props;
   return (
     <div className="lobby-stack host-controls">
       <StatusControl {...props} />
       <ClosingControl {...props} />
-      <RestartControl {...props} />
+      <RestartControl {...props} onNewGame={onNewGame} />
       <ActivityControl {...props} />
+      <HostReporter
+        snapshot={props.snapshot}
+        enabled={props.enabled}
+        request={props.request}
+        refresh={props.refresh}
+      />
       <DividendControl {...props} />
       <HostOptionalEvents {...props} />
       <HostShareholderMeetings {...props} />

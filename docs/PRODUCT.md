@@ -212,6 +212,26 @@ the company, challenge template and state on the TV and host/player views;
 players see only their own eligibility and private vote, and aggregate results
 appear after the host closes the meeting.
 
+## Optional market reporter
+
+The host can enable an optional fictional market reporter per party, refine
+its randomized cadence (default 3–8 minutes), enable quiet mode, trigger a
+report manually and dismiss the active report. The TV shows brief, witty,
+good-natured Swedish news flashes as an animated, dismissible lower-third
+overlay that returns to the normal exchange view, works without audio and
+respects reduced motion. Reports are generated only from committed public facts
+of the current party and never expose private mission content, unapproved
+claims, individual investor holdings/trades, credentials or guest identities.
+Automatic interruptions are suppressed during lobby/join, active result entry or
+reveal, award ceremony/closed market and quiet mode, with a cooldown to avoid
+bursts. The reporter has no authority to trade, change quotes, approve missions,
+control the host panel or mutate game state, and scheduling or inference
+failures never block trading, settlement, game progress or awards. External
+inference is disabled by default; without it, or whenever a model fails or
+produces invalid or unsafe text, a deterministic Swedish template assembled
+from public facts is used. Host settings and bounded history are server-side
+in-memory state and reset to disabled defaults on server restart.
+
 The host can launch, cancel, skip or settle optional events without affecting
 unrelated results. Every command is transactional and idempotent: retrying a
 command with the same key and input returns the original receipt, while a

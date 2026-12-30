@@ -8,8 +8,12 @@ import {
 } from "../content/store.js";
 import { registerRevisionStream } from "../live/revisions.js";
 import { registerSnapshotRoutes } from "../live/snapshot-routes.js";
+import { createSnapshotReader } from "../live/snapshot.js";
 import { registerMarketRoutes } from "../market/routes.js";
 import { registerMissionRoutes } from "../missions/routes.js";
+import type { ReporterRuntimeConfig } from "../reporter/config.js";
+import { registerReporterRoutes } from "../reporter/routes.js";
+import { createReporterService } from "../reporter/service.js";
 import { registerTradingRoutes } from "../trading/routes.js";
 import { LobbyError } from "./errors.js";
 import { registerRateLimit, type RateLimitConfig } from "./rate-limit.js";
@@ -35,12 +39,31 @@ export function registerLobbyRoutes(
   db: DatabaseSync,
   config: LobbyConfig,
   rateLimitConfig: RateLimitConfig,
+  reporterConfig?: ReporterRuntimeConfig,
 ) {
   const defaultBaseUrl = requirePublicBaseUrl(
     config.publicBaseUrl ?? "http://127.0.0.1:3000",
   );
   const lobby = createLobby(db, defaultBaseUrl);
   const scope = (partyId: string) => lobby.repository.forParty(partyId);
+  const snapshotHolder: {
+    reader?: ReturnType<typeof createSnapshotReader>;
+  } = {};
+  const reporter = createReporterService({
+    db,
+    config: reporterConfig,
+    readSnapshot: (partyId) => {
+      if (!snapshotHolder.reader) {
+        throw new Error("Snapshot reader is not ready");
+      }
+      return snapshotHolder.reader.public(partyId);
+    },
+  });
+  const snapshotReader = createSnapshotReader(db, lobby, reporter);
+  snapshotHolder.reader = snapshotReader;
+  app.addHook("preClose", () => {
+    reporter.stop();
+  });
 
   app.addHook("onRequest", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -71,7 +94,8 @@ export function registerLobbyRoutes(
   registerTradingRoutes(app, db, lobby.repository);
   registerMissionRoutes(app, db, lobby.repository);
   registerMarketRoutes(app, db, lobby.repository);
-  registerSnapshotRoutes(app, db, lobby);
+  registerSnapshotRoutes(app, snapshotReader);
+  registerReporterRoutes(app, lobby.repository, reporter);
   registerRevisionStream(app, db);
 
   app.post("/", { prefixTrailingSlash: "no-slash" }, (request, reply) => {
