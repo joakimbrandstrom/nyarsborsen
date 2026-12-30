@@ -21,15 +21,26 @@ export interface OptionalEventSettings {
   press_conference: boolean;
   duel: boolean;
   alliance: boolean;
+  general_meeting: boolean;
 }
 
-export const OPTIONAL_EVENT_SETTING_KEYS = OPTIONAL_EVENT_TYPES;
+export const OPTIONAL_EVENT_SETTING_KEYS = [
+  "insider",
+  "press_conference",
+  "duel",
+  "alliance",
+  "general_meeting",
+] as const;
+
+export type OptionalEventSettingKey =
+  (typeof OPTIONAL_EVENT_SETTING_KEYS)[number];
 
 export const DEFAULT_OPTIONAL_EVENT_SETTINGS = Object.freeze({
   insider: false,
   press_conference: false,
   duel: false,
   alliance: false,
+  general_meeting: false,
 }) satisfies OptionalEventSettings;
 
 export function isOptionalEventType(
@@ -40,6 +51,14 @@ export function isOptionalEventType(
     (OPTIONAL_EVENT_TYPES as readonly string[]).includes(value)
   );
 }
+
+export const OPTIONAL_EVENT_SETTING_LABELS = Object.freeze({
+  insider: "Insiderinformation",
+  press_conference: "Presskonferens",
+  duel: "Duell",
+  alliance: "Allians",
+  general_meeting: "Aktieägarstämma",
+}) satisfies Record<OptionalEventSettingKey, string>;
 
 export const ACTIVITY_CATEGORIES = [
   { id: "physical", label: "Fysisk aktivitet" },

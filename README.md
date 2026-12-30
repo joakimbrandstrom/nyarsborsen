@@ -143,6 +143,22 @@ then settles the payout once into the virtual cash ledger. Both optional
 events and dividends stay off by default, and dividend actions are unavailable
 after market close.
 
+Opt-in shareholder meetings (`optionalEvents.general_meeting`, disabled by
+default and compatible with older rule JSON) let the host launch a safe,
+voluntary and alcohol-free company challenge. A launch snapshots eligible
+shareholders with positive holdings in the target company, excluding the target
+company's owner, and requires at least two eligible shareholders (zero or one
+is rejected with a Swedish 409 error). Each eligible shareholder gets one
+private vote; duplicate and ineligible votes are rejected. The target company's
+owner can decline without penalty, the host can cancel or close the vote, and
+only the aggregate result is revealed after close. A meeting is approved only
+when yes votes strictly outnumber no votes; tie votes are not approved and zero
+votes are allowed. Individual identities and choices are never projected, but
+small electorates and turnout timing can still allow participants to infer
+voting patterns. Voting never changes quotes or creates market events; the host
+records any actual outcome separately, and recording that outcome never changes
+quotes.
+
 ## Party lobby
 
 Set `HOST_SECRET` to a strong passphrase you choose before starting the server.

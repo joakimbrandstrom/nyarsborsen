@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import { PublicOptionalEvents } from "./optional-event-board.js";
 import { partyParamFrom } from "./party-param.js";
+import { PublicShareholderMeetings } from "./shareholder-meeting-board.js";
 import {
   companyAwardWinners,
   companyCeoName,
@@ -452,6 +453,11 @@ function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
       <div className="tv-exchange-side">
         <PublicOptionalEvents
           events={snapshot.optionalEvents}
+          companies={party.companies}
+          className="tv-optional-events"
+        />
+        <PublicShareholderMeetings
+          meetings={snapshot.shareholderMeetings}
           companies={party.companies}
           className="tv-optional-events"
         />

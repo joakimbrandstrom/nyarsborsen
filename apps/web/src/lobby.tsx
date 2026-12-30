@@ -26,6 +26,7 @@ import {
 import { PlayerAlerts } from "./player-alerts.js";
 import { PlayerMarket } from "./player-market.js";
 import { PlayerMissionsPanel } from "./player-missions.js";
+import { PlayerShareholderMeetings } from "./player-shareholder-meetings.js";
 
 const parties = "/api/parties";
 
@@ -567,7 +568,7 @@ export function HostLobby() {
               </small>
             </label>
             <label>
-              Mall (valfri)
+              Mall (valfri){" "}
               <select name="template" defaultValue="">
                 <option value="">Ingen mall</option>
                 {templates.map((template) => (
@@ -695,6 +696,15 @@ export function PlayerLobby() {
           />
         )}
         {live.snapshot && <InsiderTipsPanel tips={live.snapshot.insiderTips} />}
+        {live.snapshot && (
+          <PlayerShareholderMeetings
+            key={`player-shareholder-meetings:${session.partyId}.${live.snapshot.player.id}`}
+            snapshot={live.snapshot}
+            enabled={live.phase === "connected"}
+            refresh={live.refresh}
+            request={forSession(session)}
+          />
+        )}
         <section className="lobby-panel">
           <h2>{data.party.name}</h2>
           <p>

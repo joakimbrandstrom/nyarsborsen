@@ -1,8 +1,7 @@
 import {
   MARKET_IMPACT_KEYS,
-  OPTIONAL_EVENT_TEMPLATES,
-  OPTIONAL_EVENT_TYPES,
-  type MarketImpact,
+  OPTIONAL_EVENT_SETTING_KEYS,
+  OPTIONAL_EVENT_SETTING_LABELS,
   type MarketRules,
   type MissionPackInput,
   type MissionPackVersion,
@@ -16,6 +15,8 @@ import {
   settingsPackChoices,
   toggleSettingsPackSelection,
 } from "./content-selection.js";
+import { impactLabels, minorUnits as units } from "./market-format.js";
+import { commandKey } from "./use-command.js";
 import "./host-content.css";
 
 type ContentRequest = <Result>(
@@ -32,23 +33,8 @@ interface HostContentProps {
   refresh: () => void;
 }
 
-type MissionDraft = { id: string; content: string };
+type MissionDraft = { rowId: string; id: string; content: string };
 type PackDraft = { packId: string; name: string; missions: MissionDraft[] };
-
-const impactLabels: Record<MarketImpact, string> = {
-  first: "Förstaplats",
-  second: "Andraplats",
-  last: "Sistaplats",
-  personal_record: "Personligt rekord",
-  duel: "Duellvinst",
-  mission_approved: "Godkänt uppdrag",
-  mission_exposed: "Avslöjat uppdrag",
-};
-
-const units = new Intl.NumberFormat("sv-SE", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function readRules(form: FormData): MarketRules {
   const minor = (name: string) => Math.round(Number(form.get(name)) * 100);
@@ -68,16 +54,17 @@ function readRules(form: FormData): MarketRules {
       press_conference: form.has("templateOptionalEvent:press_conference"),
       duel: form.has("templateOptionalEvent:duel"),
       alliance: form.has("templateOptionalEvent:alliance"),
+      general_meeting: form.has("templateOptionalEvent:general_meeting"),
     },
   };
 }
 
-function RuleInputs({ rules }: { rules: MarketRules }) {
+function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
   return (
     <>
       <div className="host-grid">
         <label>
-          Mallens startkurs (virtuella SEK)
+          Mallens startkurs (virtuella SEK){" "}
           <input
             name="templateInitialQuote"
             type="number"
@@ -88,7 +75,7 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
           />
         </label>
         <label>
-          Mallens startkassa (virtuella SEK)
+          Mallens startkassa (virtuella SEK){" "}
           <input
             name="templateInitialCash"
             type="number"
@@ -99,7 +86,7 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
           />
         </label>
         <label>
-          Mallens kursgolv (virtuella SEK)
+          Mallens kursgolv (virtuella SEK){" "}
           <input
             name="templateFloor"
             type="number"
@@ -110,7 +97,7 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
           />
         </label>
         <label>
-          Mallens nedre gräns (procent)
+          Mallens nedre gräns (procent){" "}
           <input
             name="templateMinImpactBps"
             type="number"
@@ -122,7 +109,7 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
           />
         </label>
         <label>
-          Mallens övre gräns (procent)
+          Mallens övre gräns (procent){" "}
           <input
             name="templateMaxImpactBps"
             type="number"
@@ -171,14 +158,14 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
       </fieldset>
       <fieldset>
         <legend>Mallens valfria evenemang (avstängda som standard)</legend>
-        {OPTIONAL_EVENT_TYPES.map((type) => (
-          <label key={type} className="host-check">
+        {OPTIONAL_EVENT_SETTING_KEYS.map((key) => (
+          <label key={key} className="host-check">
             <input
-              name={`templateOptionalEvent:${type}`}
+              name={`templateOptionalEvent:${key}`}
               type="checkbox"
-              defaultChecked={rules.optionalEvents[type]}
+              defaultChecked={rules.optionalEvents[key]}
             />{" "}
-            Mallens evenemangsval: {type}
+            Mallens evenemangsval: {OPTIONAL_EVENT_SETTING_LABELS[key]}
           </label>
         ))}
       </fieldset>
@@ -188,9 +175,7 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
 
 function TemplatePreview({
   template,
-}: {
-  template: PartyTemplateInput | PartyTemplateVersion;
-}) {
+}: Readonly<{ template: PartyTemplateInput | PartyTemplateVersion }>) {
   return (
     <div className="host-confirm">
       <h3>Förhandsgranskning av mall</h3>
@@ -223,13 +208,13 @@ function TemplatePreview({
       </ul>
       <p>
         Valfria evenemang:{" "}
-        {OPTIONAL_EVENT_TYPES.filter(
-          (type) => template.marketRules.optionalEvents[type],
-        ).length > 0
-          ? OPTIONAL_EVENT_TYPES.filter(
-              (type) => template.marketRules.optionalEvents[type],
+        {OPTIONAL_EVENT_SETTING_KEYS.some(
+          (key) => template.marketRules.optionalEvents[key],
+        )
+          ? OPTIONAL_EVENT_SETTING_KEYS.filter(
+              (key) => template.marketRules.optionalEvents[key],
             )
-              .map((type) => OPTIONAL_EVENT_TEMPLATES[type].label)
+              .map((key) => OPTIONAL_EVENT_SETTING_LABELS[key])
               .join(", ")
           : "avstängda"}
       </p>
@@ -257,18 +242,18 @@ export function HostContent({
   request,
   contentRequest,
   refresh,
-}: HostContentProps) {
+}: Readonly<HostContentProps>) {
   const { party } = snapshot;
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const [packs, setPacks] = useState<MissionPackVersion[]>([]);
   const [templates, setTemplates] = useState<PartyTemplateVersion[]>([]);
-  const [packDraft, setPackDraft] = useState<PackDraft>({
+  const [packDraft, setPackDraft] = useState<PackDraft>(() => ({
     packId: "",
     name: "",
-    missions: [{ id: "", content: "" }],
-  });
+    missions: [{ rowId: commandKey(), id: "", content: "" }],
+  }));
   const [packPreview, setPackPreview] = useState<MissionPackInput>();
   const [templatePreview, setTemplatePreview] = useState<
     PartyTemplateInput | PartyTemplateVersion
@@ -393,7 +378,10 @@ export function HostContent({
     setPackDraft({
       packId: pack.packId,
       name: pack.name,
-      missions: pack.missions.map((mission) => ({ ...mission })),
+      missions: pack.missions.map((mission) => ({
+        ...mission,
+        rowId: commandKey(),
+      })),
     });
     setPackPreview(undefined);
   }
@@ -555,7 +543,7 @@ export function HostContent({
           }}
         >
           <label>
-            Paketets id (gemener, bindestreck)
+            Paketets id (gemener, bindestreck){" "}
             <input
               value={packDraft.packId}
               onChange={(event) =>
@@ -569,7 +557,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Paketets namn
+            Paketets namn{" "}
             <input
               value={packDraft.name}
               onChange={(event) =>
@@ -585,9 +573,9 @@ export function HostContent({
           <fieldset>
             <legend>Uppdrag</legend>
             {packDraft.missions.map((mission, index) => (
-              <div className="host-mission-edit" key={index}>
+              <div className="host-mission-edit" key={mission.rowId}>
                 <label>
-                  Id
+                  Id{" "}
                   <input
                     value={mission.id}
                     onChange={(event) =>
@@ -605,7 +593,7 @@ export function HostContent({
                   />
                 </label>
                 <label>
-                  Text
+                  Text{" "}
                   <input
                     value={mission.content}
                     onChange={(event) =>
@@ -644,7 +632,10 @@ export function HostContent({
               onClick={() =>
                 setPackDraft((current) => ({
                   ...current,
-                  missions: [...current.missions, { id: "", content: "" }],
+                  missions: [
+                    ...current.missions,
+                    { rowId: commandKey(), id: "", content: "" },
+                  ],
                 }))
               }
             >
@@ -772,7 +763,7 @@ export function HostContent({
           }}
         >
           <label>
-            Mallens id (gemener, bindestreck)
+            Mallens id (gemener, bindestreck){" "}
             <input
               value={templateMeta.templateId}
               onChange={(event) =>
@@ -786,7 +777,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Mallens namn
+            Mallens namn{" "}
             <input
               value={templateMeta.name}
               onChange={(event) =>
@@ -800,7 +791,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Beskrivning
+            Beskrivning{" "}
             <input
               value={templateMeta.description}
               onChange={(event) =>
@@ -871,7 +862,7 @@ export function HostContent({
         <summary>Importera och exportera</summary>
         <div className="lobby-form">
           <label>
-            Typ av innehåll
+            Typ av innehåll{" "}
             <select
               value={importKind}
               onChange={(event) =>
@@ -883,7 +874,7 @@ export function HostContent({
             </select>
           </label>
           <label>
-            JSON-fil
+            JSON-fil{" "}
             <input
               type="file"
               accept="application/json,.json"
@@ -894,7 +885,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Importerad JSON
+            Importerad JSON{" "}
             <textarea
               value={importText}
               onChange={(event) => setImportText(event.currentTarget.value)}

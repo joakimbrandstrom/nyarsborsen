@@ -3,34 +3,23 @@ import {
   type InsiderTip,
   type PublicOptionalEvent,
 } from "@nyarsborsen/shared";
-import { useEffect, useState } from "react";
 import {
   formatCountdown,
   optionalEventTypeLabel,
   remainingSeconds,
 } from "./optional-event-utils.js";
+import { useNow } from "./use-now.js";
 import "./optional-event-board.css";
-
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
-}
 
 export function PublicOptionalEvents({
   events,
   companies,
   className = "",
-}: {
+}: Readonly<{
   events: readonly PublicOptionalEvent[];
   companies: readonly { id: string; name: string }[];
   className?: string;
-}) {
+}>) {
   const active = events.filter((event) => event.state === "active");
   const hasPress = active.some((event) => event.type === "press_conference");
   const now = useNow(hasPress);
@@ -86,7 +75,16 @@ export function PublicOptionalEvents({
   );
 }
 
-export function InsiderTipsPanel({ tips }: { tips: readonly InsiderTip[] }) {
+const insiderTipStateLabels: Record<InsiderTip["state"], string> = {
+  active: " Aktivt tips",
+  settled: " Avslutat",
+  cancelled: " Avbrutet",
+  skipped: " Överhoppad",
+};
+
+export function InsiderTipsPanel({
+  tips,
+}: Readonly<{ tips: readonly InsiderTip[] }>) {
   if (tips.length === 0) return null;
   return (
     <section
@@ -102,15 +100,7 @@ export function InsiderTipsPanel({ tips }: { tips: readonly InsiderTip[] }) {
         {tips.map((tip) => (
           <li key={tip.eventId} className="optional-event-card">
             <strong>{activityCategoryLabel(tip.category)}</strong>
-            <span>
-              {tip.state === "active"
-                ? " Aktivt tips"
-                : tip.state === "settled"
-                  ? " Avslutat"
-                  : tip.state === "cancelled"
-                    ? " Avbrutet"
-                    : " Överhoppad"}
-            </span>
+            <span>{insiderTipStateLabels[tip.state]}</span>
           </li>
         ))}
       </ul>

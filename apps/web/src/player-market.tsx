@@ -493,6 +493,12 @@ export function PlayerMarket({
                   ? "aktiverade"
                   : "avstängda"}
               </li>
+              <li>
+                Aktieägarstämmor:{" "}
+                {party.marketRules.optionalEvents.general_meeting
+                  ? "aktiverade"
+                  : "avstängda"}
+              </li>
             </ul>
           </details>
         )}

@@ -34,6 +34,7 @@ describe("market rules", () => {
         press_conference: false,
         duel: false,
         alliance: false,
+        general_meeting: false,
       },
     });
   });
@@ -65,6 +66,7 @@ describe("market rules", () => {
         press_conference: false,
         duel: false,
         alliance: false,
+        general_meeting: false,
       },
     });
     expect(
@@ -82,7 +84,58 @@ describe("market rules", () => {
       press_conference: true,
       duel: true,
       alliance: true,
+      general_meeting: false,
     });
+  });
+
+  it("accepts the opt-in general meeting setting while rejecting malformed variants", () => {
+    const rules = validateMarketRules({
+      ...DEFAULT_MARKET_RULES,
+      optionalEvents: {
+        insider: false,
+        press_conference: false,
+        duel: false,
+        alliance: false,
+        general_meeting: true,
+      },
+    });
+    expect(rules.optionalEvents.general_meeting).toBe(true);
+
+    for (const optionalEvents of [
+      {
+        insider: false,
+        press_conference: false,
+        duel: false,
+        alliance: false,
+        general_meeting: "yes",
+      },
+      {
+        insider: false,
+        press_conference: false,
+        duel: false,
+        alliance: false,
+        general_meeting: false,
+        extra: true,
+      },
+      {
+        insider: false,
+        press_conference: false,
+        duel: false,
+        general_meeting: false,
+      },
+      {
+        insider: false,
+        press_conference: false,
+        duel: false,
+        alliance: false,
+        general_meeting: false,
+        unknown: false,
+      },
+    ]) {
+      expect(() =>
+        validateMarketRules({ ...DEFAULT_MARKET_RULES, optionalEvents }),
+      ).toThrow(RangeError);
+    }
   });
 
   it("accepts independent custom rule templates", () => {

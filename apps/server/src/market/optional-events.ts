@@ -21,8 +21,14 @@ import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
+import { optionalReason, optionalRevision, clip } from "./command-helpers.js";
 import { applyQuoteEventInTransaction, previewQuoteChanges } from "./events.js";
 import { readMarketRules } from "./rules.js";
+
+type FinalizeAction = "settled" | "cancelled" | "skipped";
+
+type CompanyRow = { id: string; name: string; ownerId: string };
+type ParticipantRow = { id: string; name: string; company: CompanyRow };
 
 type OptionalEventRow = {
   id: string;
@@ -44,7 +50,7 @@ type OptionalEventRow = {
   launchRequestJson: string;
   finalizedAt: string | null;
   finalizedRevision: number | null;
-  finalizeAction: "settled" | "cancelled" | "skipped" | null;
+  finalizeAction: FinalizeAction | null;
   finalizeReason: string | null;
   finalizeKey: string | null;
   finalizeRequestJson: string | null;
@@ -235,18 +241,6 @@ function requireKey(value: unknown): string {
   return value;
 }
 
-function optionalRevision(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new LobbyError(
-      400,
-      "invalid_revision",
-      "Förhandsgranska evenemanget innan du bekräftar.",
-    );
-  }
-  return value;
-}
-
 function requireSettlementRevision(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new LobbyError(
@@ -258,31 +252,258 @@ function requireSettlementRevision(value: unknown): number {
   return value;
 }
 
-function optionalReason(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value === "string" && value.trim() === "") return undefined;
-  return requireName(value, 240, "Anledningen");
-}
-
-function clip(value: string, limit: number): string {
-  const normalized = value.normalize("NFC").trim().replace(/\s+/gu, " ");
-  return [...normalized].slice(0, limit).join("");
-}
-
 function insiderLaunchReason(): string {
   return "Insiderinformation har lämnats ut.";
 }
 
-function insiderFinalReason(
-  action: "settled" | "cancelled" | "skipped",
-): string {
+function insiderFinalReason(action: FinalizeAction): string {
   if (action === "cancelled") return "Insiderinformationen avbröts.";
   if (action === "skipped") return "Insiderinformationen hoppades över.";
   return "Insiderinformationen avslutades.";
 }
 
-type CompanyRow = { id: string; name: string; ownerId: string };
-type ParticipantRow = { id: string; name: string; company: CompanyRow };
+function requireMutableParty(party: PartyRow, label: string): void {
+  if (party.state === "closed" || party.state === "archived") {
+    throw new LobbyError(
+      409,
+      "market_closed",
+      `Börsen är stängd för ${label}.`,
+    );
+  }
+}
+
+function requireEnabled(
+  rules: ReturnType<typeof readMarketRules>,
+  type: OptionalEventType,
+): void {
+  if (!rules.optionalEvents[type]) {
+    throw new LobbyError(
+      409,
+      "optional_event_disabled",
+      "Evenemanget är avstängt för sällskapet.",
+    );
+  }
+}
+
+function defaultTitle(
+  type: OptionalEventType,
+  companies: readonly CompanyRow[],
+): string {
+  const names = companies.map(({ name }) => name);
+  if (type === "insider") return OPTIONAL_EVENT_TEMPLATES.insider.label;
+  if (type === "press_conference") {
+    return clip(
+      `${OPTIONAL_EVENT_TEMPLATES.press_conference.label}: ${names[0] ?? "Bolaget"}`,
+      140,
+    );
+  }
+  if (type === "duel") {
+    return clip(`Duell: ${names.join(" mot ")}`, 140);
+  }
+  return clip(`Allians: ${names.join(", ")}`, 140);
+}
+
+function resolveLaunchTitle(
+  type: OptionalEventType,
+  body: Record<string, unknown>,
+  companies: readonly CompanyRow[],
+): string {
+  if (type === "insider") return OPTIONAL_EVENT_TEMPLATES.insider.label;
+  if (body.title === undefined) return defaultTitle(type, companies);
+  return requireName(body.title, 140, "Evenemangets namn");
+}
+
+function launchReasonFor(
+  type: OptionalEventType,
+  title: string,
+  companies: readonly CompanyRow[],
+): string {
+  if (type === "insider") return insiderLaunchReason();
+  if (type === "press_conference") {
+    return clip(
+      `Presskonferens: ${companies[0]?.name ?? "bolaget"} har ${PRESS_CONFERENCE_SECONDS} sekunder.`,
+      240,
+    );
+  }
+  return clip(`${title} har inletts.`, 240);
+}
+
+function defaultFinalReason(
+  event: OptionalEventRow,
+  action: FinalizeAction,
+): string {
+  if (action === "skipped") return clip(`${event.title} hoppades över.`, 240);
+  if (action === "cancelled") return clip(`${event.title} avbröts.`, 240);
+  if (event.type === "press_conference") {
+    return clip(`${event.title} avslutades.`, 240);
+  }
+  return clip(`Resultat för ${event.title}.`, 240);
+}
+
+function finalReasonFor(
+  event: OptionalEventRow,
+  action: FinalizeAction,
+  requestedReason: string | undefined,
+): string {
+  if (event.type === "insider") {
+    if (action === "cancelled") return insiderFinalReason("cancelled");
+    return insiderFinalReason("skipped");
+  }
+  return requestedReason ?? defaultFinalReason(event, action);
+}
+
+function requireInactiveReplay(
+  event: OptionalEventRow,
+  action: FinalizeAction,
+  key: string,
+  requestJson: string,
+  conflictMessage = "Bekräftelsekoden har redan använts.",
+): void {
+  if (event.finalizeKey === key) {
+    if (
+      event.finalizeAction !== action ||
+      event.finalizeRequestJson !== requestJson
+    ) {
+      throw new LobbyError(409, "request_conflict", conflictMessage);
+    }
+    return;
+  }
+  if (event.state === "settled") {
+    throw new LobbyError(
+      409,
+      "optional_event_already_settled",
+      "Evenemanget är redan fastställt.",
+    );
+  }
+  throw new LobbyError(
+    409,
+    "optional_event_not_active",
+    "Evenemanget är inte aktivt.",
+  );
+}
+
+function parseStoredSettlement(event: OptionalEventRow): StoredSettlement {
+  if (!event.resultJson) {
+    throw new Error("Missing stored optional event settlement");
+  }
+  return JSON.parse(event.resultJson) as StoredSettlement;
+}
+
+function settlementResponse(
+  event: OptionalEventRow,
+  settlement: StoredSettlement,
+): OptionalEventSettlement {
+  return { ...settlement, event: projectHost(event) };
+}
+
+type ParsedImpact = {
+  companyId: string;
+  impactBps: number;
+  outcome?: "duel" | "custom";
+};
+
+function requireNoImpacts(body: Record<string, unknown>): ParsedImpact[] {
+  for (const value of [body.changes, body.outcomes]) {
+    if (value === undefined) continue;
+    if (!Array.isArray(value) || value.length > 0) {
+      return invalidEvent("Det här evenemanget påverkar inte kursen.");
+    }
+  }
+  return [];
+}
+
+function requireImpactBps(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    return invalidEvent("Ange en giltig kursändring.");
+  }
+  return value;
+}
+
+function parseImpactItem(
+  item: unknown,
+  eventCompanies: ReadonlySet<string>,
+  rules: ReturnType<typeof readMarketRules>,
+  hasChanges: boolean,
+): ParsedImpact {
+  const values = requireFields(item);
+  const { companyId } = values;
+  if (
+    typeof companyId !== "string" ||
+    !companyId ||
+    !eventCompanies.has(companyId)
+  ) {
+    return invalidEvent(
+      "Kursändringen får bara gälla bolag i det valda evenemanget.",
+    );
+  }
+  if (hasChanges) {
+    return { companyId, impactBps: requireImpactBps(values.impactBps) };
+  }
+  if (values.outcome === "duel") {
+    return {
+      companyId,
+      outcome: "duel",
+      impactBps: rules.impacts.duel,
+    };
+  }
+  if (values.outcome === "custom") {
+    return {
+      companyId,
+      outcome: "custom",
+      impactBps: requireImpactBps(values.impactBps),
+    };
+  }
+  return invalidEvent("Välj ett giltigt resultat för evenemanget.");
+}
+
+function validateImpactBounds(
+  parsed: ParsedImpact[],
+  rules: ReturnType<typeof readMarketRules>,
+): ParsedImpact[] {
+  for (const impact of parsed) {
+    if (
+      impact.impactBps < rules.minImpactBps ||
+      impact.impactBps > rules.maxImpactBps
+    ) {
+      return invalidEvent("Kursändringen ligger utanför sällskapets gränser.");
+    }
+  }
+  return parsed;
+}
+
+function parseImpacts(
+  event: OptionalEventRow,
+  body: Record<string, unknown>,
+  rules: ReturnType<typeof readMarketRules>,
+): ParsedImpact[] {
+  const hasChanges = body.changes !== undefined;
+  const hasOutcomes = body.outcomes !== undefined;
+  if (hasChanges && hasOutcomes) {
+    return invalidEvent("Ange antingen kursändringar eller resultat.");
+  }
+  if (event.type === "insider" || event.type === "press_conference") {
+    return requireNoImpacts(body);
+  }
+  if (!hasChanges && !hasOutcomes) {
+    return invalidEvent("Ange minst ett resultat för evenemanget.");
+  }
+  const raw = hasChanges ? body.changes : body.outcomes;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
+    return invalidEvent("Ange mellan 1 och 20 resultat.");
+  }
+  const eventCompanies = new Set(parseCompanyIds(event));
+  const parsed: ParsedImpact[] = [];
+  for (const item of raw) {
+    const impact = parseImpactItem(item, eventCompanies, rules, hasChanges);
+    if (parsed.some((entry) => entry.companyId === impact.companyId)) {
+      return invalidEvent(
+        "Varje bolag får bara ha ett resultat per evenemang.",
+      );
+    }
+    parsed.push(impact);
+  }
+  return validateImpactBounds(parsed, rules);
+}
 
 export function createOptionalEvents(db: DatabaseSync) {
   const eventById = db.prepare(
@@ -306,16 +527,6 @@ export function createOptionalEvents(db: DatabaseSync) {
     if (!party)
       throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
     return party;
-  }
-
-  function requireMutableParty(party: PartyRow, label: string): void {
-    if (party.state === "closed" || party.state === "archived") {
-      throw new LobbyError(
-        409,
-        "market_closed",
-        `Börsen är stängd för ${label}.`,
-      );
-    }
   }
 
   function getEventRow(partyId: string, eventId: string): OptionalEventRow {
@@ -430,169 +641,10 @@ export function createOptionalEvents(db: DatabaseSync) {
     return ids.map((id) => requireCompany(partyId, id));
   }
 
-  function defaultTitle(
-    type: OptionalEventType,
-    companies: readonly CompanyRow[],
-  ): string {
-    const names = companies.map(({ name }) => name);
-    if (type === "insider") return OPTIONAL_EVENT_TEMPLATES.insider.label;
-    if (type === "press_conference") {
-      return clip(
-        `${OPTIONAL_EVENT_TEMPLATES.press_conference.label}: ${names[0] ?? "Bolaget"}`,
-        140,
-      );
-    }
-    if (type === "duel") {
-      return clip(`Duell: ${names.join(" mot ")}`, 140);
-    }
-    return clip(`Allians: ${names.join(", ")}`, 140);
-  }
-
-  function launchReasonFor(
-    type: OptionalEventType,
-    title: string,
-    companies: readonly CompanyRow[],
-  ): string {
-    if (type === "insider") return insiderLaunchReason();
-    if (type === "press_conference") {
-      return clip(
-        `Presskonferens: ${companies[0]?.name ?? "bolaget"} har ${PRESS_CONFERENCE_SECONDS} sekunder.`,
-        240,
-      );
-    }
-    return clip(`${title} har inletts.`, 240);
-  }
-
-  function defaultFinalReason(
-    event: OptionalEventRow,
-    action: "settled" | "cancelled" | "skipped",
-  ): string {
-    if (event.type === "insider") return insiderFinalReason(action);
-    if (action === "skipped") return clip(`${event.title} hoppades över.`, 240);
-    if (action === "cancelled") return clip(`${event.title} avbröts.`, 240);
-    if (event.type === "press_conference") {
-      return clip(`${event.title} avslutades.`, 240);
-    }
-    return clip(`Resultat för ${event.title}.`, 240);
-  }
-
-  type ParsedImpact = {
-    companyId: string;
-    impactBps: number;
-    outcome?: "duel" | "custom";
-  };
-
-  function parseImpacts(
-    event: OptionalEventRow,
-    body: Record<string, unknown>,
-    rules: ReturnType<typeof readMarketRules>,
-  ): ParsedImpact[] {
-    const hasChanges = body.changes !== undefined;
-    const hasOutcomes = body.outcomes !== undefined;
-    if (hasChanges && hasOutcomes) {
-      return invalidEvent("Ange antingen kursändringar eller resultat.");
-    }
-    if (event.type === "insider" || event.type === "press_conference") {
-      for (const value of [body.changes, body.outcomes]) {
-        if (value === undefined) continue;
-        if (!Array.isArray(value)) {
-          return invalidEvent("Det här evenemanget påverkar inte kursen.");
-        }
-        if (value.length > 0) {
-          return invalidEvent("Det här evenemanget påverkar inte kursen.");
-        }
-      }
-      return [];
-    }
-    if (!hasChanges && !hasOutcomes) {
-      return invalidEvent("Ange minst ett resultat för evenemanget.");
-    }
-
-    const eventCompanies = new Set(parseCompanyIds(event));
-    const parsed: ParsedImpact[] = [];
-    const raw = hasChanges ? body.changes : body.outcomes;
-    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
-      return invalidEvent("Ange mellan 1 och 20 resultat.");
-    }
-    for (const item of raw) {
-      const values = requireFields(item);
-      const { companyId } = values;
-      if (
-        typeof companyId !== "string" ||
-        !companyId ||
-        !eventCompanies.has(companyId)
-      ) {
-        return invalidEvent(
-          "Kursändringen får bara gälla bolag i det valda evenemanget.",
-        );
-      }
-      if (parsed.some((entry) => entry.companyId === companyId)) {
-        return invalidEvent(
-          "Varje bolag får bara ha ett resultat per evenemang.",
-        );
-      }
-      if (hasChanges) {
-        if (
-          typeof values.impactBps !== "number" ||
-          !Number.isSafeInteger(values.impactBps)
-        ) {
-          return invalidEvent("Ange en giltig kursändring.");
-        }
-        parsed.push({ companyId, impactBps: values.impactBps });
-      } else {
-        if (values.outcome === "duel") {
-          parsed.push({
-            companyId,
-            outcome: "duel",
-            impactBps: rules.impacts.duel,
-          });
-        } else if (values.outcome === "custom") {
-          if (
-            typeof values.impactBps !== "number" ||
-            !Number.isSafeInteger(values.impactBps)
-          ) {
-            return invalidEvent("Ange en giltig kursändring.");
-          }
-          parsed.push({
-            companyId,
-            outcome: "custom",
-            impactBps: values.impactBps,
-          });
-        } else {
-          return invalidEvent("Välj ett giltigt resultat för evenemanget.");
-        }
-      }
-    }
-    for (const impact of parsed) {
-      if (
-        impact.impactBps < rules.minImpactBps ||
-        impact.impactBps > rules.maxImpactBps
-      ) {
-        return invalidEvent(
-          "Kursändringen ligger utanför sällskapets gränser.",
-        );
-      }
-    }
-    return parsed;
-  }
-
-  function requireEnabled(
-    rules: ReturnType<typeof readMarketRules>,
-    type: OptionalEventType,
-  ): void {
-    if (!rules.optionalEvents[type]) {
-      throw new LobbyError(
-        409,
-        "optional_event_disabled",
-        "Evenemanget är avstängt för sällskapet.",
-      );
-    }
-  }
-
   function finalizeRow(
     partyId: string,
     eventId: string,
-    action: "settled" | "cancelled" | "skipped",
+    action: FinalizeAction,
     {
       finalizedAt,
       finalizedRevision,
@@ -639,20 +691,6 @@ export function createOptionalEvents(db: DatabaseSync) {
         "Evenemanget är inte aktivt.",
       );
     }
-  }
-
-  function parseStoredSettlement(event: OptionalEventRow): StoredSettlement {
-    if (!event.resultJson) {
-      throw new Error("Missing stored optional event settlement");
-    }
-    return JSON.parse(event.resultJson) as StoredSettlement;
-  }
-
-  function settlementResponse(
-    event: OptionalEventRow,
-    settlement: StoredSettlement,
-  ): OptionalEventSettlement {
-    return { ...settlement, event: projectHost(event) };
   }
 
   return {
@@ -708,12 +746,7 @@ export function createOptionalEvents(db: DatabaseSync) {
           companies = resolveEventCompanies(partyId, body);
         }
 
-        const title =
-          type === "insider"
-            ? OPTIONAL_EVENT_TEMPLATES.insider.label
-            : body.title === undefined
-              ? defaultTitle(type, companies)
-              : requireName(body.title, 140, "Evenemangets namn");
+        const title = resolveLaunchTitle(type, body, companies);
         const companyIds =
           type === "duel" || type === "alliance"
             ? companies.map(({ id }) => id)
@@ -874,31 +907,14 @@ export function createOptionalEvents(db: DatabaseSync) {
         });
 
         if (event.state !== "active") {
-          if (event.finalizeKey === key) {
-            if (
-              event.finalizeAction !== "settled" ||
-              event.finalizeRequestJson !== requestJson
-            ) {
-              throw new LobbyError(
-                409,
-                "request_conflict",
-                "Bekräftelsekoden har redan använts för ett annat resultat.",
-              );
-            }
-            return settlementResponse(event, parseStoredSettlement(event));
-          }
-          if (event.state === "settled") {
-            throw new LobbyError(
-              409,
-              "optional_event_already_settled",
-              "Evenemanget är redan fastställt.",
-            );
-          }
-          throw new LobbyError(
-            409,
-            "optional_event_not_active",
-            "Evenemanget är inte aktivt.",
+          requireInactiveReplay(
+            event,
+            "settled",
+            key,
+            requestJson,
+            "Bekräftelsekoden har redan använts för ett annat resultat.",
           );
+          return settlementResponse(event, parseStoredSettlement(event));
         }
 
         requireMutableParty(party, "evenemang");
@@ -993,31 +1009,8 @@ export function createOptionalEvents(db: DatabaseSync) {
         const party = getParty(partyId);
         const event = getEventRow(partyId, eventId);
         if (event.state !== "active") {
-          if (event.finalizeKey === key) {
-            if (
-              event.finalizeAction !== action ||
-              event.finalizeRequestJson !== requestJson
-            ) {
-              throw new LobbyError(
-                409,
-                "request_conflict",
-                "Bekräftelsekoden har redan använts.",
-              );
-            }
-            return projectHost(event);
-          }
-          if (event.state === "settled") {
-            throw new LobbyError(
-              409,
-              "optional_event_already_settled",
-              "Evenemanget är redan fastställt.",
-            );
-          }
-          throw new LobbyError(
-            409,
-            "optional_event_not_active",
-            "Evenemanget är inte aktivt.",
-          );
+          requireInactiveReplay(event, action, key, requestJson);
+          return projectHost(event);
         }
 
         requireMutableParty(party, "evenemang");
@@ -1031,12 +1024,7 @@ export function createOptionalEvents(db: DatabaseSync) {
             "Börsläget har ändrats. Försök igen.",
           );
         }
-        const reason =
-          event.type === "insider"
-            ? insiderFinalReason(
-                action === "cancelled" ? "cancelled" : "skipped",
-              )
-            : (requestedReason ?? defaultFinalReason(event, action));
+        const reason = finalReasonFor(event, action, requestedReason);
         const revision = party.revision + 1;
         const finalizedAt = new Date().toISOString();
         db.prepare("UPDATE parties SET revision = ? WHERE id = ?").run(

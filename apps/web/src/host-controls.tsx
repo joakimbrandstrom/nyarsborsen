@@ -1,9 +1,8 @@
 import {
   MARKET_IMPACT_KEYS,
-  OPTIONAL_EVENT_TEMPLATES,
-  OPTIONAL_EVENT_TYPES,
+  OPTIONAL_EVENT_SETTING_KEYS,
+  OPTIONAL_EVENT_SETTING_LABELS,
   type ActivityDifficulty,
-  type MarketImpact,
   type MarketRules,
 } from "@nyarsborsen/shared";
 import type {
@@ -33,6 +32,15 @@ import {
   parseDividendAmount,
 } from "./dividend-input.js";
 import { HostOptionalEvents } from "./host-optional-events.js";
+import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
+import { formString } from "./form-value.js";
+import { commandKey } from "./use-command.js";
+import {
+  eventTime,
+  formatMinor,
+  impactLabels,
+  minorUnits as units,
+} from "./market-format.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -41,39 +49,6 @@ type Pending<T> = { input: T; preview: Preview; idempotencyKey: string };
 type Outcome =
   "first" | "second" | "last" | "personal_record" | "duel" | "custom";
 type GameOutcome = { companyId: string; outcome: Outcome; impactBps?: number };
-
-const impactLabels: Record<MarketImpact, string> = {
-  first: "Förstaplats",
-  second: "Andraplats",
-  last: "Sistaplats",
-  personal_record: "Personligt rekord",
-  duel: "Duellvinst",
-  mission_approved: "Godkänt uppdrag",
-  mission_exposed: "Avslöjat uppdrag",
-};
-
-const units = new Intl.NumberFormat("sv-SE", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const wholeNumber = new Intl.NumberFormat("sv-SE");
-
-function formatMinor(value: number | string | bigint): string {
-  const amount = BigInt(value);
-  const negative = amount < 0n;
-  const absolute = negative ? -amount : amount;
-  return `${negative ? "−" : ""}${wholeNumber.format(absolute / 100n)},${String(absolute % 100n).padStart(2, "0")}`;
-}
-const eventTime = new Intl.DateTimeFormat("sv-SE", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function commandKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
 
 function useHostCommand() {
   const running = useRef(false);
@@ -361,6 +336,7 @@ function RuleControl({
         press_conference: form.has("optionalEvent:press_conference"),
         duel: form.has("optionalEvent:duel"),
         alliance: form.has("optionalEvent:alliance"),
+        general_meeting: form.has("optionalEvent:general_meeting"),
       },
     };
     void run(async () => {
@@ -396,12 +372,13 @@ function RuleControl({
           </ul>
           <p>
             Valfria evenemang:{" "}
-            {OPTIONAL_EVENT_TYPES.filter((type) => rules.optionalEvents[type])
-              .length > 0
-              ? OPTIONAL_EVENT_TYPES.filter(
-                  (type) => rules.optionalEvents[type],
+            {OPTIONAL_EVENT_SETTING_KEYS.some(
+              (key) => rules.optionalEvents[key],
+            )
+              ? OPTIONAL_EVENT_SETTING_KEYS.filter(
+                  (key) => rules.optionalEvents[key],
                 )
-                  .map((type) => OPTIONAL_EVENT_TEMPLATES[type].label)
+                  .map((key) => OPTIONAL_EVENT_SETTING_LABELS[key])
                   .join(", ")
               : "avstängda"}
           </p>
@@ -508,14 +485,14 @@ function RuleControl({
           </fieldset>
           <fieldset>
             <legend>Valfria evenemang (avstängda som standard)</legend>
-            {OPTIONAL_EVENT_TYPES.map((type) => (
-              <label key={type} className="host-check">
+            {OPTIONAL_EVENT_SETTING_KEYS.map((key) => (
+              <label key={key} className="host-check">
                 <input
-                  name={`optionalEvent:${type}`}
+                  name={`optionalEvent:${key}`}
                   type="checkbox"
-                  defaultChecked={rules.optionalEvents[type]}
+                  defaultChecked={rules.optionalEvents[key]}
                 />{" "}
-                {OPTIONAL_EVENT_TEMPLATES[type].label}
+                {OPTIONAL_EVENT_SETTING_LABELS[key]}
               </label>
             ))}
           </fieldset>
@@ -611,7 +588,7 @@ function GameResults({
             Välj resultat per bolag. Flera bolag kan dela en placering.
           </legend>
           <label>
-            Svårighetsgrad
+            Svårighetsgrad{" "}
             <select
               name="difficulty"
               value={difficulty}
@@ -823,7 +800,7 @@ function DividendControl({
   request,
   refresh,
   enabled,
-}: HostControlProps) {
+}: Readonly<HostControlProps>) {
   const { party, dividends } = snapshot;
   const { busy, run, feedback } = useHostCommand();
   const [draft, setDraft] = useState<DividendDraft>();
@@ -834,9 +811,9 @@ function DividendControl({
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const companyId = String(form.get("companyId") ?? "").trim();
+    const companyId = formString(form, "companyId").trim();
     const amountPerShare = parseDividendAmount(
-      String(form.get("amountPerShare") ?? ""),
+      formString(form, "amountPerShare"),
     );
     void run(async () => {
       if (!companyId) throw new Error("Välj ett bolag för utdelningen.");
@@ -895,7 +872,7 @@ function DividendControl({
       {active && (
         <form className="lobby-form" onSubmit={preview}>
           <label>
-            Bolag
+            Bolag{" "}
             <select name="companyId" required defaultValue="">
               <option value="">Välj bolag</option>
               {party.companies.map((company) => (
@@ -906,7 +883,7 @@ function DividendControl({
             </select>
           </label>
           <label>
-            Utdelning per aktie (virtuella SEK)
+            Utdelning per aktie (virtuella SEK){" "}
             <input
               name="amountPerShare"
               type="text"
@@ -1042,9 +1019,9 @@ function CorrectionControl({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const sourceId = String(form.get("sourceId") ?? "");
+    const sourceId = formString(form, "sourceId");
     const input: Correction = {
-      reason: String(form.get("reason") ?? "").trim(),
+      reason: formString(form, "reason").trim(),
       sourceId: sourceId || undefined,
       changes: [
         {
@@ -1193,6 +1170,7 @@ export function HostControls(props: HostControlProps) {
       <ActivityControl {...props} />
       <DividendControl {...props} />
       <HostOptionalEvents {...props} />
+      <HostShareholderMeetings {...props} />
       {party.state === "halted" && <CorrectionControl {...props} />}
       <RuleControl {...props} />
       {news.length > 0 && (
