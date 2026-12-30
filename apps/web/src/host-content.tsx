@@ -16,6 +16,7 @@ import {
   toggleSettingsPackSelection,
 } from "./content-selection.js";
 import { impactLabels, minorUnits as units } from "./market-format.js";
+import { commandKey } from "./use-command.js";
 import "./host-content.css";
 
 type ContentRequest = <Result>(
@@ -248,11 +249,11 @@ export function HostContent({
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const [packs, setPacks] = useState<MissionPackVersion[]>([]);
   const [templates, setTemplates] = useState<PartyTemplateVersion[]>([]);
-  const [packDraft, setPackDraft] = useState<PackDraft>({
+  const [packDraft, setPackDraft] = useState<PackDraft>(() => ({
     packId: "",
     name: "",
-    missions: [{ rowId: crypto.randomUUID(), id: "", content: "" }],
-  });
+    missions: [{ rowId: commandKey(), id: "", content: "" }],
+  }));
   const [packPreview, setPackPreview] = useState<MissionPackInput>();
   const [templatePreview, setTemplatePreview] = useState<
     PartyTemplateInput | PartyTemplateVersion
@@ -379,7 +380,7 @@ export function HostContent({
       name: pack.name,
       missions: pack.missions.map((mission) => ({
         ...mission,
-        rowId: crypto.randomUUID(),
+        rowId: commandKey(),
       })),
     });
     setPackPreview(undefined);
@@ -633,7 +634,7 @@ export function HostContent({
                   ...current,
                   missions: [
                     ...current.missions,
-                    { rowId: crypto.randomUUID(), id: "", content: "" },
+                    { rowId: commandKey(), id: "", content: "" },
                   ],
                 }))
               }

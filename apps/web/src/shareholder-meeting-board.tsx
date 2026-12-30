@@ -47,9 +47,6 @@ export function PublicShareholderMeetings({
                 {meeting.result.eligibleCount} röstade
               </p>
             )}
-            {meeting.state === "closed" && !meeting.result && (
-              <p>Resultatet är inte offentligt.</p>
-            )}
           </li>
         ))}
       </ul>

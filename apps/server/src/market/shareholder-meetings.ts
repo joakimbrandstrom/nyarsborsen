@@ -686,7 +686,7 @@ export function createShareholderMeetings(db: DatabaseSync) {
       const body = requireFields(input);
       const companyId = requireCompanyId(body.companyId);
       const challengeTemplateId = requireChallengeTemplateId(
-        body.challengeTemplateId ?? body.templateId,
+        body.challengeTemplateId,
       );
       const key = requireMarketKey(body.idempotencyKey);
       const expectedRevision = optionalRevision(body.expectedRevision);
@@ -1032,7 +1032,7 @@ export function createShareholderMeetings(db: DatabaseSync) {
     ): HostShareholderMeeting {
       const body = requireFields(input);
       const key = requireMarketKey(body.idempotencyKey);
-      const rawNote = body.note ?? body.outcome;
+      const rawNote = body.note;
       if (rawNote === undefined) {
         throw new LobbyError(
           400,

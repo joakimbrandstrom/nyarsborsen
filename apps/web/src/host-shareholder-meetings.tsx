@@ -36,7 +36,10 @@ function HostMeetingCard({
     expectedRevision: number;
     key: string;
   }>();
-  const [outcomeKey, setOutcomeKey] = useState<string>();
+  const [outcomeAttempt, setOutcomeAttempt] = useState<{
+    key: string;
+    note: string;
+  }>();
 
   function confirmFinalize(selection: NonNullable<typeof pendingFinal>) {
     void runAction(
@@ -59,14 +62,15 @@ function HostMeetingCard({
   function recordOutcome(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const note = formString(new FormData(event.currentTarget), "note");
-    const key = outcomeKey ?? commandKey();
-    setOutcomeKey(key);
+    const key =
+      outcomeAttempt?.note === note ? outcomeAttempt.key : commandKey();
+    setOutcomeAttempt({ key, note });
     void runAction(async () => {
       await request(`shareholder-meetings/${meeting.id}/outcome`, {
         note,
         idempotencyKey: key,
       });
-      setOutcomeKey(undefined);
+      setOutcomeAttempt(undefined);
     }, "Utfallet registrerades separat utan kursändring.");
   }
 
@@ -233,11 +237,16 @@ export function HostShareholderMeetings({
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
-  const [launchKey, setLaunchKey] = useState<string>();
+  const [launchAttempt, setLaunchAttempt] = useState<{
+    key: string;
+    companyId: string;
+    challengeTemplateId: string;
+  }>();
   if (!party.marketRules.optionalEvents.general_meeting) return null;
   const open = shareholderMeetings.filter(({ state }) => state === "open");
   const history = shareholderMeetings
     .filter(({ state }) => state !== "open")
+    .toReversed()
     .slice(0, 10);
   const activeMarket = party.state === "open" || party.state === "halted";
   const mutableParty = party.state !== "archived";
@@ -249,8 +258,13 @@ export function HostShareholderMeetings({
     const form = new FormData(formElement);
     const companyId = formString(form, "companyId");
     const challengeTemplateId = formString(form, "challengeTemplateId");
-    const key = launchKey ?? commandKey();
-    setLaunchKey(key);
+    const key =
+      launchAttempt &&
+      launchAttempt.companyId === companyId &&
+      launchAttempt.challengeTemplateId === challengeTemplateId
+        ? launchAttempt.key
+        : commandKey();
+    setLaunchAttempt({ key, companyId, challengeTemplateId });
     running.current = true;
     setBusy(true);
     setFeedback(undefined);
@@ -261,7 +275,7 @@ export function HostShareholderMeetings({
         idempotencyKey: key,
       });
       formElement.reset();
-      setLaunchKey(undefined);
+      setLaunchAttempt(undefined);
       setFeedback({ text: "Aktieägarstämman startade.", error: false });
       refresh();
     } catch (error) {

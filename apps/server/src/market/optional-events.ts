@@ -332,7 +332,6 @@ function defaultFinalReason(
   event: OptionalEventRow,
   action: FinalizeAction,
 ): string {
-  if (event.type === "insider") return insiderFinalReason(action);
   if (action === "skipped") return clip(`${event.title} hoppades över.`, 240);
   if (action === "cancelled") return clip(`${event.title} avbröts.`, 240);
   if (event.type === "press_conference") {
