@@ -107,6 +107,24 @@ another database file. Relative paths resolve from the repository root. The
 server creates the parent directory and applies migrations before accepting
 requests.
 
+## Party templates and mission packs
+
+In the authenticated host view, "Mallar och uppdrag" lets the host save
+versioned Swedish mission packs and party templates, preview rules and mission
+content, import or export JSON, and choose which mission packs a party uses
+before the market opens. A template can be selected when creating a party or
+applied while the party is still in the lobby. Opening the market locks rules
+and party settings; applying a template or changing settings afterwards is
+rejected and leaves the active market unchanged.
+
+The reusable fixture pack at `fixtures/mission-packs/klassisk-sv.json` contains
+only Swedish mission ids and text, with no participant, session or party data.
+It can be imported through the host view for rehearsal. Reusable content is
+stored in its own immutable version tables, separate from party, session and
+game history. The reusable content library is global across parties, protected
+by the configured `HOST_SECRET` used for party creation and host sessions, and
+writable only by the trusted party host.
+
 ## Party lobby
 
 Set `HOST_SECRET` to a strong passphrase you choose before starting the server.

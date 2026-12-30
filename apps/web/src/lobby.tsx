@@ -1,9 +1,11 @@
+import type { PartyTemplateVersion } from "@nyarsborsen/shared";
 import type {
   LobbyHost,
   LobbyPlayer,
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
 import { useEffect, useState, type FormEvent } from "react";
+import { HostContent } from "./host-content.js";
 import { HostControls } from "./host-controls.js";
 import { HostMissions } from "./host-missions.js";
 import {
@@ -142,6 +144,11 @@ async function request<T>(
 function forSession(session: RoleSession) {
   return <T,>(path: string, payload: unknown) =>
     request<T>(partyPath(session.partyId, path), payload, session.token);
+}
+
+function contentForSession(session: RoleSession) {
+  return <T,>(path: string, payload?: unknown) =>
+    request<T>(`/api/content/${path}`, payload, session.token);
 }
 
 function useSession<T extends { party: PublicParty }>(
@@ -353,22 +360,46 @@ export function HostLobby() {
   // host is never asked to create a party by accident.
   const [recover, setRecover] = useState(Boolean(scopedParty));
   const [busy, setBusy] = useState(false);
+  const [templates, setTemplates] = useState<PartyTemplateVersion[]>([]);
   const hasSavedHostSession = session
     ? false
     : savedSessions("host").length > 0;
 
+  useEffect(() => {
+    if (recover) return;
+    let active = true;
+    void request<{ templates: PartyTemplateVersion[] }>(
+      "/api/content/templates",
+    )
+      .then((result) => {
+        if (active) setTemplates(result.templates);
+      })
+      .catch(() => {
+        if (active) setTemplates([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [recover]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    const raw = Object.fromEntries(new FormData(event.currentTarget));
+    const { template: templateSelection, ...fields } = raw;
+    const payload: Record<string, unknown> = { ...fields };
     setMessage("");
     setBusy(true);
     try {
       if (recover) {
         await requirePartyScopedLink(fields.joinCode);
+      } else if (typeof templateSelection === "string" && templateSelection) {
+        const [templateId, versionText] = templateSelection.split("@");
+        payload.templateId = templateId ?? "";
+        payload.templateVersion = Number(versionText);
       }
       const { token, ...snapshot } = await request<
         LobbyHost & { token: string }
-      >(recover ? `${parties}/host-session` : parties, fields);
+      >(recover ? `${parties}/host-session` : parties, payload);
       // accept() points the scope, navigation and address at the new party
       // and warns when the browser refused the address rewrite.
       accept(snapshot, token);
@@ -461,6 +492,16 @@ export function HostLobby() {
             request={forSession(session)}
           />
         )}
+        {live.snapshot && session && (
+          <HostContent
+            key={`host-content:${session.partyId}`}
+            snapshot={live.snapshot}
+            enabled={live.phase === "connected"}
+            refresh={live.refresh}
+            request={forSession(session)}
+            contentRequest={contentForSession(session)}
+          />
+        )}
         {message && <p role="alert">{message}</p>}
         <button type="button" onClick={handleSwitchParty}>
           Byt sällskap
@@ -520,6 +561,20 @@ export function HostLobby() {
               <small>
                 Lämna fältet tomt för att använda serverns inställning.
               </small>
+            </label>
+            <label>
+              Mall (valfri)
+              <select name="template" defaultValue="">
+                <option value="">Ingen mall</option>
+                {templates.map((template) => (
+                  <option
+                    key={`${template.templateId}@${template.version}`}
+                    value={`${template.templateId}@${template.version}`}
+                  >
+                    {template.name} ({template.templateId} v{template.version})
+                  </option>
+                ))}
+              </select>
             </label>
           </>
         )}

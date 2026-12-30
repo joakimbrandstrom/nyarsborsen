@@ -170,6 +170,8 @@ export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
 
 export interface HostSnapshot extends PublicSnapshot {
   participants: LobbyHost["participants"];
+  settings: LobbyHost["settings"];
+  template: LobbyHost["template"];
   games: GameSummary[];
   missions: HostMission[];
 }

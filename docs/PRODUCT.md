@@ -75,7 +75,11 @@ session after confirmation; the host retains the party-switch control.
   small party, the timing and totals may still reveal who traded.
 
 ## Game lifecycle
-1. Host creates a party, selects rules and opens registration.
+1. Host creates a party, optionally from a versioned pre-party template,
+   selects reusable Swedish mission packs and rules, and opens registration.
+   Templates and mission packs can be edited, previewed, imported and exported
+   before the party; personal party and game data stays separate from reusable
+   content. Once the market opens, rules and party settings are locked.
 2. Players join by scanning a TV QR code, choose company names; names must be
    unique within a session. Host can lock the roster and open the market.
 3. Guests invest in others between activities; host announces a real-world

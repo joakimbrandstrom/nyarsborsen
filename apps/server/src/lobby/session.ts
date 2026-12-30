@@ -43,6 +43,32 @@ export function issueSession(
   return token;
 }
 
+export function requireAnyHostSession(
+  db: DatabaseSync,
+  authorization: string | undefined,
+): void {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization ?? "")?.[1];
+  const session =
+    token &&
+    (db
+      .prepare("SELECT role FROM sessions WHERE token_hash = ?")
+      .get(hash(token).toString("hex")) as { role: string } | undefined);
+  if (!session) {
+    throw new LobbyError(
+      401,
+      "invalid_session",
+      "Sessionen saknas eller är ogiltig.",
+    );
+  }
+  if (session.role !== "host") {
+    throw new LobbyError(
+      403,
+      "wrong_role",
+      "Sessionen har inte åtkomst till den här vyn.",
+    );
+  }
+}
+
 export function requireRoleSession<Role extends SessionRole>(
   repository: PartyRepository,
   authorization: string | undefined,

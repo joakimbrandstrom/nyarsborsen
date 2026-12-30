@@ -5,6 +5,8 @@ import type {
   LobbyPlayer,
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
+import type { PartyTemplateVersion } from "@nyarsborsen/shared";
+import { readPartySettings } from "../content/store.js";
 import { transaction } from "../db/database.js";
 import {
   createRepository,
@@ -89,6 +91,14 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
           name,
           companyName: companyNames.get(id) ?? null,
         })),
+        settings: readPartySettings(party.settingsJson),
+        template:
+          party.templateId && party.templateVersion
+            ? {
+                templateId: party.templateId,
+                version: party.templateVersion,
+              }
+            : null,
       };
     },
 
@@ -126,7 +136,11 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
       };
     },
 
-    createParty(name: string, publicBaseUrl: string) {
+    createParty(
+      name: string,
+      publicBaseUrl: string,
+      template?: PartyTemplateVersion,
+    ) {
       return transaction(db, () => {
         let joinCode = createJoinCode();
         while (repository.findPartyByJoinCode(joinCode))
@@ -134,9 +148,28 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
 
         const id = randomUUID();
         const now = new Date().toISOString();
+        const rulesJson = template
+          ? JSON.stringify(template.marketRules)
+          : "{}";
+        const settingsJson = template
+          ? JSON.stringify(template.settings)
+          : "{}";
         db.prepare(
-          "INSERT INTO parties (id, join_code, name, public_base_url, created_at) VALUES (?, ?, ?, ?, ?)",
-        ).run(id, joinCode, name, publicBaseUrl, now);
+          `INSERT INTO parties
+            (id, join_code, name, public_base_url, rules_json, settings_json,
+             template_id, template_version, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          joinCode,
+          name,
+          publicBaseUrl,
+          rulesJson,
+          settingsJson,
+          template?.templateId ?? null,
+          template?.version ?? null,
+          now,
+        );
         const token = issueSession(db, id, "host", null, now);
         const scoped = repository.forParty(id);
         return { party: requireParty(scoped.getParty()), scoped, token };

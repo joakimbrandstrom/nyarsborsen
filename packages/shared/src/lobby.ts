@@ -1,3 +1,4 @@
+import type { PartySettings, PartyTemplateRef } from "./content.js";
 import type { MarketRules } from "./market-rules.js";
 
 export interface PublicCompany {
@@ -30,6 +31,8 @@ export interface LobbyPlayer {
 export interface LobbyHost {
   party: PublicParty;
   participants: { id: string; name: string; companyName: string | null }[];
+  settings: PartySettings;
+  template: PartyTemplateRef | null;
 }
 
 export interface LobbyErrorResponse {

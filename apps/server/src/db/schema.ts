@@ -279,4 +279,82 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 7,
+    sql: `
+      CREATE TABLE mission_pack_versions (
+        pack_id TEXT NOT NULL CHECK (length(pack_id) BETWEEN 1 AND 40),
+        version INTEGER NOT NULL CHECK (version BETWEEN 1 AND 1000000),
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+        missions_json TEXT NOT NULL
+          CHECK (json_valid(missions_json) AND json_type(missions_json) = 'array'),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (pack_id, version)
+      ) STRICT;
+
+      CREATE TRIGGER mission_pack_versions_immutable BEFORE UPDATE ON mission_pack_versions
+      BEGIN
+        SELECT RAISE(ABORT, 'mission pack versions are immutable');
+      END;
+
+      CREATE TRIGGER mission_pack_versions_preserved BEFORE DELETE ON mission_pack_versions
+      BEGIN
+        SELECT RAISE(ABORT, 'mission pack versions are immutable');
+      END;
+
+      CREATE TABLE party_template_versions (
+        template_id TEXT NOT NULL CHECK (length(template_id) BETWEEN 1 AND 40),
+        version INTEGER NOT NULL CHECK (version BETWEEN 1 AND 1000000),
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+        description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 240),
+        rules_json TEXT NOT NULL
+          CHECK (json_valid(rules_json) AND json_type(rules_json) = 'object'),
+        settings_json TEXT NOT NULL
+          CHECK (json_valid(settings_json) AND json_type(settings_json) = 'object'),
+        mission_packs_json TEXT NOT NULL
+          CHECK (json_valid(mission_packs_json) AND json_type(mission_packs_json) = 'array'),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (template_id, version)
+      ) STRICT;
+
+      CREATE TRIGGER party_template_versions_immutable BEFORE UPDATE ON party_template_versions
+      BEGIN
+        SELECT RAISE(ABORT, 'template versions are immutable');
+      END;
+
+      CREATE TRIGGER party_template_versions_preserved BEFORE DELETE ON party_template_versions
+      BEGIN
+        SELECT RAISE(ABORT, 'template versions are immutable');
+      END;
+
+      ALTER TABLE parties ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'
+        CHECK (json_valid(settings_json) AND json_type(settings_json) = 'object');
+      ALTER TABLE parties ADD COLUMN template_id TEXT
+        CHECK (template_id IS NULL OR length(template_id) BETWEEN 1 AND 40);
+      ALTER TABLE parties ADD COLUMN template_version INTEGER
+        CHECK (template_version IS NULL OR template_version BETWEEN 1 AND 1000000);
+
+      CREATE TRIGGER parties_template_pair_insert BEFORE INSERT ON parties
+      WHEN (NEW.template_id IS NULL) != (NEW.template_version IS NULL)
+      BEGIN
+        SELECT RAISE(ABORT, 'template reference must include id and version');
+      END;
+
+      CREATE TRIGGER parties_template_pair_update BEFORE UPDATE OF template_id, template_version ON parties
+      WHEN (NEW.template_id IS NULL) != (NEW.template_version IS NULL)
+      BEGIN
+        SELECT RAISE(ABORT, 'template reference must include id and version');
+      END;
+
+      CREATE TRIGGER parties_settings_locked BEFORE UPDATE OF settings_json, template_id, template_version ON parties
+      WHEN OLD.state != 'lobby' AND (
+        OLD.settings_json != NEW.settings_json
+        OR OLD.template_id IS NOT NEW.template_id
+        OR OLD.template_version IS NOT NEW.template_version
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'party settings are locked');
+      END;
+    `,
+  },
 ] as const;
