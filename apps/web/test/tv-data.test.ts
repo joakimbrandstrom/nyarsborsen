@@ -18,6 +18,7 @@ import {
   tickerDurationSeconds,
   tickerGroupRepeatCount,
   tickerGroupTextLength,
+  tickerUsesStaticStrip,
   tvLiveAnnouncement,
   tvMoney,
 } from "../src/tv-data.js";
@@ -518,7 +519,7 @@ describe("ticker news selection", () => {
     ).toEqual([]);
   });
 
-  it("de-duplicates events by stable identity and merges identical generic lines", () => {
+  it("de-duplicates events by stable identity and merges identical generic mission lines", () => {
     const mission = news({
       id: "mission-1",
       revision: 5,
@@ -540,8 +541,139 @@ describe("ticker news selection", () => {
       companies,
     );
     expect(entries).toHaveLength(2);
-    expect(entries[0]).toMatchObject({ id: "status-1", count: 1 });
-    expect(entries[1]).toMatchObject({ id: "mission-1", count: 2 });
+    expect(entries[0]).toMatchObject({
+      id: "mission-1",
+      count: 2,
+      revision: 5,
+    });
+    expect(entries[1]).toMatchObject({ id: "status-1", count: 1 });
+  });
+
+  it("never merges repeated distinct status events or same text across kinds", () => {
+    const entries = buildTickerEntries(
+      [
+        news({ id: "status-1", revision: 6, reason: "Handeln är pausad" }),
+        news({ id: "status-2", revision: 5, reason: "Handeln är pausad" }),
+        news({
+          id: "mission-1",
+          revision: 4,
+          kind: "mission",
+          reason: "Handeln är pausad",
+        }),
+      ],
+      companies,
+    );
+    expect(entries.map(({ id, count }) => [id, count])).toEqual([
+      ["status-1", 1],
+      ["status-2", 1],
+      ["mission-1", 1],
+    ]);
+  });
+
+  it("keeps the newest revision and timestamp when aggregating out-of-order missions", () => {
+    const entries = buildTickerEntries(
+      [
+        news({
+          id: "mission-old",
+          revision: 2,
+          kind: "mission",
+          reason: "Ett hemligt uppdrag påverkade kursen.",
+          createdAt: "2026-12-30T18:00:00.000Z",
+        }),
+        news({
+          id: "mission-new",
+          revision: 9,
+          kind: "mission",
+          reason: "Ett hemligt uppdrag påverkade kursen.",
+          createdAt: "2026-12-30T20:30:00.000Z",
+        }),
+      ],
+      companies,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: "mission-old",
+      count: 2,
+      revision: 9,
+      createdAt: "2026-12-30T20:30:00.000Z",
+    });
+  });
+
+  it("keeps newer routine events visible despite many critical events", () => {
+    const entries = buildTickerEntries(
+      [
+        news({
+          id: "dividend",
+          revision: 10,
+          kind: "dividend",
+          reason: "Utdelare",
+        }),
+        news({
+          id: "mission",
+          revision: 9,
+          kind: "mission",
+          reason: "Ett hemligt uppdrag påverkade kursen.",
+        }),
+        news({ id: "status-4", revision: 8, reason: "Handeln är pausad" }),
+        news({ id: "game-3", revision: 7, kind: "game", reason: "Resultat" }),
+        news({ id: "status-2", revision: 6, reason: "Handeln är öppen" }),
+        news({ id: "game-1", revision: 5, kind: "game", reason: "Resultat" }),
+      ],
+      companies,
+      4,
+    );
+    expect(entries.map(({ id }) => id)).toEqual([
+      "dividend",
+      "mission",
+      "status-4",
+      "game-3",
+    ]);
+  });
+
+  it("fills remaining slots with older critical events when routine news is scarce", () => {
+    const entries = buildTickerEntries(
+      [
+        news({ id: "status-4", revision: 8, reason: "Handeln är pausad" }),
+        news({ id: "game-3", revision: 7, kind: "game", reason: "Resultat" }),
+        news({ id: "status-2", revision: 6, reason: "Handeln är öppen" }),
+        news({ id: "game-1", revision: 5, kind: "game", reason: "Resultat" }),
+      ],
+      companies,
+      4,
+    );
+    expect(entries.map(({ id }) => id)).toEqual([
+      "status-4",
+      "game-3",
+      "status-2",
+      "game-1",
+    ]);
+  });
+
+  it("shows the largest move and extra-company context for multi-company events", () => {
+    const [entry] = buildTickerEntries(
+      [
+        news({
+          id: "multi",
+          revision: 3,
+          kind: "correction",
+          reason: "Korrigerat notering",
+          changes: [
+            { companyId: "company-a", beforeQuote: 10000, quote: 10500 },
+            { companyId: "company-b", beforeQuote: 10000, quote: 9000 },
+          ],
+        }),
+      ],
+      [
+        ...companies,
+        { id: "company-b", name: "Bollnings AB", ceoName: "Bollen" },
+      ],
+    );
+    expect(entry?.change).toMatchObject({
+      companyName: "Bollnings AB",
+      label: "\u221210,00\u00a0%",
+      direction: "down",
+      otherCompanies: 1,
+    });
   });
 
   it("caps long event text for the marquee but keeps the full text", () => {
@@ -612,5 +744,52 @@ describe("ticker news selection", () => {
       /^28\/12 \d{2}:\d{2}$/,
     );
     expect(formatNewsTime("intitydigt", now)).toBe("");
+  });
+
+  it("keeps only short plain events in the static single strip", () => {
+    const [short] = buildTickerEntries(
+      [news({ id: "short", reason: "Handeln är öppen." })],
+      companies,
+    );
+    expect(tickerUsesStaticStrip(short!)).toBe(true);
+
+    const [long] = buildTickerEntries(
+      [news({ id: "long", reason: "MycketInformation. ".repeat(10) })],
+      companies,
+    );
+    expect(tickerUsesStaticStrip(long!)).toBe(false);
+
+    const [withChange] = buildTickerEntries(
+      [
+        news({
+          id: "change",
+          kind: "correction",
+          reason: "Kort korrig",
+          changes: [
+            { companyId: "company-a", beforeQuote: 10000, quote: 11000 },
+          ],
+        }),
+      ],
+      companies,
+    );
+    expect(tickerUsesStaticStrip(withChange!)).toBe(false);
+  });
+
+  it("counts the rendered aggregation suffix in the marquee text length", () => {
+    const single = buildTickerEntries(
+      [news({ id: "m1", kind: "mission", reason: "GenRisk." })],
+      companies,
+    );
+    const aggregated = buildTickerEntries(
+      [
+        news({ id: "m1", kind: "mission", reason: "GenRisk." }),
+        news({ id: "m2", kind: "mission", reason: "GenRisk." }),
+      ],
+      companies,
+    );
+    expect(aggregated[0]!.count).toBe(2);
+    expect(tickerGroupTextLength(aggregated)).toBe(
+      tickerGroupTextLength(single) + "· 2 händelser".length,
+    );
   });
 });

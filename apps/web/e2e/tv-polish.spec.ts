@@ -138,6 +138,46 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
     });
 
+    await test.step("scrolls a single long event instead of clipping it", async () => {
+      await tvPage.route("**/snapshot/public", async (route) => {
+        const response = await route.fetch();
+        const snapshot = (await response.json()) as PublicSnapshot;
+        snapshot.news = [
+          {
+            id: "long-single-e2e",
+            revision: snapshot.party.revision,
+            kind: "game",
+            reason: "MycketInformation. ".repeat(10),
+            createdAt: new Date().toISOString(),
+            placements: [],
+            changes: [],
+          },
+        ];
+        await route.fulfill({ response, json: snapshot });
+      });
+      await tvPage.reload();
+      await expect(
+        tvPage.getByRole("heading", { name: partyName }),
+      ).toBeVisible();
+      const ticker = tvPage.getByRole("region", { name: "Börsnytt" });
+      await expect(ticker.locator(".tv-ticker-static")).toHaveCount(0);
+      await expect(ticker.locator(".tv-ticker-track")).toBeVisible();
+      // One event scrolls once per loop: no repeated placeholder copies.
+      await expect(
+        ticker.locator(
+          '.tv-ticker-group:not([aria-hidden="true"]) .tv-ticker-item',
+        ),
+      ).toHaveCount(1);
+      await tvPage.unroute("**/snapshot/public");
+      await tvPage.reload();
+      await expect(
+        tvPage.getByRole("heading", { name: partyName }),
+      ).toBeVisible();
+      await expect(
+        tvPage.locator(".tv-ticker-static .tv-ticker-item"),
+      ).toHaveCount(1);
+    });
+
     await test.step("follows the operating system reduced-motion setting without TV-only controls", async () => {
       await expect(
         tvPage.getByRole("button", { name: /^(Rörelse|Ljud) (på|av)$/ }),

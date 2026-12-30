@@ -764,6 +764,11 @@ main.tv-board::before {
   white-space: nowrap;
 }
 
+.tv-ticker-others {
+  color: var(--tv-muted);
+  white-space: nowrap;
+}
+
 .tv-ticker-placement {
   color: var(--tv-gold);
   font-weight: 650;

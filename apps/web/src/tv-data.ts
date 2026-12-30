@@ -64,6 +64,8 @@ export interface TickerChange {
   companyName: string;
   label: string;
   direction: MoveDirection;
+  /** Additional companies moved by the same event, shown as "+N bolag". */
+  otherCompanies: number;
 }
 
 export interface TickerEntry {
@@ -91,6 +93,10 @@ export const GENERIC_MISSION_REASON = "Ett hemligt uppdrag påverkade kursen.";
 /** Marquee text caps so one long event cannot dominate the strip. */
 export const TICKER_REASON_MAX = 110;
 export const TICKER_PLACEMENT_MAX = 80;
+/** A single event stays in the static strip only while its reason is short. */
+export const TICKER_STATIC_MAX = 60;
+/** Newest critical events kept visible so routine news is never starved. */
+export const TICKER_CRITICAL_SLOTS = 2;
 
 /** Caps one line of ticker text at a word boundary for the marquee. */
 export function compactTickerText(
@@ -117,9 +123,45 @@ function normalizedReason(reason: string): string {
   return reason.replace(/\s+/g, " ").toLowerCase();
 }
 
-/** Market state changes and activity results outrank routine news. */
+/** Market state changes and activity results get a bounded priority boost. */
 function tickerPriority(kind: MarketNews["kind"]): number {
   return kind === "status" || kind === "game" ? 1 : 0;
+}
+
+function tickerChange(
+  changes: readonly { companyId: string; beforeQuote: number; quote: number }[],
+  companies: readonly { id: string; name: string; ceoName?: string }[],
+): TickerChange | undefined {
+  let best:
+    | {
+        companyName: string;
+        label: string;
+        direction: MoveDirection;
+        ratio: number;
+      }
+    | undefined;
+  let moved = 0;
+  for (const change of changes) {
+    const company = companies.find(({ id }) => id === change.companyId);
+    if (
+      !company ||
+      !Number.isFinite(change.beforeQuote) ||
+      change.beforeQuote <= 0 ||
+      !Number.isFinite(change.quote)
+    )
+      continue;
+    moved += 1;
+    const { ratio, label } = priceMove(change.beforeQuote, change.quote);
+    if (!best || Math.abs(ratio) > Math.abs(best.ratio)) {
+      best = {
+        companyName: company.name,
+        label,
+        direction: moveDirection(change.beforeQuote, change.quote),
+        ratio,
+      };
+    }
+  }
+  return best ? { ...best, otherCompanies: Math.max(0, moved - 1) } : undefined;
 }
 
 export function buildTickerEntries(
@@ -132,16 +174,13 @@ export function buildTickerEntries(
 
   const seenIds = new Set<string>();
   const merged: TickerEntry[] = [];
-  const byReason = new Map<string, TickerEntry>();
+  const byMissionKey = new Map<string, TickerEntry>();
 
   for (const item of news) {
     if (typeof item.reason !== "string" || !item.reason.trim()) continue;
     if (seenIds.has(item.id)) continue;
     seenIds.add(item.id);
 
-    const change = item.changes[0];
-    const company =
-      change && companies.find(({ id }) => id === change.companyId);
     const placements =
       item.kind === "game" && item.placements
         ? formatGamePlacements(item.placements, companies)
@@ -155,41 +194,61 @@ export function buildTickerEntries(
       shortReason: compactTickerText(reason),
       kind: item.kind,
       placements,
-      change:
-        company && change
-          ? {
-              companyName: company.name,
-              ...priceMove(change.beforeQuote, change.quote),
-              direction: moveDirection(change.beforeQuote, change.quote),
-            }
-          : undefined,
+      change: tickerChange(item.changes ?? [], companies),
       result: item.kind === "game" || placements.length > 0,
       count: 1,
       priority: tickerPriority(item.kind),
     };
 
-    // Aggregate identical generic lines (for example repeated secret-mission
-    // effects) into one entry instead of repeating meaningless text.
-    const key = normalizedReason(reason);
-    const existing =
-      entry.change || entry.placements.length > 0
-        ? undefined
-        : byReason.get(key);
+    // Aggregate only identical generic mission lines (repeated secret-mission
+    // effects) into one entry; distinct events never merge. The aggregate
+    // keeps the newest revision and timestamp even if input is out of order.
+    const mergeable =
+      item.kind === "mission" && !entry.change && entry.placements.length === 0;
+    const key = mergeable ? `mission:${normalizedReason(reason)}` : undefined;
+    const existing = key === undefined ? undefined : byMissionKey.get(key);
     if (existing) {
       existing.count += 1;
+      if (entry.revision > existing.revision) {
+        existing.revision = entry.revision;
+        existing.createdAt = entry.createdAt;
+      }
       continue;
     }
-    if (!entry.change && entry.placements.length === 0)
-      byReason.set(key, entry);
+    if (key !== undefined) byMissionKey.set(key, entry);
     merged.push(entry);
   }
 
-  return merged
-    .sort(
-      (left, right) =>
-        right.priority - left.priority || right.revision - left.revision,
-    )
-    .slice(0, count);
+  // Selection: the newest TICKER_CRITICAL_SLOTS critical status/result
+  // events are kept, then remaining slots are filled by newest revision
+  // from all entries, so newer routine news (dividends, missions, optional
+  // events) is never starved out while critical halts and results stay
+  // visible. Display order is newest first.
+  const ordered = [...merged].sort(
+    (left, right) => right.revision - left.revision,
+  );
+  const selected = ordered
+    .filter((entry) => entry.priority > 0)
+    .slice(0, TICKER_CRITICAL_SLOTS);
+  for (const entry of ordered) {
+    if (selected.length >= count) break;
+    if (!selected.includes(entry)) selected.push(entry);
+  }
+  selected.sort((left, right) => right.revision - left.revision);
+  return selected.slice(0, count);
+}
+
+/**
+ * A single event may stay in the static strip only while it is short and
+ * carries no placements or price change; anything richer scrolls so long
+ * results stay readable instead of being clipped.
+ */
+export function tickerUsesStaticStrip(entry: TickerEntry): boolean {
+  return (
+    !entry.change &&
+    entry.placements.length === 0 &&
+    entry.shortReason.length <= TICKER_STATIC_MAX
+  );
 }
 
 const todayTime = new Intl.DateTimeFormat("sv-SE", {
@@ -225,7 +284,10 @@ export function tickerGroupTextLength(entries: readonly TickerEntry[]): number {
           sum + compactTickerText(placement, TICKER_PLACEMENT_MAX).length,
         0,
       ) +
-      (entry.count > 1 ? `${entry.count} händelser`.length : 0) +
+      // Rendered as "· N händelser"; include the prefix and digit width.
+      (entry.count > 1
+        ? "· ".length + String(entry.count).length + " händelser".length
+        : 0) +
       (entry.change
         ? entry.change.companyName.length + entry.change.label.length
         : 0) +

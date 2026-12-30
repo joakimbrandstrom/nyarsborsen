@@ -38,6 +38,7 @@ import {
   TICKER_PLACEMENT_MAX,
   tickerDurationSeconds,
   tickerGroupRepeatCount,
+  tickerUsesStaticStrip,
   tvLiveAnnouncement,
   tvMoney,
   type AwardWinner,
@@ -914,6 +915,12 @@ function TickerItem({
           >
             {entry.change.label}
           </span>
+          {entry.change.otherCompanies > 0 && (
+            <span className="tv-ticker-others">
+              {" "}
+              +{entry.change.otherCompanies} bolag
+            </span>
+          )}
         </span>
       )}
     </span>
@@ -956,8 +963,13 @@ function NewsTicker({
     );
   }
 
-  if (entries.length === 1) {
-    // One event is shown once, statically: no repeating placeholder loop.
+  // One short event is shown once, statically: no repeating placeholder
+  // loop. A richer or longer single event scrolls instead of clipping.
+  const repeatCount =
+    entries.length === 1 ? 1 : tickerGroupRepeatCount(entries);
+  const staticSingle =
+    entries.length === 1 && tickerUsesStaticStrip(entries[0]!);
+  if (staticSingle) {
     return (
       <section className="tv-news tv-ticker" aria-label="Börsnytt">
         <h2>Börsnytt</h2>
@@ -970,7 +982,6 @@ function NewsTicker({
     );
   }
 
-  const repeatCount = tickerGroupRepeatCount(entries);
   const style = {
     "--tv-ticker-duration": `${tickerDurationSeconds(entries, repeatCount)}s`,
   } as CSSProperties;
