@@ -61,7 +61,7 @@ export function registerLobbyRoutes(
   });
   const snapshotReader = createSnapshotReader(db, lobby, reporter);
   snapshotHolder.reader = snapshotReader;
-  app.addHook("preClose", async () => {
+  app.addHook("preClose", () => {
     reporter.stop();
   });
 

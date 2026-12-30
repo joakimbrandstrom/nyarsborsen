@@ -139,11 +139,16 @@ The test owns and removes its temporary database directory.
     result or price movement after closing an activity and confirm an event
     report appears once, while prices, standings and awards are unchanged by
     the reporter. Restart the server and confirm the reporter resets to
-    disabled defaults and game state remains intact. If testing a local model,
+    disabled defaults and clears its in-memory settings, history, dismissals,
+    trigger receipts and scheduling state while game state remains intact. If testing a local model,
     verify `REPORTER_LLM_BASE_URL`/`REPORTER_LLM_MODEL` validation, bounded
     timeout, fallback when the model endpoint is stopped or returns invalid
     text, and that no `REPORTER_LLM_API_KEY` appears in browser traffic,
-    snapshots or logs.
+    snapshots or logs. Treat `REPORTER_LLM_BASE_URL` as trusted operator
+    configuration and point it only at a local endpoint you control; only
+    public committed facts (including public news reasons) are sent, and
+    numeric grounding is a global fact-set check rather than per-company
+    attribution.
 12. Check the host and player views at phone width and the TV view at the
     display's actual resolution. Use keyboard-only navigation, verify visible
     focus, readable zoomed text, labeled controls and meaningful QR alternative

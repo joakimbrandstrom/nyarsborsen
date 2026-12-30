@@ -380,12 +380,15 @@ optional event settlement cannot touch unrelated results.
 
 The market reporter is a bounded server-side observer (`apps/server/src/reporter`)
 that consumes the existing committed public snapshot. It is disabled per party
-by default and is implemented without a schema migration: per-party settings,
-cooldown state, trigger receipts and a bounded message history live in a
-capped in-memory map for the server process. Restarting the server resets the
-reporter to its disabled defaults and clears history; no game data is changed.
-This avoids taking the v13 migration reserved by the parallel issue while
-keeping the feature optional and independent of core persistence. Host-only
+by default and is implemented without a schema migration. All reporter
+state—enabled/quiet settings, frequency, cooldown and scheduler baselines,
+scheduled due times, trigger idempotency receipts, dismissals and bounded
+message history—lives only in a capped in-memory map for the server process.
+Restarting the server intentionally resets the reporter to its disabled
+defaults and clears settings, history, dismissals, receipts and baselines; no
+game, trading, settlement or award state is changed. This avoids taking the
+v13 migration reserved by the parallel issue while keeping the feature optional
+and independent of core persistence. Host-only
 endpoints under `/api/parties/:partyId/reporter` update settings, trigger a
 manual report and dismiss the current message, always after party-scoped host
 session authorization. Settings are validated booleans and integer interval
@@ -415,27 +418,43 @@ public news events with IDs/public reasons/public winners/changes, announced
 public activities and the public price leader. It excludes participant names
 and IDs, private missions, unapproved claims, holdings, individual trades,
 portfolios, revealed mission text, recovery tokens, credentials and other
-private data; only company labels are used for external inference. Synthetic
-fact IDs (`market:status`, `market:quotes`, `market:leader`,
-`trades:aggregate`, `quote:<companyId>`, `activity:<gameId>`) and real public
-event IDs form the allowed source reference set.
+private data; only company labels are used for external inference. Public news
+`reason` strings from the committed public projection are already public (the
+mission news reason is generic, never the private mission text) and are
+included in the summary sent to a configured model. Synthetic fact IDs
+(`market:status`, `market:quotes`, `market:leader`, `trades:aggregate`,
+`quote:<companyId>`, `activity:<gameId>`) and real public event IDs form the
+allowed source reference set.
 
 External inference is disabled by default. When `REPORTER_LLM_BASE_URL` and
 `REPORTER_LLM_MODEL` are explicitly configured server-side, an
 OpenAI-compatible `/chat/completions` client sends instructions plus the
 untrusted JSON summary with a bounded timeout (100–15000 ms, default 4000 ms)
 and optional bearer key that never appears in logs or frontend responses.
-Startup validates base URL, model, key characters and timeout bounds. The model
+`REPORTER_LLM_BASE_URL` is a trusted operator-supplied environment trust
+boundary: the server does not enforce a host allowlist or SSRF guarantee and
+must only be pointed at a local/trusted model endpoint controlled by the
+operator. The client disables redirects, rejects oversized `Content-Length`
+headers early and reads the response stream with a hard byte cap, cancelling
+the stream once exceeded. Startup validates base URL, model, key characters
+and timeout bounds. The model
 is asked for strict JSON with `headline`, `report` and `sourceEventIds`.
 `reporter/validation.ts` rejects malformed JSON/shapes, control characters,
 too-short/too-long text, unsupported source IDs (including a missing trigger
 event ID), markup/links, offensive or coercive/drinking content, prompt
 injection markers, repetitive text and numbers not present in the public summary.
+Digit-space-digit thousand groups such as `1 000` are rejected before numeric
+grounding. Numeric grounding uses a global set of numbers present in the public
+summary, not per-company attribution; source IDs, server-attached company
+changes/winners and the deterministic fallback remain the factual boundary.
 Any error, rate limit, timeout, malformed or unsafe output falls back to the
 deterministic Swedish template (`reporter/template.ts`) assembled from public
 facts. Facts, company changes and winners attached to a message always come
 from the server summary, never model text, and React renders message text as
-plain escaped text.
+plain escaped text. After model generation the service reloads the committed
+public snapshot, rebuilds the summary and selection, revalidates any model text
+against the fresh facts, and commits the fresh snapshot summary and server
+changes.
 
 Generation is asynchronous and isolated from game, trade, settlement and award
 transactions. It is awaited only by the reporter's own scheduler tick or the

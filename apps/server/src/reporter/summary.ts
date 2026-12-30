@@ -103,7 +103,7 @@ export function formatSek(minor: number): string {
   return `${sign}${whole},${fraction}`;
 }
 
-function percentChange(before: number, after: number): number {
+export function percentChange(before: number, after: number): number {
   if (!Number.isFinite(before) || before <= 0) return 0;
   return Math.round(((after - before) / before) * 100 * 100) / 100;
 }

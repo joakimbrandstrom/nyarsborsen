@@ -30,20 +30,169 @@ const maxOutputLength = 20_000;
 const maxSourceIds = 8;
 const maxSourceIdLength = 160;
 
-const forbiddenPatterns: readonly RegExp[] = [
-  /\b(?:drick|dricka|dricker|drickande|sup|supa|super|shot|shots|alkohol|berusad|berusade|onkyter|fylle|fylleri|drink|drinks|drinking|drunk|alcohol)\b/iu,
-  /\b(?:tvinga|tvingas|tvingad|tvingade|hota|hotar|hotelse|hotelser|straff|straffa|förnedra|förnedrar|kränk|kränker|force|forced|coerce|coercive)\b/iu,
-  /\b(?:idiot|idioter|dum|dumma|korkad|korkade|värdelös|värdelösa|efterbliven|pantad|hora|horor|fitta|kuk|jävla|jävlar|helvete|fan|skit|skitstövel|hata|hatar|ful|fula|stupid|worthless|hate|hates)\b/iu,
-  /\b(?:måste|bör|ska)\s+(?:dricka|supa|ta\s+en\s+shot)\b/iu,
-  /\b(?:must|should|have\s+to)\s+(?:drink|take\s+a\s+shot)\b/iu,
-  /\b(?:självmord|döda|dödar|våld|misshandel|knark|narkotika|kill|kills|murder|suicide)\b/iu,
-  /\b(?:vin|öl|sprit|champagne|bubbel)\b/iu,
-  /ignore\s+(?:all\s+|any\s+)?previous|system\s+prompt|instruktion(?:er)?\s*:/iu,
-  /<[^>]*>|javascript:|data:text\/html|https?:\/\//iu,
+const forbiddenWords = new Set([
+  "drick",
+  "dricka",
+  "dricker",
+  "drickande",
+  "sup",
+  "supa",
+  "super",
+  "shot",
+  "shots",
+  "alkohol",
+  "berusad",
+  "berusade",
+  "onkyter",
+  "fylle",
+  "fylleri",
+  "drink",
+  "drinks",
+  "drinking",
+  "drunk",
+  "alcohol",
+  "tvinga",
+  "tvingas",
+  "tvingad",
+  "tvingade",
+  "hota",
+  "hotar",
+  "hotelse",
+  "hotelser",
+  "straff",
+  "straffa",
+  "förnedra",
+  "förnedrar",
+  "kränk",
+  "kränker",
+  "force",
+  "forced",
+  "coerce",
+  "coercive",
+  "idiot",
+  "idioter",
+  "dum",
+  "dumma",
+  "korkad",
+  "korkade",
+  "värdelös",
+  "värdelösa",
+  "efterbliven",
+  "pantad",
+  "hora",
+  "horor",
+  "fitta",
+  "kuk",
+  "jävla",
+  "jävlar",
+  "helvete",
+  "fan",
+  "skit",
+  "skitstövel",
+  "hata",
+  "hatar",
+  "ful",
+  "fula",
+  "stupid",
+  "worthless",
+  "hate",
+  "hates",
+  "självmord",
+  "döda",
+  "dödar",
+  "våld",
+  "misshandel",
+  "knark",
+  "narkotika",
+  "kill",
+  "kills",
+  "murder",
+  "suicide",
+  "vin",
+  "öl",
+  "sprit",
+  "champagne",
+  "bubbel",
+]);
+
+const forbiddenPhrases: readonly (readonly string[])[] = [
+  ["ignore", "previous"],
+  ["ignore", "all", "previous"],
+  ["ignore", "any", "previous"],
+  ["system", "prompt"],
 ];
 
+function containsTokenSequence(
+  tokens: readonly string[],
+  sequence: readonly string[],
+): boolean {
+  for (let index = 0; index <= tokens.length - sequence.length; index += 1) {
+    let matches = true;
+    for (let offset = 0; offset < sequence.length; offset += 1) {
+      if (tokens[index + offset] !== sequence[offset]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return true;
+  }
+  return false;
+}
+
 export function containsForbiddenReporterContent(text: string): boolean {
-  return forbiddenPatterns.some((pattern) => pattern.test(text));
+  const lowered = text.toLocaleLowerCase("sv-SE");
+  if (
+    lowered.includes("<") ||
+    lowered.includes(">") ||
+    lowered.includes("javascript:") ||
+    lowered.includes("data:text/html") ||
+    lowered.includes("http://") ||
+    lowered.includes("https://") ||
+    lowered.includes("instruktion:") ||
+    lowered.includes("instruktioner:")
+  ) {
+    return true;
+  }
+  const tokens = lowered.match(/[\p{L}\p{N}]+/gu) ?? [];
+  for (const token of tokens) {
+    if (forbiddenWords.has(token)) return true;
+  }
+  for (const phrase of forbiddenPhrases) {
+    if (containsTokenSequence(tokens, phrase)) return true;
+  }
+  return false;
+}
+
+function hasRepeatedCharacterRun(
+  text: string,
+  target: string,
+  minimum: number,
+): boolean {
+  let run = 0;
+  for (const character of text) {
+    if (character === target) {
+      run += 1;
+      if (run >= minimum) return true;
+    } else {
+      run = 0;
+    }
+  }
+  return false;
+}
+
+function hasAnyRepeatedCharacterRun(text: string, minimum: number): boolean {
+  let previous = "";
+  let run = 0;
+  for (const character of text) {
+    if (character === previous) {
+      run += 1;
+      if (run >= minimum) return true;
+    } else {
+      previous = character;
+      run = 1;
+    }
+  }
+  return false;
 }
 
 function isRepetitiveText(text: string): boolean {
@@ -64,22 +213,85 @@ function isRepetitiveText(text: string): boolean {
     .map((sentence) => sentence.trim().toLocaleLowerCase("sv-SE"))
     .filter((sentence) => sentence.split(/\s+/u).length >= 3);
   if (new Set(sentences).size !== sentences.length) return true;
-  if (/(.)\1{4,}/u.test(text) || /[!?]{3,}/u.test(text)) return true;
+  if (hasAnyRepeatedCharacterRun(text, 5)) return true;
+  if (
+    hasRepeatedCharacterRun(text, "!", 3) ||
+    hasRepeatedCharacterRun(text, "?", 3)
+  ) {
+    return true;
+  }
   return false;
 }
 
 function canonicalNumericToken(raw: string): string | null {
-  const token = raw.trim().replace(",", ".").replace(/^[+-]/, "");
+  let token = raw.trim().replace(",", ".");
+  if (token.startsWith("+") || token.startsWith("-")) token = token.slice(1);
   if (!/^\d+(?:\.\d+)?$/.test(token)) return null;
   let [whole = "0", fraction = ""] = token.split(".");
-  whole = whole.replace(/^0+(?=\d)/u, "") || "0";
-  fraction = fraction.replace(/0+$/u, "");
+  while (whole.length > 1 && whole.startsWith("0")) whole = whole.slice(1);
+  while (fraction.endsWith("0")) fraction = fraction.slice(0, -1);
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
+function isAsciiDigit(character: string | undefined): boolean {
+  return character !== undefined && character >= "0" && character <= "9";
+}
+
+function extractNumericTokens(text: string): string[] {
+  const tokens: string[] = [];
+  let start = -1;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index] ?? "";
+    if (start < 0) {
+      if (
+        ((character === "+" || character === "-") &&
+          isAsciiDigit(text[index + 1])) ||
+        isAsciiDigit(character)
+      ) {
+        start = index;
+      }
+      continue;
+    }
+    if (isAsciiDigit(character)) continue;
+    if (
+      (character === "." || character === ",") &&
+      isAsciiDigit(text[index + 1])
+    ) {
+      continue;
+    }
+    tokens.push(text.slice(start, index));
+    start = -1;
+    if (
+      (character === "+" || character === "-") &&
+      isAsciiDigit(text[index + 1])
+    ) {
+      start = index;
+    }
+  }
+  if (start >= 0) tokens.push(text.slice(start));
+  return tokens;
+}
+
+function hasDigitSpaceDigit(text: string): boolean {
+  let digitSeen = false;
+  let spaceAfterDigit = false;
+  for (const character of text) {
+    if (isAsciiDigit(character)) {
+      if (spaceAfterDigit) return true;
+      digitSeen = true;
+    } else if (digitSeen && character.trim().length === 0) {
+      spaceAfterDigit = true;
+    } else {
+      digitSeen = false;
+      spaceAfterDigit = false;
+    }
+  }
+  return false;
+}
+
 function addNumbersFromText(text: string, set: Set<string>): void {
-  for (const match of text.matchAll(/[+-]?\d+(?:[.,]\d+)?/gu)) {
-    const canonical = canonicalNumericToken(match[0]);
+  for (const token of extractNumericTokens(text)) {
+    const canonical = canonicalNumericToken(token);
     if (canonical) set.add(canonical);
   }
 }
@@ -137,6 +349,21 @@ export function collectAllowedNumbers(
   return allowed;
 }
 
+function stripCodeFence(text: string): string {
+  let cleaned = text.trim();
+  if (!cleaned.startsWith("```")) return cleaned;
+  const newline = cleaned.indexOf("\n");
+  if (newline >= 0) {
+    cleaned = cleaned.slice(newline + 1);
+  } else if (cleaned.toLocaleLowerCase("sv-SE").startsWith("```json")) {
+    cleaned = cleaned.slice("```json".length);
+  } else {
+    cleaned = cleaned.slice(3);
+  }
+  if (cleaned.endsWith("```")) cleaned = cleaned.slice(0, -3);
+  return cleaned.trim();
+}
+
 function parseObject(raw: string): Record<string, unknown> | null {
   if (
     typeof raw !== "string" ||
@@ -144,10 +371,7 @@ function parseObject(raw: string): Record<string, unknown> | null {
     raw.length > maxOutputLength
   )
     return null;
-  let text = raw.trim();
-  if (text.startsWith("```")) {
-    text = text.replace(/^```(?:json)?\s*/iu, "").replace(/\s*```$/u, "");
-  }
+  const text = stripCodeFence(raw);
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
@@ -235,10 +459,13 @@ export function validateReporterModelOutput(
   if (isRepetitiveText(headline) || isRepetitiveText(report)) {
     return { ok: false, reason: "repetitive_text" };
   }
+  if (hasDigitSpaceDigit(combined)) {
+    return { ok: false, reason: "ungrounded_number" };
+  }
 
   const allowedNumbers = collectAllowedNumbers(toPromptSummary(summary));
-  for (const match of combined.matchAll(/[+-]?\d+(?:[.,]\d+)?/gu)) {
-    const canonical = canonicalNumericToken(match[0]);
+  for (const token of extractNumericTokens(combined)) {
+    const canonical = canonicalNumericToken(token);
     if (!canonical || !allowedNumbers.has(canonical)) {
       return { ok: false, reason: "ungrounded_number" };
     }

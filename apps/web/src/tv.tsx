@@ -695,9 +695,9 @@ function NewsTicker({
 
 function NextGameBoard({
   nextGame,
-}: {
+}: Readonly<{
   nextGame: NonNullable<PublicSnapshot["nextGame"]>;
-}) {
+}>) {
   return (
     <section className="tv-panel tv-next-game" aria-label="Nästa spel">
       <h2>Gå med i nästa spel</h2>

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   DEFAULT_REPORTER_SETTINGS,
@@ -26,7 +26,12 @@ import {
   createOpenAiCompatibleClient,
   type ReporterModelClient,
 } from "./llm.js";
-import { buildReporterSummary, type ReporterSummary } from "./summary.js";
+import {
+  buildReporterSummary,
+  percentChange,
+  type ReporterSummary,
+  type ReporterSummaryEvent,
+} from "./summary.js";
 import { buildTemplateReport, type ReporterSelection } from "./template.js";
 import { validateReporterModelOutput } from "./validation.js";
 
@@ -102,11 +107,6 @@ function eventAgeMs(createdAt: string, now: number): number {
   return now - created;
 }
 
-function percentChange(before: number, after: number): number {
-  if (before <= 0) return 0;
-  return ((after - before) / before) * 100;
-}
-
 function isNoteworthyEvent(event: MarketNews): boolean {
   if (event.kind === "status") return false;
   if (
@@ -159,6 +159,54 @@ function sourceIdsForSelection(
   return [...new Set(wanted.filter((id) => allowed.has(id)))];
 }
 
+function selectionForManual(
+  summary: ReporterSummary,
+  now: number,
+  eventMaxAgeMs: number,
+): ReporterSelection {
+  const event =
+    summary.recentEvents.find(
+      (item) =>
+        item.kind !== "status" &&
+        eventAgeMs(item.createdAt, now) <= eventMaxAgeMs,
+    ) ?? null;
+  return {
+    trigger: "manual",
+    event,
+    sourceEventIds: sourceIdsForSelection(
+      summary,
+      event?.id ?? null,
+      true,
+      true,
+    ),
+  };
+}
+
+function selectionForScheduled(summary: ReporterSummary): ReporterSelection {
+  return {
+    trigger: "scheduled",
+    event: null,
+    sourceEventIds: sourceIdsForSelection(summary, null, true, true),
+  };
+}
+
+function selectionForMarketActivity(
+  summary: ReporterSummary,
+  leaderChanged: boolean,
+  majorTrading: boolean,
+): ReporterSelection {
+  return {
+    trigger: "event",
+    event: null,
+    sourceEventIds: sourceIdsForSelection(
+      summary,
+      null,
+      leaderChanged,
+      majorTrading,
+    ),
+  };
+}
+
 export function createReporterService(options: {
   db: DatabaseSync;
   readSnapshot: (partyId: string) => PublicSnapshot;
@@ -167,9 +215,11 @@ export function createReporterService(options: {
   const { db, readSnapshot, config = {} } = options;
   const nowMs = () => (config.now ? config.now().getTime() : Date.now());
   const random = () => {
-    const value = config.random ? config.random() : Math.random();
+    const value = config.random
+      ? config.random()
+      : randomInt(0, 1000000) / 1000000;
     if (!Number.isFinite(value)) return 0.5;
-    return Math.min(Math.max(value, 0), 0.999_999);
+    return Math.min(Math.max(value, 0), 0.999999);
   };
   const displayMs = config.displayMs ?? REPORTER_DISPLAY_MS;
   const cooldownMs = config.cooldownMs ?? REPORTER_COOLDOWN_MS;
@@ -451,45 +501,177 @@ export function createReporterService(options: {
     return values.messageId as string | undefined;
   }
 
-  function selectionForManual(
-    summary: ReporterSummary,
-    now: number,
-  ): ReporterSelection {
-    const event =
-      summary.recentEvents.find(
-        (item) =>
-          item.kind !== "status" &&
-          eventAgeMs(item.createdAt, now) <= eventMaxAgeMs,
-      ) ?? null;
-    const sourceEventIds = sourceIdsForSelection(
-      summary,
-      event?.id ?? null,
-      true,
-      true,
+  function isFreshNoteworthyEvent(event: MarketNews, now: number): boolean {
+    return (
+      isNoteworthyEvent(event) &&
+      eventAgeMs(event.createdAt, now) <= eventMaxAgeMs
     );
-    return { trigger: "manual", event, sourceEventIds };
   }
 
-  function selectionForScheduled(summary: ReporterSummary): ReporterSelection {
+  function resolveEventCandidate(
+    summary: ReporterSummary,
+    freshNoteworthy: readonly MarketNews[],
+    state: PartyReporterState,
+  ): ReporterSummaryEvent | null {
+    const first = freshNoteworthy[0];
+    if (!first) return null;
+    const event =
+      summary.recentEvents.find(({ id }) => id === first.id) ?? null;
+    if (!event) {
+      // The bounded summary omits older events; wait for a newer public event.
+      rememberEventIds(
+        state,
+        freshNoteworthy.map(({ id }) => id),
+      );
+    }
+    return event;
+  }
+
+  function buildAutomaticSelection(
+    snapshot: PublicSnapshot,
+    summary: ReporterSummary,
+    state: PartyReporterState,
+    now: number,
+  ): ReporterSelection | null {
+    const unseenEvents = snapshot.news.filter(
+      ({ id }) => !state.seenEventIds.includes(id),
+    );
+    const staleOrIrrelevant = unseenEvents.filter(
+      (event) => !isFreshNoteworthyEvent(event, now),
+    );
+    if (staleOrIrrelevant.length > 0) {
+      rememberEventIds(
+        state,
+        staleOrIrrelevant.map(({ id }) => id),
+      );
+    }
+    const freshNoteworthy = unseenEvents.filter((event) =>
+      isFreshNoteworthyEvent(event, now),
+    );
+    const event = resolveEventCandidate(summary, freshNoteworthy, state);
+    if (event) {
+      return {
+        trigger: "event",
+        event,
+        sourceEventIds: sourceIdsForSelection(summary, event.id, false, false),
+      };
+    }
+    const leader = summary.marketLeader?.companyId ?? null;
+    const leaderChanged =
+      leader !== null && leader !== state.lastLeaderCompanyId;
+    const currentTradeTotal = parseTradeTotal(
+      summary.aggregateTrading.totalBought,
+      summary.aggregateTrading.totalSold,
+    );
+    const majorTrading =
+      currentTradeTotal - state.lastTradeTotal >= majorTradeThreshold;
+    if (leaderChanged || majorTrading) {
+      return selectionForMarketActivity(summary, leaderChanged, majorTrading);
+    }
+    if (state.nextDueAt !== null && now >= state.nextDueAt) {
+      return selectionForScheduled(summary);
+    }
+    return null;
+  }
+
+  function freshSelectionFor(
+    original: ReporterSelection,
+    summary: ReporterSummary,
+    now: number,
+  ): ReporterSelection | null {
+    if (original.event) {
+      const event =
+        summary.recentEvents.find(({ id }) => id === original.event?.id) ??
+        null;
+      if (event) {
+        const includeSynthetic = original.trigger === "manual";
+        return {
+          trigger: original.trigger,
+          event,
+          sourceEventIds: sourceIdsForSelection(
+            summary,
+            event.id,
+            includeSynthetic,
+            includeSynthetic,
+          ),
+        };
+      }
+      if (original.trigger !== "manual") return null;
+      return selectionForManual(summary, now, eventMaxAgeMs);
+    }
+    if (original.trigger === "scheduled") return selectionForScheduled(summary);
+    if (original.trigger === "manual") {
+      return selectionForManual(summary, now, eventMaxAgeMs);
+    }
+    return selectionForMarketActivity(summary, true, true);
+  }
+
+  function finalizeGeneratedReport(
+    generated: GeneratedReport,
+    summary: ReporterSummary,
+    selection: ReporterSelection,
+  ): GeneratedReport {
+    const template = buildTemplateReport(summary, selection);
+    if (generated.source !== "llm") return { ...template, source: "template" };
+    const validation = validateReporterModelOutput(
+      JSON.stringify({
+        headline: generated.headline,
+        report: generated.report,
+        sourceEventIds: generated.sourceEventIds,
+      }),
+      summary,
+      selection.event?.id,
+    );
+    if (!validation.ok) return { ...template, source: "template" };
     return {
-      trigger: "scheduled",
-      event: null,
-      sourceEventIds: sourceIdsForSelection(summary, null, true, true),
+      ...template,
+      headline: validation.headline,
+      report: validation.report,
+      sourceEventIds: validation.sourceEventIds,
+      source: "llm",
     };
   }
 
-  function selectionForMarketActivity(
-    summary: ReporterSummary,
-    leaderChanged: boolean,
-    majorTrading: boolean,
-  ): ReporterSelection {
-    const sourceEventIds = sourceIdsForSelection(
-      summary,
-      null,
-      leaderChanged,
-      majorTrading,
+  function commitFreshReport(options: {
+    partyId: string;
+    state: PartyReporterState;
+    originalSelection: ReporterSelection;
+    generated: GeneratedReport;
+    now: number;
+    automatic: boolean;
+  }): ReporterMessage | null {
+    const { partyId, state, originalSelection, generated, now, automatic } =
+      options;
+    const current = readSnapshot(partyId);
+    if (automatic) {
+      if (!isReporterAutomaticEligible(current, state.settings)) {
+        pushNextDue(state, now, state.settings);
+        return null;
+      }
+    } else if (!state.settings.enabled) {
+      return null;
+    }
+    const freshSummary = buildReporterSummary(current);
+    const freshSelection = freshSelectionFor(
+      originalSelection,
+      freshSummary,
+      now,
     );
-    return { trigger: "event", event: null, sourceEventIds };
+    if (!freshSelection) return null;
+    const finalGenerated = finalizeGeneratedReport(
+      generated,
+      freshSummary,
+      freshSelection,
+    );
+    return commitMessage({
+      partyId,
+      state,
+      snapshot: current,
+      summary: freshSummary,
+      selection: freshSelection,
+      generated: finalGenerated,
+      now,
+    });
   }
 
   async function processParty(
@@ -508,68 +690,8 @@ export function createReporterService(options: {
       pushNextDue(state, now, state.settings);
       return;
     }
-
     const summary = buildReporterSummary(snapshot);
-    const unseenEvents = snapshot.news.filter(
-      ({ id }) => !state.seenEventIds.includes(id),
-    );
-    const staleOrIrrelevant = unseenEvents.filter(
-      (event) =>
-        !isNoteworthyEvent(event) ||
-        eventAgeMs(event.createdAt, now) > eventMaxAgeMs,
-    );
-    if (staleOrIrrelevant.length > 0) {
-      rememberEventIds(
-        state,
-        staleOrIrrelevant.map(({ id }) => id),
-      );
-    }
-    const freshNoteworthy = unseenEvents.filter(
-      (event) =>
-        isNoteworthyEvent(event) &&
-        eventAgeMs(event.createdAt, now) <= eventMaxAgeMs,
-    );
-    const event =
-      freshNoteworthy.length > 0
-        ? (summary.recentEvents.find(
-            ({ id }) => id === freshNoteworthy[0]?.id,
-          ) ?? null)
-        : null;
-    if (freshNoteworthy.length > 0 && !event) {
-      // The bounded summary omits older events; wait for a newer public event.
-      rememberEventIds(
-        state,
-        freshNoteworthy.map(({ id }) => id),
-      );
-    }
-
-    const leader = summary.marketLeader?.companyId ?? null;
-    const leaderChanged =
-      leader !== null && leader !== state.lastLeaderCompanyId;
-    const currentTradeTotal = parseTradeTotal(
-      summary.aggregateTrading.totalBought,
-      summary.aggregateTrading.totalSold,
-    );
-    const majorTrading =
-      currentTradeTotal - state.lastTradeTotal >= majorTradeThreshold;
-    const spontaneousDue = state.nextDueAt !== null && now >= state.nextDueAt;
-
-    let selection: ReporterSelection | null = null;
-    if (event) {
-      selection = {
-        trigger: "event",
-        event,
-        sourceEventIds: sourceIdsForSelection(summary, event.id, false, false),
-      };
-    } else if (leaderChanged || majorTrading) {
-      selection = selectionForMarketActivity(
-        summary,
-        leaderChanged,
-        majorTrading,
-      );
-    } else if (spontaneousDue) {
-      selection = selectionForScheduled(summary);
-    }
+    const selection = buildAutomaticSelection(snapshot, summary, state, now);
     if (!selection) return;
     if (state.lastReportAt !== null && now - state.lastReportAt < cooldownMs) {
       return;
@@ -578,19 +700,13 @@ export function createReporterService(options: {
     try {
       const generated = await generateReport(summary, selection);
       if (stopped) return;
-      const current = readSnapshot(partyId);
-      if (!isReporterAutomaticEligible(current, state.settings)) {
-        pushNextDue(state, nowMs(), state.settings);
-        return;
-      }
-      commitMessage({
+      commitFreshReport({
         partyId,
         state,
-        snapshot,
-        summary,
-        selection,
+        originalSelection: selection,
         generated,
         now: nowMs(),
+        automatic: true,
       });
     } catch {
       // Reporter failures must never affect game or trading state.
@@ -599,25 +715,32 @@ export function createReporterService(options: {
     }
   }
 
+  async function processTickParty(
+    partyId: string,
+    state: PartyReporterState,
+    now: number,
+  ): Promise<void> {
+    if (!state.settings.enabled) return;
+    const row = selectPartyState.get(partyId) as { state: string } | undefined;
+    if (!row) return;
+    if (row.state === "closed" || row.state === "archived") {
+      state.nextDueAt = null;
+      return;
+    }
+    if (row.state !== "open") {
+      if (state.initialized) pushNextDue(state, now, state.settings);
+      return;
+    }
+    await processParty(partyId, state, now);
+  }
+
   async function tick(): Promise<void> {
     if (stopped) return;
     const now = nowMs();
-    for (const [partyId, state] of [...states.entries()]) {
+    for (const [partyId, state] of states.entries()) {
       if (stopped) return;
-      if (!state.settings.enabled) continue;
-      const row = selectPartyState.get(partyId) as
-        { state: string } | undefined;
-      if (!row) continue;
-      if (row.state === "closed" || row.state === "archived") {
-        state.nextDueAt = null;
-        continue;
-      }
-      if (row.state !== "open") {
-        if (state.initialized) pushNextDue(state, now, state.settings);
-        continue;
-      }
       try {
-        await processParty(partyId, state, now);
+        await processTickParty(partyId, state, now);
       } catch {
         // Keep the reporter isolated from snapshot or model failures.
       }
@@ -724,7 +847,7 @@ export function createReporterService(options: {
     }
     const snapshot = readSnapshot(partyId);
     const summary = buildReporterSummary(snapshot);
-    const selection = selectionForManual(summary, now);
+    const selection = selectionForManual(summary, now, eventMaxAgeMs);
     state.inFlight = true;
     try {
       const generated = await generateReport(summary, selection);
@@ -742,15 +865,21 @@ export function createReporterService(options: {
           "Börsreportern är avstängd.",
         );
       }
-      const message = commitMessage({
+      const message = commitFreshReport({
         partyId,
         state,
-        snapshot,
-        summary,
-        selection,
+        originalSelection: selection,
         generated,
         now: nowMs(),
+        automatic: false,
       });
+      if (!message) {
+        throw new LobbyError(
+          409,
+          "reporter_suppressed",
+          "Rapporten hoppades över eftersom läget ändrades.",
+        );
+      }
       if (key) {
         state.triggerReceipts.unshift({ key, messageId: message.id });
         state.triggerReceipts = state.triggerReceipts.slice(

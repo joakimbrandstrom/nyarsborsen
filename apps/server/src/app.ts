@@ -32,7 +32,7 @@ export function createApp(
       database.close();
     });
     app.register(
-      async (scope) =>
+      (scope) =>
         registerLobbyRoutes(
           scope,
           database,
@@ -43,7 +43,7 @@ export function createApp(
       { prefix: "/api/parties" },
     );
     app.register(
-      async (scope) => registerContentRoutes(scope, database, rateLimitConfig),
+      (scope) => registerContentRoutes(scope, database, rateLimitConfig),
       { prefix: "/api/content" },
     );
   }

@@ -74,7 +74,9 @@ export function readReporterLlmConfig(
       "REPORTER_LLM_BASE_URL must be an http(s) base URL without credentials, query or fragment.",
     );
   }
-  const baseUrl = `${url.origin}${url.pathname.replace(/\/+$/u, "")}`;
+  let pathname = url.pathname;
+  while (pathname.endsWith("/")) pathname = pathname.slice(0, -1);
+  const baseUrl = `${url.origin}${pathname}`;
   if (rawModel.length > 120 || /[\p{Cc}\p{Bidi_Control}]/u.test(rawModel)) {
     throw new Error("REPORTER_LLM_MODEL is invalid.");
   }

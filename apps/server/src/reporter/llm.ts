@@ -16,7 +16,40 @@ export type ReporterModelClient = (
   signal: AbortSignal,
 ) => Promise<string>;
 
-const maxResponseCharacters = 20_000;
+const maxResponseBytes = 20_000;
+
+async function readBoundedResponse(response: Response): Promise<string> {
+  const contentLength = response.headers.get("content-length");
+  if (contentLength !== null) {
+    const length = Number(contentLength);
+    if (!Number.isFinite(length) || length < 0 || length > maxResponseBytes) {
+      throw new Error("Reporter model response is too large");
+    }
+  }
+  const body = response.body;
+  if (!body) return "";
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      bytes += value.byteLength;
+      if (bytes > maxResponseBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("Reporter model response is too large");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 export function buildReporterPrompt(
   summary: ReporterSummary,
@@ -67,6 +100,7 @@ export function createOpenAiCompatibleClient(
           stream: false,
         }),
         signal,
+        redirect: "error",
       });
     } catch {
       throw new Error("Reporter model request failed");
@@ -76,12 +110,15 @@ export function createOpenAiCompatibleClient(
     }
     let text: string;
     try {
-      text = await response.text();
-    } catch {
+      text = await readBoundedResponse(response);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === "Reporter model response is too large"
+      ) {
+        throw error;
+      }
       throw new Error("Reporter model response could not be read");
-    }
-    if (text.length > maxResponseCharacters) {
-      throw new Error("Reporter model response is too large");
     }
     let payload: unknown;
     try {

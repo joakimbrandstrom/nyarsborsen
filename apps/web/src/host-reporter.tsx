@@ -3,10 +3,10 @@ import { useState, type FormEvent } from "react";
 import { commandKey, useCommand } from "./use-command.js";
 
 interface HostReporterProps {
-  snapshot: HostSnapshot;
-  enabled: boolean;
-  request: <Result>(path: string, payload: unknown) => Promise<Result>;
-  refresh: () => void;
+  readonly snapshot: HostSnapshot;
+  readonly enabled: boolean;
+  readonly request: <Result>(path: string, payload: unknown) => Promise<Result>;
+  readonly refresh: () => void;
 }
 
 const eventTime = new Intl.DateTimeFormat("sv-SE", {
@@ -18,12 +18,34 @@ function sourceLabel(source: "llm" | "template"): string {
   return source === "llm" ? "AI-modell" : "Svensk mall";
 }
 
+function nextReportLabel(
+  settings: HostSnapshot["reporter"]["settings"],
+  nextScheduledAt: string | null,
+): string {
+  if (!settings.enabled) return "Börsreportern är avstängd.";
+  if (!nextScheduledAt) {
+    return "Automatiska rapporter schemaläggs när börsen är öppen.";
+  }
+  return `Nästa automatiska rapport tidigast ${eventTime.format(
+    new Date(nextScheduledAt),
+  )}.`;
+}
+
+function messageStatusLabel(
+  message: HostSnapshot["reporter"]["messages"][number],
+  activeMessageId: string | undefined,
+): string {
+  if (message.id === activeMessageId) return "Visas";
+  if (message.dismissed) return "Dold";
+  return "Tidigare";
+}
+
 export function HostReporter({
   snapshot,
   enabled,
   request,
   refresh,
-}: HostReporterProps) {
+}: Readonly<HostReporterProps>) {
   const reporter = snapshot.reporter;
   const { settings } = reporter;
   const { busy, feedback, runAction } = useCommand();
@@ -110,7 +132,7 @@ export function HostReporter({
           </label>
           <div className="host-grid">
             <label>
-              Kortaste intervall (minuter)
+              Kortaste intervall (minuter){" "}
               <input
                 type="number"
                 name="minMinutes"
@@ -122,7 +144,7 @@ export function HostReporter({
               />
             </label>
             <label>
-              Längsta intervall (minuter)
+              Längsta intervall (minuter){" "}
               <input
                 type="number"
                 name="maxMinutes"
@@ -158,11 +180,7 @@ export function HostReporter({
         )}
       </div>
       <p className="host-hint">
-        {settings.enabled
-          ? reporter.nextScheduledAt
-            ? `Nästa automatiska rapport tidigast ${eventTime.format(new Date(reporter.nextScheduledAt))}.`
-            : "Automatiska rapporter schemaläggs när börsen är öppen."
-          : "Börsreportern är avstängd."}
+        {nextReportLabel(settings, reporter.nextScheduledAt)}
       </p>
       {reporter.activeMessage && (
         <div className="host-confirm">
@@ -187,11 +205,7 @@ export function HostReporter({
                     {eventTime.format(new Date(message.createdAt))}
                   </time>{" "}
                   · {message.headline} · {sourceLabel(message.source)} ·{" "}
-                  {message.id === reporter.activeMessage?.id
-                    ? "Visas"
-                    : message.dismissed
-                      ? "Dold"
-                      : "Tidigare"}
+                  {messageStatusLabel(message, reporter.activeMessage?.id)}
                 </p>
               </li>
             ))}

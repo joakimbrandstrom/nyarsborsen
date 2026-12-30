@@ -8,13 +8,19 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function moveDirection(ratio: number): "up" | "down" | "flat" {
+  if (ratio > 0) return "up";
+  if (ratio < 0) return "down";
+  return "flat";
+}
+
 export function ReporterOverlay({
   message,
   companies,
-}: {
+}: Readonly<{
   message: ReporterMessage | null;
   companies: readonly PublicCompany[];
-}) {
+}>) {
   const [hidden, setHidden] = useState(false);
   const [exiting, setExiting] = useState(false);
   const messageId = message?.id;
@@ -59,15 +65,14 @@ export function ReporterOverlay({
   }
 
   return (
-    <aside
+    <section
       className={`reporter-overlay${exiting ? " reporter-overlay--exiting" : ""}`}
-      role="region"
       aria-label="Börsreportern"
       aria-live="polite"
       data-source={message.source}
     >
       <div className="reporter-badge">
-        <span aria-hidden="true">✦</span> Börsreportern
+        <span aria-hidden="true">✦</span> Börsreportern{" "}
         <span className="reporter-live">Direkt</span>
       </div>
       <button
@@ -84,12 +89,13 @@ export function ReporterOverlay({
         <ul className="reporter-changes" aria-label="Marknadsrörelser">
           {changes.map(({ company, change }) => {
             const move = priceMove(change.beforeQuote, change.quote);
-            const direction =
-              move.ratio > 0 ? "up" : move.ratio < 0 ? "down" : "flat";
             return (
               <li key={change.companyId}>
                 <span className="reporter-company">{company.name}</span>
-                <span className="reporter-move" data-direction={direction}>
+                <span
+                  className="reporter-move"
+                  data-direction={moveDirection(move.ratio)}
+                >
                   {move.label}
                 </span>
               </li>
@@ -97,6 +103,6 @@ export function ReporterOverlay({
           })}
         </ul>
       )}
-    </aside>
+    </section>
   );
 }

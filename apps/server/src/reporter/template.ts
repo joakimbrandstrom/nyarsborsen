@@ -25,6 +25,11 @@ export interface ReporterCandidate {
   changes: ReporterChange[];
 }
 
+interface ReportText {
+  headline: string;
+  report: string;
+}
+
 function clip(text: string, limit: number): string {
   const characters = [...text];
   if (characters.length <= limit) return text;
@@ -34,9 +39,15 @@ function clip(text: string, limit: number): string {
     .trimEnd()}…`;
 }
 
+function percentSign(value: number): string {
+  if (value > 0) return "+";
+  if (value < 0) return "-";
+  return "";
+}
+
 function signedPercent(value: number): string {
   const text = String(Math.abs(value)).replace(".", ",");
-  return `${value > 0 ? "+" : value < 0 ? "-" : ""}${text} %`;
+  return `${percentSign(value)}${text} %`;
 }
 
 function sortedEventChanges(
@@ -106,79 +117,94 @@ function primaryChange(
   };
 }
 
-function eventReport(
-  summary: ReporterSummary,
+function winnerText(event: ReporterSummaryEvent): string | null {
+  const names = event.winnerCompanyNames;
+  if (names.length === 0) return null;
+  const base = names.slice(0, 2).join(" och ");
+  return names.length > 2 ? `${base} med flera` : base;
+}
+
+function gameEventReport(
   event: ReporterSummaryEvent,
   primary: ReporterSummaryEventChange | null,
-): { headline: string; report: string } {
-  const winnerText =
-    event.winnerCompanyNames.length > 0
-      ? `${event.winnerCompanyNames.slice(0, 2).join(" och ")}${event.winnerCompanyNames.length > 2 ? " med flera" : ""}`
-      : null;
-  if (event.kind === "game") {
-    if (winnerText && primary) {
-      return {
-        headline: `Börsrapport: ${event.winnerCompanyNames[0]} i fokus`,
-        report: `Direkt från börsgolvet: ${winnerText} säkrade senaste tävlingen. ${primary.companyName} rör sig ${signedPercent(primary.changePercent)} och investerarna håller ett extra öga på bolaget inför nästa aktivitet.`,
-      };
-    }
-    if (winnerText) {
-      return {
-        headline: `Börsrapport: ${event.winnerCompanyNames[0]} i fokus`,
-        report: `Direkt från börsgolvet: ${winnerText} säkrade senaste tävlingen. Investerarna följer kurserna inför nästa aktivitet.`,
-      };
-    }
-    if (primary) {
-      return {
-        headline: `Börsrapport: ${primary.companyName} i fokus`,
-        report: `Direkt från börsgolvet: ${primary.companyName} rör sig ${signedPercent(primary.changePercent)} efter senaste tävlingen. Investerarna håller ett extra öga på marknaden.`,
-      };
-    }
+): ReportText {
+  const winners = winnerText(event);
+  if (winners && primary) {
     return {
-      headline: "Börsrapport: tävlingen är avgjord",
-      report:
-        "Direkt från börsgolvet: senaste tävlingen är avgjord. Marknaden laddar om inför nästa aktivitet.",
+      headline: `Börsrapport: ${event.winnerCompanyNames[0]} i fokus`,
+      report: `Direkt från börsgolvet: ${winners} säkrade senaste tävlingen. ${primary.companyName} rör sig ${signedPercent(primary.changePercent)} och investerarna håller ett extra öga på bolaget inför nästa aktivitet.`,
     };
   }
-  if (event.kind === "mission") {
-    if (primary) {
-      return {
-        headline: `Börsrapport: ${primary.companyName} i rörelse`,
-        report: `Ett hemligt uppdrag satte fart på kursen. ${primary.companyName} rör sig ${signedPercent(primary.changePercent)} – detaljerna förblir hemliga, men investerarna håller sig framme.`,
-      };
-    }
+  if (winners) {
     return {
-      headline: "Börsrapport: hemligt uppdrag i fokus",
-      report:
-        "Ett hemligt uppdrag påverkade marknaden. Investerarna följer utvecklingen i lugn och ro.",
+      headline: `Börsrapport: ${event.winnerCompanyNames[0]} i fokus`,
+      report: `Direkt från börsgolvet: ${winners} säkrade senaste tävlingen. Investerarna följer kurserna inför nästa aktivitet.`,
     };
   }
-  if (event.kind === "correction") {
-    if (primary) {
-      return {
-        headline: `Börsrapport: ${primary.companyName} justeras`,
-        report: `Börsen har justerat ${primary.companyName} ${signedPercent(primary.changePercent)}. Investerarna tar nya positioner i lugn och ro.`,
-      };
-    }
+  if (primary) {
     return {
-      headline: "Börsrapport: kursrättelse",
-      report:
-        "Börsen har gjort en rättelse. Investerarna följer de uppdaterade kurserna.",
+      headline: `Börsrapport: ${primary.companyName} i fokus`,
+      report: `Direkt från börsgolvet: ${primary.companyName} rör sig ${signedPercent(primary.changePercent)} efter senaste tävlingen. Investerarna håller ett extra öga på marknaden.`,
     };
   }
-  if (event.kind === "dividend") {
-    if (primary) {
-      return {
-        headline: "Börsrapport: utdelning på gång",
-        report: `En utdelning har fastställts och marknaden följer den. ${primary.companyName} rör sig ${signedPercent(primary.changePercent)}.`,
-      };
-    }
+  return {
+    headline: "Börsrapport: tävlingen är avgjord",
+    report:
+      "Direkt från börsgolvet: senaste tävlingen är avgjord. Marknaden laddar om inför nästa aktivitet.",
+  };
+}
+
+function missionEventReport(
+  primary: ReporterSummaryEventChange | null,
+): ReportText {
+  if (primary) {
+    return {
+      headline: `Börsrapport: ${primary.companyName} i rörelse`,
+      report: `Ett hemligt uppdrag satte fart på kursen. ${primary.companyName} rör sig ${signedPercent(primary.changePercent)} – detaljerna förblir hemliga, men investerarna håller sig framme.`,
+    };
+  }
+  return {
+    headline: "Börsrapport: hemligt uppdrag i fokus",
+    report:
+      "Ett hemligt uppdrag påverkade marknaden. Investerarna följer utvecklingen i lugn och ro.",
+  };
+}
+
+function correctionEventReport(
+  primary: ReporterSummaryEventChange | null,
+): ReportText {
+  if (primary) {
+    return {
+      headline: `Börsrapport: ${primary.companyName} justeras`,
+      report: `Börsen har justerat ${primary.companyName} ${signedPercent(primary.changePercent)}. Investerarna tar nya positioner i lugn och ro.`,
+    };
+  }
+  return {
+    headline: "Börsrapport: kursrättelse",
+    report:
+      "Börsen har gjort en rättelse. Investerarna följer de uppdaterade kurserna.",
+  };
+}
+
+function dividendEventReport(
+  primary: ReporterSummaryEventChange | null,
+): ReportText {
+  if (primary) {
     return {
       headline: "Börsrapport: utdelning på gång",
-      report:
-        "En utdelning har fastställts. Investerarna räknar sina virtuella andelar med gott humör.",
+      report: `En utdelning har fastställts och marknaden följer den. ${primary.companyName} rör sig ${signedPercent(primary.changePercent)}.`,
     };
   }
+  return {
+    headline: "Börsrapport: utdelning på gång",
+    report:
+      "En utdelning har fastställts. Investerarna räknar sina virtuella andelar med gott humör.",
+  };
+}
+
+function defaultEventReport(
+  primary: ReporterSummaryEventChange | null,
+): ReportText {
   if (primary) {
     return {
       headline: `Börsrapport: ${primary.companyName} i fokus`,
@@ -192,55 +218,100 @@ function eventReport(
   };
 }
 
-function quietReport(
+const eventReportBuilders: Record<
+  string,
+  (
+    event: ReporterSummaryEvent,
+    primary: ReporterSummaryEventChange | null,
+  ) => ReportText
+> = {
+  game: gameEventReport,
+  mission: (_event, primary) => missionEventReport(primary),
+  correction: (_event, primary) => correctionEventReport(primary),
+  dividend: (_event, primary) => dividendEventReport(primary),
+};
+
+function eventReport(
+  event: ReporterSummaryEvent,
+  primary: ReporterSummaryEventChange | null,
+): ReportText {
+  const builder = eventReportBuilders[event.kind];
+  if (builder) return builder(event, primary);
+  return defaultEventReport(primary);
+}
+
+function tradingSentence(summary: ReporterSummary): string {
+  const { totalBought, totalSold } = summary.aggregateTrading;
+  if (totalBought === "0" && totalSold === "0") return "";
+  return ` Hittills har ${totalBought} aktier köpts och ${totalSold} sålts.`;
+}
+
+function quietHeadline(manual: boolean): string {
+  return manual ? "Extrautgåva från börsgolvet" : "Börsen tar en andningspaus";
+}
+
+function moverQuietReport(
   summary: ReporterSummary,
-  trigger: ReporterTrigger,
-): { headline: string; report: string } {
-  const manual = trigger === "manual";
-  const primary = primaryChange(summary, null);
-  const second = summary.topMovers[1] ?? null;
-  const trading =
-    summary.aggregateTrading.totalBought !== "0" ||
-    summary.aggregateTrading.totalSold !== "0"
-      ? ` Hittills har ${summary.aggregateTrading.totalBought} aktier köpts och ${summary.aggregateTrading.totalSold} sålts.`
-      : "";
-  if (primary) {
-    if (manual) {
-      return {
-        headline: "Extrautgåva från börsgolvet",
-        report: `Extrautgåva från börsgolvet: ${primary.companyName} ligger ${signedPercent(primary.changePercent)} sedan start. Investerarna följer marknaden inför nästa aktivitet.${trading}`,
-      };
-    }
-    if (second) {
-      return {
-        headline: "Börsen tar en andningspaus",
-        report: `Börsen tar en andningspaus. ${primary.companyName} ligger ${signedPercent(primary.changePercent)} sedan start och ${second.companyName} ligger tätt bakom. Ingenting är avgjort inför nästa aktivitet.${trading}`,
-      };
-    }
+  primary: ReporterSummaryEventChange,
+  second: ReporterSummary["topMovers"][number] | null,
+  manual: boolean,
+): ReportText {
+  const trading = tradingSentence(summary);
+  const headline = quietHeadline(manual);
+  if (manual) {
     return {
-      headline: "Börsen tar en andningspaus",
-      report: `Börsen tar en andningspaus. ${primary.companyName} ligger ${signedPercent(primary.changePercent)} sedan start. Investerarna laddar för nästa aktivitet.${trading}`,
+      headline,
+      report: `Extrautgåva från börsgolvet: ${primary.companyName} ligger ${signedPercent(primary.changePercent)} sedan start. Investerarna följer marknaden inför nästa aktivitet.${trading}`,
     };
   }
+  if (second) {
+    return {
+      headline,
+      report: `Börsen tar en andningspaus. ${primary.companyName} ligger ${signedPercent(primary.changePercent)} sedan start och ${second.companyName} ligger tätt bakom. Ingenting är avgjort inför nästa aktivitet.${trading}`,
+    };
+  }
+  return {
+    headline,
+    report: `Börsen tar en andningspaus. ${primary.companyName} ligger ${signedPercent(primary.changePercent)} sedan start. Investerarna laddar för nästa aktivitet.${trading}`,
+  };
+}
+
+function flatQuietReport(
+  summary: ReporterSummary,
+  manual: boolean,
+): ReportText {
+  const headline = quietHeadline(manual);
   const company = summary.companies[0];
+  const trading = tradingSentence(summary);
   if (!company) {
     return {
-      headline: manual
-        ? "Extrautgåva från börsgolvet"
-        : "Börsen tar en andningspaus",
+      headline,
       report: manual
         ? "Extrautgåva från börsgolvet: börsen är redo och investerarna samlar sig inför nästa aktivitet."
         : "Börsen är redo. Investerarna samlar sig inför nästa aktivitet.",
     };
   }
   return {
-    headline: manual
-      ? "Extrautgåva från börsgolvet"
-      : "Börsen tar en andningspaus",
+    headline,
     report: manual
       ? `Extrautgåva från börsgolvet: börsen står stilla just nu. Bolagen handlas kring ${company.quoteSek} virtuella SEK och investerarna väntar på nästa drag.${trading}`
       : `Börsen står stilla. Bolagen handlas kring ${company.quoteSek} virtuella SEK och investerarna väntar på nästa drag.${trading}`,
   };
+}
+
+function quietReport(
+  summary: ReporterSummary,
+  trigger: ReporterTrigger,
+): ReportText {
+  const manual = trigger === "manual";
+  const primary = primaryChange(summary, null);
+  if (!primary) return flatQuietReport(summary, manual);
+  return moverQuietReport(
+    summary,
+    primary,
+    summary.topMovers[1] ?? null,
+    manual,
+  );
 }
 
 export function buildTemplateReport(
@@ -249,7 +320,7 @@ export function buildTemplateReport(
 ): ReporterCandidate {
   const primary = primaryChange(summary, selection.event);
   const text = selection.event
-    ? eventReport(summary, selection.event, primary)
+    ? eventReport(selection.event, primary)
     : quietReport(summary, selection.trigger);
   const changes = selectionChanges(summary, selection.event);
   const companyIds = [
