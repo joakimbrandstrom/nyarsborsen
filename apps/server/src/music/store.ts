@@ -6,7 +6,7 @@ import type {
 import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 
-export const MUSIC_INVITATION_HOSTS = ["open.spotify.com"] as const;
+const MUSIC_INVITATION_HOSTS = ["open.spotify.com"] as const;
 const MAX_MUSIC_INVITATION_URL_LENGTH = 2048;
 
 function isSupportedMusicHost(host: string): boolean {

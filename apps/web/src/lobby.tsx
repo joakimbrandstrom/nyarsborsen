@@ -701,6 +701,9 @@ export function PlayerLobby() {
   }
 
   if (data && session) {
+    const playerMusic = live.snapshot
+      ? live.snapshot.party.music
+      : data.party.music;
     return (
       <div className="lobby-stack player-view">
         {live.snapshot?.nextGame && (
@@ -738,15 +741,13 @@ export function PlayerLobby() {
             request={forSession(session)}
           />
         )}
-        {(live.snapshot?.party.music ?? data.party.music) && (
+        {playerMusic && (
           <section className="lobby-panel player-music-panel">
             <h2>Spotify Jam</h2>
             <p>Delta i kvällens gemensamma musik.</p>
             <a
               className="music-join-link"
-              href={
-                (live.snapshot?.party.music ?? data.party.music)?.invitationUrl
-              }
+              href={playerMusic.invitationUrl}
               target="_blank"
               rel="noopener noreferrer"
             >
