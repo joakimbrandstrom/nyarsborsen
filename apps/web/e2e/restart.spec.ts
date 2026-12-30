@@ -155,6 +155,24 @@ test("start a new game after close, join from the old view, open it, and keep bo
       await expect(tvPage.getByText(newName)).toBeVisible();
       await expect(tvPage.getByText(`Spelkod ${newCode}`)).toBeVisible();
 
+      const oldHostPage = await hostContext.newPage();
+      await openPage(oldHostPage, `/host?party=${oldPartyId}`);
+      const shareToggle = oldHostPage.getByRole("checkbox", {
+        name: /Gå med i nästa spel/,
+      });
+      await expect(shareToggle).toBeChecked();
+      await shareToggle.click();
+      await expect(shareToggle).not.toBeChecked();
+      await expect(
+        tvPage.getByRole("heading", { name: "Gå med i nästa spel" }),
+      ).toHaveCount(0, { timeout: 10_000 });
+      await shareToggle.click();
+      await expect(shareToggle).toBeChecked();
+      await expect(
+        tvPage.getByRole("heading", { name: "Gå med i nästa spel" }),
+      ).toBeVisible({ timeout: 10_000 });
+      await oldHostPage.close();
+
       await expect(
         playerPage.getByRole("heading", { name: oldName }),
       ).toBeVisible();
