@@ -124,8 +124,29 @@ Original premium Swedish exchange / New Year gala styling: dark navy and
 charcoal, cream typography, a subtle metallic accent, red/green gains/losses
 supported by signs and accessible text. Large readable TV dashboard with
 ticker, market open/closed state, QR/lobby, dramatic but brief news animation,
-price charts, standings and final ceremony. Keep mobile UI practical, responsive
-and fast. Swedish UI copy, SEK clearly marked as virtual; code/docs in English.
+price charts, standings and final ceremony. The TV board carries a small
+accessible Swedish navigation to the player and host views that keeps the
+active party, so a round trip from the board returns to the same board.
+Browsers keep one saved session per party and role, so switching parties never
+overwrites another party's session and links without a party parameter reopen
+the party saved last. The host retains "Byt sällskap", which leaves the
+current view without deleting saved sessions; the ordinary player view has no
+party-switch button and removes an unavailable session only after
+confirmation. Saved sessions are removed only through their own confirmed
+"Rensa" action, which keeps every other party and the other role intact and
+warns a player that the private recovery code is removed. A party-scoped host
+link with no matching saved session shows Swedish guidance and the host
+recovery flow instead of a create-new-party default, with a route back to the
+saved session. Party-scoped links reject a join code from another party with a
+Swedish error before any join or recovery is submitted. Accepting or restoring
+a party adopts it in the active scope, navigation and address without a
+reload, so refresh and the board link keep it; if the address rewrite fails, a
+Swedish notice says so while navigation still follows the party. The host link
+opens the host view directly by design: host actions still need the host
+password, but on a shared browser with a stored host session the controls open
+right away, so run the TV/audience board on a dedicated browser or device. Keep
+mobile UI practical, responsive and fast. Swedish UI copy, SEK clearly marked
+as virtual; code/docs in English.
 
 ## Success criteria
 A complete rehearsal with simulated players, a TV browser, and host:

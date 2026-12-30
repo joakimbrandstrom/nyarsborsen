@@ -13,6 +13,7 @@ describe("rate-limit configuration", () => {
       hostAuth: 10,
       recovery: 10,
       mutation: 120,
+      lookup: 60,
     });
     expect(
       readRateLimitConfig({
@@ -20,12 +21,14 @@ describe("rate-limit configuration", () => {
         RATE_LIMIT_HOST_AUTH_PER_MINUTE: "7",
         RATE_LIMIT_RECOVERY_PER_MINUTE: "6",
         RATE_LIMIT_MUTATION_PER_MINUTE: "250",
+        RATE_LIMIT_LOOKUP_PER_MINUTE: "90",
       }),
     ).toEqual({
       join: 45,
       hostAuth: 7,
       recovery: 6,
       mutation: 250,
+      lookup: 90,
     });
   });
 
@@ -46,6 +49,7 @@ describe("rate-limit configuration", () => {
       "RATE_LIMIT_HOST_AUTH_PER_MINUTE",
       "RATE_LIMIT_RECOVERY_PER_MINUTE",
       "RATE_LIMIT_MUTATION_PER_MINUTE",
+      "RATE_LIMIT_LOOKUP_PER_MINUTE",
     ]) {
       expect(() => readRateLimitConfig({ [key]: value })).toThrow(key);
     }
@@ -62,9 +66,24 @@ describe("rate-limit configuration", () => {
         hostAuth: 1,
         recovery: 1,
         mutation: 1,
+        lookup: 1,
       },
     );
     try {
+      // The public join-code lookup is throttled on its own bucket.
+      const lookup = await app.inject({
+        method: "GET",
+        url: "/api/parties/by-code/ABC234",
+      });
+      expect(lookup.statusCode).toBe(404);
+      const limitedLookup = await app.inject({
+        method: "GET",
+        url: "/api/parties/by-code/ABC234",
+      });
+      expect(limitedLookup.statusCode).toBe(429);
+      expect(limitedLookup.headers["retry-after"]).toBeDefined();
+      expect(limitedLookup.json()).toMatchObject({ error: "rate_limited" });
+
       const attempts = [
         {
           path: "/api/parties/join",

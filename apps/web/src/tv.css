@@ -128,6 +128,38 @@ main.tv-board {
   outline-offset: 3px;
 }
 
+.tv-view-nav {
+  display: flex;
+  gap: 1em;
+  align-self: center;
+}
+
+.tv-view-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.15em 0.35em;
+  color: var(--tv-muted);
+  font-size: clamp(0.9rem, 1.05vw, 1.25rem);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+  text-decoration-color: var(--tv-line);
+}
+
+.tv-view-nav a:hover {
+  color: var(--tv-text);
+  text-decoration-color: currentcolor;
+}
+
+.tv-view-nav a:focus-visible {
+  color: var(--tv-text);
+  outline: 2px solid var(--tv-gold);
+  outline-offset: 3px;
+}
+
 .tv-fullscreen {
   display: grid;
   gap: 0.25em;

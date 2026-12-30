@@ -6,6 +6,7 @@ export const defaultRateLimits = {
   hostAuth: 10,
   recovery: 10,
   mutation: 120,
+  lookup: 60,
 } as const;
 
 export type RateLimitConfig = {
@@ -17,6 +18,7 @@ const environmentKeys = {
   hostAuth: "RATE_LIMIT_HOST_AUTH_PER_MINUTE",
   recovery: "RATE_LIMIT_RECOVERY_PER_MINUTE",
   mutation: "RATE_LIMIT_MUTATION_PER_MINUTE",
+  lookup: "RATE_LIMIT_LOOKUP_PER_MINUTE",
 } as const satisfies Record<keyof RateLimitConfig, string>;
 
 type Bucket = keyof RateLimitConfig;
@@ -56,6 +58,11 @@ export function readRateLimitConfig(
       environmentKeys.mutation,
       defaultRateLimits.mutation,
     ),
+    lookup: readLimit(
+      environment,
+      environmentKeys.lookup,
+      defaultRateLimits.lookup,
+    ),
   };
 }
 
@@ -66,11 +73,16 @@ export function registerRateLimit(
   const counters = new Map<string, Counter>();
 
   app.addHook("onRequest", async (request, reply) => {
-    if (request.method !== "POST") return;
-
     const route = request.routeOptions.url;
-    const bucket: Bucket =
-      route === "/api/parties/join"
+    // The public join-code lookup is a GET but must stay throttled so the
+    // code space cannot be probed.
+    const isLookup =
+      request.method === "GET" && route === "/api/parties/by-code/:joinCode";
+    if (request.method !== "POST" && !isLookup) return;
+
+    const bucket: Bucket = isLookup
+      ? "lookup"
+      : route === "/api/parties/join"
         ? "join"
         : route === "/api/parties/recover"
           ? "recovery"

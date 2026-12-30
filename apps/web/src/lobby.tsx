@@ -3,17 +3,110 @@ import type {
   LobbyPlayer,
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { HostControls } from "./host-controls.js";
 import { HostMissions } from "./host-missions.js";
+import {
+  forgetSavedSession,
+  readSession,
+  saveSession,
+  savedSessions,
+  sessionAfterStorageChange,
+  type Role,
+  type RoleSession,
+} from "./session-store.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
+import { partyParamFrom } from "./party-param.js";
 import { PlayerAlerts } from "./player-alerts.js";
 import { PlayerMarket } from "./player-market.js";
 import { PlayerMissionsPanel } from "./player-missions.js";
 
-type Role = "host" | "player";
-type Session = { partyId: string; joinCode: string; token: string };
 const parties = "/api/parties";
+
+// The party the current view targets. Normally the URL parameter, but after
+// creating a party from a scoped link it moves to the new party without a
+// reload; a failed replaceState keeps the new party as the target even
+// though the address stays stale. History navigation (popstate) hands
+// control back to the address. An explicit party switch leaves the scope
+// entirely until the next page load or history navigation.
+let scopedPartyOverride: string | null = null;
+let scopeLeftExplicitly = false;
+
+// Dispatched after the session's party changes without a reload (history
+// replaceState), carrying the new party id so views can follow the session
+// even when the address could not be updated.
+export const URL_CHANGE_EVENT = "nyarsborsen:urlchange";
+
+/** Reads the party parameter from the live scope, not a startup snapshot. */
+export function currentPartyParam(): string {
+  if (scopeLeftExplicitly) return "";
+  if (scopedPartyOverride !== null) return scopedPartyOverride;
+  return partyParamFrom(window.location.search);
+}
+
+/** Points the current scope at a party, or back at the address with null. */
+export function setScopedParty(partyId: string | null): void {
+  scopedPartyOverride = partyId;
+  scopeLeftExplicitly = false;
+}
+
+/**
+ * Explicitly leaves the party scope, e.g. when the user switches party. The
+ * scoped-link mismatch protection stops applying; saved sessions are kept.
+ */
+export function leaveScopedParty(): void {
+  scopedPartyOverride = null;
+  scopeLeftExplicitly = true;
+}
+
+/** Lets the navigation follow the current scope after an in-page change. */
+function dispatchScopeChange(): void {
+  window.dispatchEvent(new Event(URL_CHANGE_EVENT));
+}
+
+const roleRoutes: Record<Role, string> = { host: "/host", player: "/play" };
+
+const ADDRESS_STALE_NOTICE =
+  "Adressen kunde inte uppdateras till det nya sällskapet. Navigeringen pekar ändå på det nya sällskapet. Adressen förblir på det gamla sällskapet även efter omladdning.";
+
+/**
+ * Points the active scope, the navigation and the address at the accepted
+ * party without reloading, so a reload and the TV link keep the new party.
+ * Returns false when the browser refused the address rewrite; the session
+ * stays usable and the caller should warn about the stale address.
+ */
+function adoptAcceptedParty(partyId: string, route: string): boolean {
+  let rescoped = true;
+  try {
+    const url = new URL(route, window.location.origin);
+    url.searchParams.set("party", partyId);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  } catch {
+    rescoped = false;
+  }
+  setScopedParty(partyId);
+  window.dispatchEvent(
+    new CustomEvent(URL_CHANGE_EVENT, { detail: { party: partyId } }),
+  );
+  return rescoped;
+}
+
+// A party-scoped link names one party. Resolve the submitted join code
+// publicly before any join or recovery mutation so a code from another party
+// is rejected with a Swedish error instead of opening the wrong party.
+async function requirePartyScopedLink(joinCode: unknown): Promise<void> {
+  const scopedParty = currentPartyParam();
+  if (!scopedParty) return;
+  const code = String(joinCode ?? "")
+    .trim()
+    .toUpperCase();
+  const party = await request<{ id: string }>(
+    `${parties}/by-code/${encodeURIComponent(code)}`,
+  );
+  if (party.id !== scopedParty) {
+    throw new Error("Spelkoden tillhör ett annat sällskap än länken.");
+  }
+}
 
 function partyPath(partyId: string, suffix: string): string {
   return `${parties}/${encodeURIComponent(partyId)}/${suffix}`;
@@ -46,35 +139,43 @@ async function request<T>(
   return data as T;
 }
 
-function forSession(session: Session) {
+function forSession(session: RoleSession) {
   return <T,>(path: string, payload: unknown) =>
     request<T>(partyPath(session.partyId, path), payload, session.token);
 }
 
-function readSession(role: Role, code: string): Session | null {
-  try {
-    const saved = JSON.parse(
-      localStorage.getItem(`nyarsborsen.${role}`) ?? "null",
-    );
-    if (
-      saved &&
-      typeof saved.partyId === "string" &&
-      typeof saved.joinCode === "string" &&
-      typeof saved.token === "string" &&
-      (!code || saved.joinCode === code)
-    ) {
-      return saved as Session;
-    }
-  } catch {
-    // The browser may block persistent storage.
-  }
-  return null;
-}
-
-function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
-  const [session, setSession] = useState(() => readSession(role, code));
+function useSession<T extends { party: PublicParty }>(
+  role: Role,
+  code = "",
+  partyId = "",
+) {
+  const [session, setSession] = useState(() =>
+    readSession(role, code, partyId),
+  );
   const [seed, setSeed] = useState<T>();
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    if (!session) return;
+    const onStorage = (event: StorageEvent) => {
+      const next = sessionAfterStorageChange(role, session, event);
+      if (next === undefined) return;
+      if (next === null) {
+        setSeed(undefined);
+        setMessage("");
+        setSession(null);
+      } else if (
+        next.token !== session.token ||
+        next.joinCode !== session.joinCode
+      ) {
+        setSeed(undefined);
+        setMessage("");
+        setSession(next);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [role, session]);
 
   function accept(response: T, token: string) {
     const active = {
@@ -82,27 +183,90 @@ function useSession<T extends { party: PublicParty }>(role: Role, code = "") {
       joinCode: response.party.joinCode,
       token,
     };
-    try {
-      localStorage.setItem(`nyarsborsen.${role}`, JSON.stringify(active));
-    } catch {
-      // The session still works until the user reloads.
-    }
+    saveSession(role, active);
+    // The accepted party becomes the active scope, navigation target and
+    // address without reloading. The token is kept even when the address
+    // rewrite fails, with a warning about the stale address.
+    const rescoped = adoptAcceptedParty(active.partyId, roleRoutes[role]);
     setSeed(response);
     setSession(active);
+    if (!rescoped) setMessage(ADDRESS_STALE_NOTICE);
   }
 
-  function forget() {
-    try {
-      localStorage.removeItem(`nyarsborsen.${role}`);
-    } catch {
-      // The active session can still be cleared from this page.
-    }
+  // Switching parties only leaves the current view: the saved session stays
+  // stored so both parties remain reachable. Removing a stored session is a
+  // separate explicit per-party action (SavedSessionControls or the
+  // confirmed unavailable-session reset).
+  function switchParty() {
     setSession(null);
     setSeed(undefined);
     setMessage("");
   }
 
-  return { session, seed, message, setMessage, accept, forget };
+  // Removes only the active party's saved session, leaving every other saved
+  // party and the other role intact.
+  function forgetCurrent() {
+    if (session) forgetSavedSession(role, session.partyId);
+    switchParty();
+  }
+
+  return {
+    session,
+    seed,
+    message,
+    setMessage,
+    accept,
+    switchParty,
+    forgetCurrent,
+  };
+}
+
+function SavedSessionControls({ role }: { role: Role }) {
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const saved = savedSessions(role);
+  if (saved.length === 0) return null;
+  return (
+    <ul className="saved-sessions">
+      {saved.map(({ partyId, joinCode }) => (
+        <li key={partyId}>
+          <a href={`${roleRoutes[role]}?party=${encodeURIComponent(partyId)}`}>
+            Sparat sällskap (spelkod {joinCode})
+          </a>{" "}
+          {confirming === partyId ? (
+            <>
+              {role === "player" && (
+                <p className="saved-session-warning">
+                  Varning: den privata återställningskoden för detta sällskap
+                  raderas. Spara koden först om du vill kunna återgå till ditt
+                  bolag.
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  forgetSavedSession(role, partyId);
+                  window.location.reload();
+                }}
+              >
+                Bekräfta rensning
+              </button>
+              <button type="button" onClick={() => setConfirming(null)}>
+                Avbryt
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              aria-label={`Rensa sparat sällskap med spelkod ${joinCode}`}
+              onClick={() => setConfirming(partyId)}
+            >
+              Rensa
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 const marketLabels: Record<PublicParty["state"], string> = {
@@ -159,8 +323,25 @@ function JoinDetails({ party }: { party: PublicParty }) {
 }
 
 export function HostLobby() {
-  const { session, seed, message, setMessage, accept, forget } =
-    useSession<LobbyHost>("host");
+  // Read the party parameter from the live URL on every render so a
+  // replaceState after creating a party is reflected immediately.
+  const scopedParty = currentPartyParam();
+  const { session, seed, message, setMessage, accept, switchParty } =
+    useSession<LobbyHost>("host", "", scopedParty);
+  // A restored session adopts its party so navigation, scope and address
+  // match it without requiring a new acceptance.
+  const [restoredParty] = useState(() => session?.partyId ?? null);
+  useEffect(() => {
+    if (restoredParty) adoptAcceptedParty(restoredParty, roleRoutes.host);
+  }, [restoredParty]);
+
+  // Switching party explicitly leaves the scoped link so any party's code
+  // can be entered next; saved sessions and the token stay untouched.
+  function handleSwitchParty() {
+    leaveScopedParty();
+    dispatchScopeChange();
+    switchParty();
+  }
   const live = useLiveSnapshot(
     session?.partyId ?? null,
     "host",
@@ -168,8 +349,13 @@ export function HostLobby() {
   );
   const data =
     live.phase === "unavailable" ? undefined : (live.snapshot ?? seed);
-  const [recover, setRecover] = useState(false);
+  // A party-scoped link names one party; default to the recovery flow so the
+  // host is never asked to create a party by accident.
+  const [recover, setRecover] = useState(Boolean(scopedParty));
   const [busy, setBusy] = useState(false);
+  const hasSavedHostSession = session
+    ? false
+    : savedSessions("host").length > 0;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -177,10 +363,20 @@ export function HostLobby() {
     setMessage("");
     setBusy(true);
     try {
+      if (recover) {
+        await requirePartyScopedLink(fields.joinCode);
+      }
       const { token, ...snapshot } = await request<
         LobbyHost & { token: string }
       >(recover ? `${parties}/host-session` : parties, fields);
+      // accept() points the scope, navigation and address at the new party
+      // and warns when the browser refused the address rewrite.
       accept(snapshot, token);
+      if (!recover) {
+        // The new party is the active scope: the next form defaults to
+        // opening it as host.
+        setRecover(true);
+      }
     } catch (error) {
       setMessage((error as Error).message);
     } finally {
@@ -266,7 +462,7 @@ export function HostLobby() {
           />
         )}
         {message && <p role="alert">{message}</p>}
-        <button type="button" onClick={forget}>
+        <button type="button" onClick={handleSwitchParty}>
           Byt sällskap
         </button>
       </div>
@@ -277,7 +473,7 @@ export function HostLobby() {
     return (
       <section className="lobby-panel">
         <ConnectionStatus phase={live.phase} error={live.error} />
-        <button type="button" onClick={forget}>
+        <button type="button" onClick={handleSwitchParty}>
           Byt sällskap
         </button>
       </section>
@@ -287,6 +483,17 @@ export function HostLobby() {
   return (
     <section className="lobby-panel">
       <h2>{recover ? "Öppna befintligt sällskap" : "Skapa sällskap"}</h2>
+      {scopedParty && (
+        <p>
+          Länken pekar på ett bestämt sällskap. Ange sällskapets spelkod för att
+          öppna det som värd.
+        </p>
+      )}
+      {hasSavedHostSession && (
+        <p>
+          <a href="/host">Öppna ditt sparade sällskap i stället</a>
+        </p>
+      )}
       <form className="lobby-form" onSubmit={(event) => void submit(event)}>
         {recover ? (
           <label>
@@ -339,6 +546,7 @@ export function HostLobby() {
       >
         {recover ? "Skapa ett nytt sällskap" : "Öppna ett befintligt sällskap"}
       </button>
+      <SavedSessionControls role="host" />
     </section>
   );
 }
@@ -350,8 +558,23 @@ const initialJoinCode =
     .toUpperCase() ?? "";
 
 export function PlayerLobby() {
-  const { session, seed, message, setMessage, accept, forget } =
-    useSession<LobbyPlayer>("player", initialJoinCode);
+  const { session, seed, message, setMessage, accept, forgetCurrent } =
+    useSession<LobbyPlayer>("player", initialJoinCode, currentPartyParam());
+  // A restored session adopts its party so navigation, scope and address
+  // match it without requiring a new acceptance.
+  const [restoredParty] = useState(() => session?.partyId ?? null);
+  useEffect(() => {
+    if (restoredParty) adoptAcceptedParty(restoredParty, roleRoutes.player);
+  }, [restoredParty]);
+
+  // Resetting an unavailable session explicitly leaves the scoped link so
+  // the player can join or recover any party afterwards. Other saved
+  // sessions are untouched.
+  function handleResetUnavailable() {
+    leaveScopedParty();
+    dispatchScopeChange();
+    forgetCurrent();
+  }
   const live = useLiveSnapshot(
     session?.partyId ?? null,
     "player",
@@ -375,6 +598,7 @@ export function PlayerLobby() {
             "Ange återställningskoden som visades när du gick med.",
           );
         }
+        await requirePartyScopedLink(fields.joinCode);
         const snapshot = await request<LobbyPlayer>(
           `${parties}/recover`,
           { joinCode: fields.joinCode },
@@ -382,6 +606,7 @@ export function PlayerLobby() {
         );
         accept(snapshot, token);
       } else {
+        await requirePartyScopedLink(fields.joinCode);
         const { token, ...snapshot } = await request<
           LobbyPlayer & { token: string }
         >(`${parties}/join`, fields);
@@ -464,7 +689,7 @@ export function PlayerLobby() {
                   "Återställningskoden tas bort från den här enheten. Spara den innan du fortsätter. Fortsätta?",
                 )
               ) {
-                forget();
+                handleResetUnavailable();
               }
             }}
           >
@@ -529,6 +754,7 @@ export function PlayerLobby() {
       >
         {recover ? "Gå med som ny spelare" : "Jag har redan gått med"}
       </button>
+      <SavedSessionControls role="player" />
     </section>
   );
 }

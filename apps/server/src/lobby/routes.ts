@@ -127,6 +127,14 @@ export function registerLobbyRoutes(
     return { ...lobby.projectHost(party, scope(party.id)), token };
   });
 
+  app.get<{ Params: { joinCode: string } }>("/by-code/:joinCode", (request) => {
+    const code = requireJoinCode(request.params.joinCode);
+    const party = lobby.requireParty(
+      lobby.repository.findPartyByJoinCode(code),
+    );
+    return { id: party.id };
+  });
+
   app.get<{ Params: PartyParams }>("/:partyId/public", (request) => {
     const scoped = scope(request.params.partyId);
     return lobby.projectPublic(lobby.requireParty(scoped.getParty()), scoped);
