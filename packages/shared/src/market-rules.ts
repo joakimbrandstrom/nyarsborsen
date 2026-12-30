@@ -40,6 +40,8 @@ export interface MarketRules {
   minImpactBps: number;
   maxImpactBps: number;
   lastPlacePenalty: boolean;
+  /** Optional virtual dividend events stay off unless the host enables them. */
+  dividendsEnabled: boolean;
   impacts: Record<MarketImpact, number>;
   optionalEvents: OptionalEventSettings;
 }
@@ -55,6 +57,7 @@ export const DEFAULT_MARKET_RULES = Object.freeze({
   minImpactBps: -5_000,
   maxImpactBps: 5_000,
   lastPlacePenalty: false,
+  dividendsEnabled: false,
   impacts: Object.freeze({
     first: 2_000,
     second: 1_000,
@@ -74,6 +77,7 @@ const ruleFields = [
   "minImpactBps",
   "maxImpactBps",
   "lastPlacePenalty",
+  "dividendsEnabled",
   "impacts",
 ] as const satisfies readonly (keyof MarketRules)[];
 
@@ -156,7 +160,14 @@ function validateOptionalEventSettings(value: unknown): OptionalEventSettings {
 }
 
 export function validateMarketRules(input: unknown): MarketRules {
-  const values = requireRuleFields(input);
+  const compatibleInput =
+    input &&
+    typeof input === "object" &&
+    !Array.isArray(input) &&
+    !Object.hasOwn(input, "dividendsEnabled")
+      ? { ...input, dividendsEnabled: false }
+      : input;
+  const values = requireRuleFields(compatibleInput);
   const initialQuote = requireInteger(
     values.initialQuote,
     1,
@@ -185,6 +196,9 @@ export function validateMarketRules(input: unknown): MarketRules {
   if (typeof values.lastPlacePenalty !== "boolean") {
     throw new RangeError("Last place penalty must be a boolean");
   }
+  if (typeof values.dividendsEnabled !== "boolean") {
+    throw new RangeError("Dividends setting must be a boolean");
+  }
 
   const impactValues = requireFields(
     values.impacts,
@@ -210,6 +224,7 @@ export function validateMarketRules(input: unknown): MarketRules {
     minImpactBps,
     maxImpactBps,
     lastPlacePenalty: values.lastPlacePenalty,
+    dividendsEnabled: values.dividendsEnabled,
     impacts,
     optionalEvents: validateOptionalEventSettings(values.optionalEvents),
   };

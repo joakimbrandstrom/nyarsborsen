@@ -12,6 +12,11 @@ import type { PartyRepository } from "../db/repository.js";
 import type { createLobby } from "../lobby/service.js";
 import { requireRoleSession } from "../lobby/session.js";
 import { createClosingService } from "../market/closing.js";
+import {
+  readAnnouncedDividends,
+  readHostDividends,
+  readPlayerDividendCredits,
+} from "../market/dividends.js";
 import { listGames, type GameRecord } from "../market/games.js";
 import { createOptionalEventReader } from "../market/optional-events.js";
 import { createMissionReader } from "../missions/read.js";
@@ -75,6 +80,14 @@ export function createSnapshotReader(
     ORDER BY event.revision DESC, result.rowid
   `);
 
+  const dividendNewsRows = db.prepare(`
+    SELECT id, settled_revision AS revision, reason, settled_at AS createdAt
+    FROM dividends
+    WHERE party_id = ? AND state = 'settled'
+    ORDER BY settled_revision DESC, id
+    LIMIT ?
+  `);
+
   const historyRows = db.prepare(`
     SELECT company_id AS companyId, revision, quote, created_at AS createdAt
     FROM (
@@ -121,7 +134,18 @@ export function createSnapshotReader(
       news.set(id, item);
     }
 
-    const gameNews = [...news.values()].filter(({ kind }) => kind === "game");
+    for (const row of dividendNewsRows.all(
+      partyId,
+      newsLimit,
+    ) as unknown as Omit<MarketNews, "kind" | "changes">[]) {
+      news.set(row.id, { ...row, kind: "dividend", changes: [] });
+    }
+
+    const items = [...news.values()]
+      .sort((left, right) => right.revision - left.revision)
+      .slice(0, newsLimit);
+
+    const gameNews = items.filter(({ kind }) => kind === "game");
     if (gameNews.length > 0) {
       const winners = new Map<string, string[]>();
       for (const row of winnerRows.all(partyId, newsLimit) as WinnerRow[]) {
@@ -133,7 +157,6 @@ export function createSnapshotReader(
         item.winnerCompanyIds = winners.get(item.id) ?? [];
       }
     }
-
     for (const item of optionalEventReader.news(partyId)) {
       if (!news.has(item.id)) news.set(item.id, item);
     }
@@ -191,6 +214,7 @@ export function createSnapshotReader(
       announcedGames: finalResults
         ? []
         : games.filter(({ state }) => state === "announced"),
+      announcedDividends: readAnnouncedDividends(db, party.id),
       optionalEvents: optionalEventReader.public(party.id),
       revealedMissions: missionReader.revealed(party.id),
       finalResults,
@@ -224,6 +248,11 @@ export function createSnapshotReader(
           session.participantId,
         ),
         portfolio: getPortfolio(db, partyId, session.participantId),
+        dividendCredits: readPlayerDividendCredits(
+          db,
+          partyId,
+          session.participantId,
+        ),
       };
     },
 
@@ -239,6 +268,7 @@ export function createSnapshotReader(
         ...project(party, scoped, games),
         participants,
         games,
+        dividends: readHostDividends(db, partyId),
         missions: missionReader.host(partyId),
         optionalEvents: optionalEventReader.host(partyId),
       };

@@ -12,6 +12,10 @@ import type {
   MarketNews,
   MarketSummary,
 } from "@nyarsborsen/shared/live";
+import type {
+  DividendPreview,
+  HostDividend,
+} from "@nyarsborsen/shared/dividends";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
@@ -24,6 +28,10 @@ import {
   rankingLabels,
 } from "./activity-results.js";
 import { correctionPresetOptions } from "./correction-presets.js";
+import {
+  INVALID_DIVIDEND_AMOUNT_MESSAGE,
+  parseDividendAmount,
+} from "./dividend-input.js";
 import { HostOptionalEvents } from "./host-optional-events.js";
 import "./host-controls.css";
 
@@ -48,6 +56,14 @@ const units = new Intl.NumberFormat("sv-SE", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+const wholeNumber = new Intl.NumberFormat("sv-SE");
+
+function formatMinor(value: number | string | bigint): string {
+  const amount = BigInt(value);
+  const negative = amount < 0n;
+  const absolute = negative ? -amount : amount;
+  return `${negative ? "−" : ""}${wholeNumber.format(absolute / 100n)},${String(absolute % 100n).padStart(2, "0")}`;
+}
 const eventTime = new Intl.DateTimeFormat("sv-SE", {
   hour: "2-digit",
   minute: "2-digit",
@@ -339,6 +355,7 @@ function RuleControl({
       minImpactBps: minor("minImpactBps"),
       maxImpactBps: minor("maxImpactBps"),
       lastPlacePenalty: form.has("lastPlacePenalty"),
+      dividendsEnabled: form.has("dividendsEnabled"),
       optionalEvents: {
         insider: form.has("optionalEvent:insider"),
         press_conference: form.has("optionalEvent:press_conference"),
@@ -364,6 +381,9 @@ function RuleControl({
           <p>
             Tillåten kursändring {rules.minImpactBps / 100} % till{" "}
             {rules.maxImpactBps / 100} %
+          </p>
+          <p>
+            Utdelningar: {rules.dividendsEnabled ? "aktiverade" : "avstängda"}
           </p>
           <ul className="host-records">
             {MARKET_IMPACT_KEYS.filter(
@@ -476,6 +496,14 @@ function RuleControl({
                 defaultChecked={rules.lastPlacePenalty}
               />{" "}
               Använd sistaplatsavdrag
+            </label>
+            <label className="host-check">
+              <input
+                name="dividendsEnabled"
+                type="checkbox"
+                defaultChecked={rules.dividendsEnabled}
+              />{" "}
+              Aktivera virtuella utdelningar
             </label>
           </fieldset>
           <fieldset>
@@ -783,6 +811,209 @@ function ActivityControl(props: HostControlProps) {
   );
 }
 
+type DividendDraft = {
+  companyId: string;
+  amountPerShare: number;
+  idempotencyKey: string;
+  preview: DividendPreview;
+};
+
+function DividendControl({
+  snapshot,
+  request,
+  refresh,
+  enabled,
+}: HostControlProps) {
+  const { party, dividends } = snapshot;
+  const { busy, run, feedback } = useHostCommand();
+  const [draft, setDraft] = useState<DividendDraft>();
+  const [settleKeys, setSettleKeys] = useState<Record<string, string>>({});
+  if (!party.marketRules.dividendsEnabled) return null;
+  const active = party.state === "open" || party.state === "halted";
+
+  function preview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const companyId = String(form.get("companyId") ?? "").trim();
+    const amountPerShare = parseDividendAmount(
+      String(form.get("amountPerShare") ?? ""),
+    );
+    void run(async () => {
+      if (!companyId) throw new Error("Välj ett bolag för utdelningen.");
+      if (amountPerShare === null) {
+        throw new Error(INVALID_DIVIDEND_AMOUNT_MESSAGE);
+      }
+      const result = await request<DividendPreview>(
+        "market/dividends/preview",
+        { companyId, amountPerShare },
+      );
+      setDraft({
+        companyId,
+        amountPerShare,
+        idempotencyKey: commandKey(),
+        preview: result,
+      });
+    });
+  }
+
+  function announce() {
+    if (!draft) return;
+    void run(async () => {
+      await request<HostDividend>("market/dividends/announce", {
+        companyId: draft.companyId,
+        amountPerShare: draft.amountPerShare,
+        expectedRevision: draft.preview.revision,
+        idempotencyKey: draft.idempotencyKey,
+      });
+      setDraft(undefined);
+      refresh();
+    }, "Utdelningen annonserades.");
+  }
+
+  function settle(dividendId: string) {
+    const idempotencyKey = settleKeys[dividendId] ?? commandKey();
+    setSettleKeys((current) => ({ ...current, [dividendId]: idempotencyKey }));
+    void run(async () => {
+      await request<HostDividend>(
+        `market/dividends/${encodeURIComponent(dividendId)}/settle`,
+        { idempotencyKey },
+      );
+      setSettleKeys((current) => {
+        const next = { ...current };
+        delete next[dividendId];
+        return next;
+      });
+      refresh();
+    }, "Utdelningen betalades ut.");
+  }
+
+  return (
+    <ControlPanel title="Utdelningar">
+      {!active && (
+        <p>Börsen är stängd för nya utdelningar och utbetalningar.</p>
+      )}
+      {active && (
+        <form className="lobby-form" onSubmit={preview}>
+          <label>
+            Bolag
+            <select name="companyId" required defaultValue="">
+              <option value="">Välj bolag</option>
+              {party.companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Utdelning per aktie (virtuella SEK)
+            <input
+              name="amountPerShare"
+              type="text"
+              inputMode="decimal"
+              required
+              placeholder="10,00"
+              autoComplete="off"
+            />
+          </label>
+          <p className="host-hint">
+            Avstämningen av innehav låses när utdelningen annonseras. Senare
+            affärer ändrar inte utbetalningen.
+          </p>
+          <button type="submit" disabled={!enabled || busy}>
+            Förhandsgranska utdelning
+          </button>
+        </form>
+      )}
+      {draft && (
+        <div className="host-confirm">
+          <h3>Förhandsgranskad utdelning</h3>
+          <p>
+            {draft.preview.companyName}:{" "}
+            {formatMinor(draft.preview.amountPerShare)} virtuella SEK per aktie
+          </p>
+          <p>
+            Antal aktier i avstämningen: {draft.preview.totalQuantity} ·
+            Beräknad summa: {formatMinor(draft.preview.totalAmount)} virtuella
+            SEK
+          </p>
+          {draft.preview.holders.length > 0 ? (
+            <ul className="host-records">
+              {draft.preview.holders.map((holder) => (
+                <li key={holder.participantId}>
+                  <strong>{holder.participantName}</strong>
+                  <span>
+                    {holder.quantity} aktier · {formatMinor(holder.amount)}{" "}
+                    virtuella SEK
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Inga innehavare har aktier i bolaget vid avstämningen.</p>
+          )}
+          <div className="lobby-actions">
+            <button
+              type="button"
+              disabled={!enabled || busy}
+              onClick={announce}
+            >
+              Annonsera utdelning
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setDraft(undefined)}
+            >
+              Ändra utdelning
+            </button>
+          </div>
+        </div>
+      )}
+      {feedback}
+      {dividends.length > 0 && (
+        <ul className="host-records">
+          {dividends.map((dividend) => (
+            <li key={dividend.id}>
+              <p>
+                <strong>{dividend.companyName}</strong> ·{" "}
+                {formatMinor(dividend.amountPerShare)} virtuella SEK per aktie ·{" "}
+                {dividend.state === "settled" ? "Fastställd" : "Annoncerad"}
+              </p>
+              <p>
+                {dividend.holders.length} berättigade ·{" "}
+                {formatMinor(dividend.totalAmount)} virtuella SEK
+              </p>
+              <details>
+                <summary>Visa avstämning</summary>
+                <ul className="host-records">
+                  {dividend.holders.map((holder) => (
+                    <li key={holder.participantId}>
+                      <span>
+                        {holder.participantName}: {holder.quantity} aktier ·{" "}
+                        {formatMinor(holder.amount)} virtuella SEK
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+              {dividend.state === "announced" && active && (
+                <button
+                  type="button"
+                  disabled={!enabled || busy}
+                  onClick={() => settle(dividend.id)}
+                >
+                  Fastställ utdelning
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </ControlPanel>
+  );
+}
+
 type Correction = {
   reason: string;
   sourceId?: string;
@@ -960,6 +1191,7 @@ export function HostControls(props: HostControlProps) {
       <StatusControl {...props} />
       <ClosingControl {...props} />
       <ActivityControl {...props} />
+      <DividendControl {...props} />
       <HostOptionalEvents {...props} />
       {party.state === "halted" && <CorrectionControl {...props} />}
       <RuleControl {...props} />

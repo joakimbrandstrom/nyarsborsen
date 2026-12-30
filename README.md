@@ -116,7 +116,12 @@ voluntary duel or alliance events with host impact preview, skip, cancel and
 settlement. Everything is fictional, voluntary and works without alcohol;
 existing party rule JSON remains compatible with all optional events disabled.
 The local test suite covers the API, privacy projections and migration, and the
-release rehearsal remains playable with every optional event off.
+release rehearsal remains playable with every optional event off. Virtual
+dividends can also be enabled in the same locked rule panel; the host previews
+and announces a per-share amount with a fixed record-date holdings snapshot,
+then settles the payout once into the virtual cash ledger. Both optional
+events and dividends stay off by default, and dividend actions are unavailable
+after market close.
 
 ## Party lobby
 

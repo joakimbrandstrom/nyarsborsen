@@ -103,11 +103,11 @@ A player may decline or swap a mission without penalty. No drinking penalties,
 forced participation, volume requirements, timed drinking, or real wagers.
 
 ## Optional market events
-Optional events are disabled by default in the party rules; the core party works
-unchanged with all of them off. Before opening the market, the host can enable
-each template independently in the party rules, and the locked rules remain
-visible to players. Existing party rule JSON without optional event settings is
-read as all templates disabled.
+Optional events and virtual dividends are disabled by default in the party
+rules; the core party works unchanged with all of them off. Before opening the
+market, the host can enable each optional event template and virtual dividends
+independently in the party rules, and the locked rules remain visible to
+players. Existing party rule JSON without these settings is read as disabled.
 - Insider information: one selected player learns the next activity category
   (for example knowledge, physical activity or creativity). The category is
   private to that player and the host; it never includes outcomes, final
@@ -123,7 +123,23 @@ read as all templates disabled.
 - Temporary alliance/duel: voluntary templates between at least two companies.
   The host records the resulting price change with an impact preview before
   confirmation; only companies in that event can be affected.
-- General meeting and optional dividends remain outside this MVP scope.
+- Optional dividends: announced virtual cash payment per share for one
+  company, with an explicit record-date holdings snapshot and single
+  settlement. The setting is disabled by default and locked when trading
+  opens. The host previews the eligible holders and total payout, announces the
+  dividend to lock the snapshot, and later settles it atomically. Trades after
+  the announcement do not change the snapshot, repeated settlement is
+  harmless, and each eligible holder receives exactly
+  `quantity × amount per share` once in the virtual cash ledger with a clear
+  dividend entry and public news. Dividend actions are unavailable after the
+  market closes.
+- General meeting: voting on a harmless optional company challenge remains
+  planned future work (#18) and is not part of this implementation.
+
+The dividend announcement is visible on the TV and player views. Settled
+dividend news names the company and virtual amount per share, the host can
+review the stored snapshot, and each player sees the virtual dividend credits
+paid into their own cash with an explanation.
 
 The host can launch, cancel, skip or settle optional events without affecting
 unrelated results. Every command is transactional and idempotent: retrying a
