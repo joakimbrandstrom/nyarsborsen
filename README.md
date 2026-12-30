@@ -334,7 +334,13 @@ only session-token hashes. Use HTTPS if the LAN is not trusted against
 eavesdropping.
 
 The TV board links to the player and host views while keeping the active party.
-The host link opens the host view directly by design: host actions still need
+It also has Swedish keyboard/remote-accessible **"Ljud av/på"** and
+**"Rörelse av/på"** controls plus **"Helskärm"**. Sound is off by default and
+uses only subtle original browser-synthesized cues (no music or external
+media); motion follows the TV browser's reduced-motion setting until changed.
+Both choices persist locally on that TV device with no server schema changes,
+and the board stays usable with sound and motion disabled. The host link opens
+the host view directly by design: host actions still need
 the host password, but on a shared browser with a stored host session the
 controls open immediately. Run the TV/audience board on a dedicated browser or
 device. The host retains "Byt sällskap", which leaves the current view without

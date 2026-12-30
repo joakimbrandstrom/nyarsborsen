@@ -268,7 +268,14 @@ Original premium Swedish exchange / New Year gala styling: dark navy and
 charcoal, cream typography, a subtle metallic accent, red/green gains/losses
 supported by signs and accessible text. Large readable TV dashboard with
 ticker, market open/closed state, QR/lobby, dramatic but brief news animation,
-price charts, standings and final ceremony. The TV board carries a small
+price charts, standings and final ceremony. The TV board provides Swedish,
+keyboard- and remote-accessible controls for optional subtle original
+synthesized sound cues (off by default) and motion (following the device's
+reduced-motion preference until changed), persisted locally on the TV device
+without server state. No background music or external media is required, and
+the board remains fully readable and operable with motion and sound disabled.
+A screen-reader status region announces market and public result updates, and
+full-screen mode has clear enter/exit handling. The TV board carries a small
 accessible Swedish navigation to the player and host views that keeps the
 active party, so a round trip from the board returns to the same board.
 Browsers keep one saved session per party and role, so switching parties never

@@ -4,9 +4,16 @@ import {
   standingInvestorName,
 } from "@nyarsborsen/shared";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
-import type { MarketHistory, Standing } from "@nyarsborsen/shared/live";
+import type {
+  MarketHistory,
+  MarketNews,
+  Standing,
+} from "@nyarsborsen/shared/live";
+import { formatGamePlacements } from "./activity-results.js";
 
 export { companyCeoName, investorAwardNames, standingInvestorName };
+
+export type MoveDirection = "up" | "down" | "flat";
 
 const wholeNumber = new Intl.NumberFormat("sv-SE");
 const signedPercent = new Intl.NumberFormat("sv-SE", {
@@ -45,6 +52,95 @@ export function companyAwardWinners(
 export function priceMove(before: number, after: number) {
   const ratio = (after - before) / before;
   return { ratio, label: signedPercent.format(ratio) };
+}
+
+export function moveDirection(before: number, after: number): MoveDirection {
+  if (after > before) return "up";
+  if (after < before) return "down";
+  return "flat";
+}
+
+export interface TickerChange {
+  companyName: string;
+  label: string;
+  direction: MoveDirection;
+}
+
+export interface TickerEntry {
+  id: string;
+  createdAt: string;
+  reason: string;
+  kind: MarketNews["kind"];
+  placements: string[];
+  change?: TickerChange;
+  result: boolean;
+}
+
+export function buildTickerEntries(
+  news: readonly MarketNews[],
+  companies: readonly { id: string; name: string; ceoName?: string }[],
+  limit = 4,
+): TickerEntry[] {
+  const count = Math.max(0, limit);
+  return news.slice(0, count).map((item) => {
+    const change = item.changes[0];
+    const company =
+      change && companies.find(({ id }) => id === change.companyId);
+    const placements =
+      item.kind === "game" && item.placements
+        ? formatGamePlacements(item.placements, companies)
+        : [];
+    return {
+      id: item.id,
+      createdAt: item.createdAt,
+      reason: item.reason,
+      kind: item.kind,
+      placements,
+      change:
+        company && change
+          ? {
+              companyName: company.name,
+              ...priceMove(change.beforeQuote, change.quote),
+              direction: moveDirection(change.beforeQuote, change.quote),
+            }
+          : undefined,
+      result: item.kind === "game" || placements.length > 0,
+    };
+  });
+}
+
+export interface TvAnnouncementInput {
+  marketLabel: string;
+  activeActivityName?: string;
+  latestNews?: Pick<MarketNews, "kind" | "reason" | "placements">;
+  companies?: readonly { id: string; name: string; ceoName?: string }[];
+}
+
+function withPeriod(value: string): string {
+  const trimmed = value.trim();
+  return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+export function tvLiveAnnouncement({
+  marketLabel,
+  activeActivityName,
+  latestNews,
+  companies = [],
+}: TvAnnouncementInput): string {
+  const status = activeActivityName
+    ? `Handel pausad – aktivitet pågår: ${activeActivityName}`
+    : marketLabel;
+  if (!latestNews) return withPeriod(status);
+  const placements =
+    latestNews.kind === "game" && latestNews.placements
+      ? formatGamePlacements(latestNews.placements, companies)
+      : [];
+  const news = `Nytt: ${withPeriod(latestNews.reason)}`;
+  const result =
+    placements.length > 0
+      ? ` Resultat: ${withPeriod(placements.join("; "))}`
+      : "";
+  return `${withPeriod(status)} ${news}${result}`;
 }
 
 export function marketMovers(companies: readonly PublicCompany[]) {
