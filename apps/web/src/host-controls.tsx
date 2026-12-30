@@ -327,6 +327,7 @@ function ClosingControl({
 function RestartControl({
   snapshot,
   request,
+  refresh,
   enabled,
   onNewGame,
 }: HostControlProps) {
@@ -338,7 +339,6 @@ function RestartControl({
     name: string;
     shareNextGame: boolean;
   }>();
-  const [visible, setVisible] = useState(nextGame?.visible ?? false);
   if (party.state !== "closed" && party.state !== "archived") return null;
 
   if (nextGame) {
@@ -354,16 +354,14 @@ function RestartControl({
         <label className="host-check">
           <input
             type="checkbox"
-            checked={visible}
+            checked={nextGame.visible}
             disabled={!enabled || busy}
             onChange={(event) => {
               const next = event.target.checked;
               void run(
                 async () => {
-                  const updated = await request<LobbyHost>("next-game-link", {
-                    visible: next,
-                  });
-                  setVisible(updated.nextGame?.visible ?? next);
+                  await request("next-game-link", { visible: next });
+                  refresh();
                 },
                 next
                   ? "Länken visas nu på den gamla spelplanen."
@@ -393,6 +391,7 @@ function RestartControl({
             <input
               value={pending.name}
               maxLength={80}
+              disabled={busy}
               onChange={(event) =>
                 setPending({ ...pending, name: event.target.value })
               }
@@ -406,6 +405,7 @@ function RestartControl({
             <input
               type="checkbox"
               checked={pending.shareNextGame}
+              disabled={busy}
               onChange={(event) =>
                 setPending({
                   ...pending,
