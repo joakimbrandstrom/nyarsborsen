@@ -97,7 +97,7 @@ function adoptAcceptedParty(partyId: string, route: string): boolean {
 async function requirePartyScopedLink(joinCode: unknown): Promise<void> {
   const scopedParty = currentPartyParam();
   if (!scopedParty) return;
-  const code = String(joinCode ?? "")
+  const code = (typeof joinCode === "string" ? joinCode : "")
     .trim()
     .toUpperCase();
   const party = await request<{ id: string }>(
@@ -221,7 +221,7 @@ function useSession<T extends { party: PublicParty }>(
   };
 }
 
-function SavedSessionControls({ role }: { role: Role }) {
+function SavedSessionControls({ role }: Readonly<{ role: Role }>) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const saved = savedSessions(role);
   if (saved.length === 0) return null;

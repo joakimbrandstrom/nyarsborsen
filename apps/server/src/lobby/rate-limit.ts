@@ -80,15 +80,16 @@ export function registerRateLimit(
       request.method === "GET" && route === "/api/parties/by-code/:joinCode";
     if (request.method !== "POST" && !isLookup) return;
 
-    const bucket: Bucket = isLookup
-      ? "lookup"
-      : route === "/api/parties/join"
-        ? "join"
-        : route === "/api/parties/recover"
-          ? "recovery"
-          : route === "/api/parties/host-session" || route === "/api/parties"
-            ? "hostAuth"
-            : "mutation";
+    let bucket: Bucket;
+    if (isLookup) bucket = "lookup";
+    else if (route === "/api/parties/join") bucket = "join";
+    else if (route === "/api/parties/recover") bucket = "recovery";
+    else if (
+      route === "/api/parties/host-session" ||
+      route === "/api/parties"
+    ) {
+      bucket = "hostAuth";
+    } else bucket = "mutation";
     const now = Date.now();
     const key = `${request.ip}:${bucket}`;
     let counter = counters.get(key);

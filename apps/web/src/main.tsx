@@ -27,7 +27,7 @@ function routeHref(target: string, party: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-function ViewNav({ route: current }: { route: string }) {
+function ViewNav({ route: current }: Readonly<{ route: string }>) {
   // The party parameter is read from the live URL and refreshed when the
   // URL is rewritten without a reload, so links never point at a party the
   // session has moved past.

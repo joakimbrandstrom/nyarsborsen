@@ -127,7 +127,7 @@ function FullscreenButton() {
   );
 }
 
-function ViewNav({ partyId }: { partyId?: string }) {
+function ViewNav({ partyId }: Readonly<{ partyId?: string }>) {
   const suffix = partyId ? `?party=${encodeURIComponent(partyId)}` : "";
   return (
     <nav className="tv-view-nav" aria-label="Vyer">
@@ -363,7 +363,9 @@ function QuoteBoard({
   );
 }
 
-function TradeTotals({ total }: { total: CompanyTradeTotals | undefined }) {
+function TradeTotals({
+  total,
+}: Readonly<{ total: CompanyTradeTotals | undefined }>) {
   return (
     <>
       <span className="tv-trade-count">

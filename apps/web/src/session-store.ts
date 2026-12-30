@@ -94,7 +94,7 @@ function listPartyIds(role: Role, storage: Storage): string[] {
   const ids: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
     const key = storage.key(index);
-    if (!key || !key.startsWith(prefix)) continue;
+    if (!key?.startsWith(prefix)) continue;
     const partyId = key.slice(prefix.length);
     // "last" holds a bare party id, not a session; parseSession would
     // reject it anyway, the name is skipped explicitly for clarity.
@@ -173,6 +173,54 @@ export function sessionAfterStorageChange(
   return readSession(role, "", session.partyId, storage);
 }
 
+function readSavedSessions(role: Role, store: Storage): RoleSession[] {
+  try {
+    return readAllPartySessions(role, store);
+  } catch {
+    return [];
+  }
+}
+
+function readPartyOrLegacy(
+  role: Role,
+  store: Storage,
+  code: string,
+  partyId: string,
+): RoleSession | null {
+  const saved = readPartySession(role, store, partyId);
+  if (saved && matches(saved, code, partyId)) return saved;
+  const legacy = readLegacy(role, store);
+  return legacy && matches(legacy, code, partyId) ? legacy : null;
+}
+
+function findByCode(
+  role: Role,
+  store: Storage,
+  code: string,
+  sessions: RoleSession[],
+): RoleSession | null {
+  for (const session of sessions) {
+    if (matches(session, code, "")) return session;
+  }
+  const legacy = readLegacy(role, store);
+  return legacy && matches(legacy, code, "") ? legacy : null;
+}
+
+function readLastSaved(role: Role, store: Storage): RoleSession | null {
+  try {
+    const last = store.getItem(lastKey(role));
+    return last ? readPartySession(role, store, last) : null;
+  } catch {
+    return null;
+  }
+}
+
+function firstByPartyId(sessions: RoleSession[]): RoleSession | null {
+  return (
+    [...sessions].sort((a, b) => a.partyId.localeCompare(b.partyId))[0] ?? null
+  );
+}
+
 /**
  * Restores a saved session. A party parameter restores only that party from
  * its own key; a code parameter only a matching join code; with neither, the
@@ -188,47 +236,19 @@ export function readSession(
 ): RoleSession | null {
   const store = resolveStorage(storage);
   if (!store) return null;
-  try {
-    discardCorruptLegacy(role, store);
-  } catch {
-    // The reads below still consult the legacy key as a fallback.
-  }
+  discardCorruptLegacy(role, store);
 
-  if (partyId) {
-    const saved = readPartySession(role, store, partyId);
-    if (saved && matches(saved, code, partyId)) return saved;
-    const legacy = readLegacy(role, store);
-    return legacy && matches(legacy, code, partyId) ? legacy : null;
-  }
+  if (partyId) return readPartyOrLegacy(role, store, code, partyId);
 
-  let sessions: RoleSession[] = [];
-  try {
-    sessions = readAllPartySessions(role, store);
-  } catch {
-    sessions = [];
-  }
+  const sessions = readSavedSessions(role, store);
+  if (code) return findByCode(role, store, code, sessions);
 
-  if (code) {
-    for (const session of sessions) {
-      if (matches(session, code, "")) return session;
-    }
-    const legacy = readLegacy(role, store);
-    return legacy && matches(legacy, code, "") ? legacy : null;
-  }
-
-  try {
-    const last = store.getItem(lastKey(role));
-    const lastSession = last ? readPartySession(role, store, last) : null;
-    if (lastSession) return lastSession;
-  } catch {
-    // Fall through to the remaining candidates.
-  }
-  if (sessions.length > 0) {
-    // The hint is stale or missing; still reopen a saved session, chosen
-    // deterministically by party id.
-    return [...sessions].sort((a, b) => (a.partyId < b.partyId ? -1 : 1))[0]!;
-  }
-  return readLegacy(role, store);
+  // A stale or missing last hint still reopens a saved party deterministically.
+  return (
+    readLastSaved(role, store) ??
+    firstByPartyId(sessions) ??
+    readLegacy(role, store)
+  );
 }
 
 /**
@@ -267,7 +287,7 @@ export function saveSession(
     store.setItem(lastKey(role), session.partyId);
     try {
       const legacy = readLegacy(role, store);
-      if (legacy && legacy.partyId === session.partyId) {
+      if (legacy?.partyId === session.partyId) {
         store.removeItem(legacyKey(role));
       }
     } catch {
@@ -298,7 +318,7 @@ export function forgetSavedSession(
       if (store.getItem(lastKey(role)) === partyId) {
         const remaining = listPartyIds(role, store)
           .filter((id) => id !== partyId)
-          .sort();
+          .sort((a, b) => a.localeCompare(b));
         const next = remaining[0];
         if (next) store.setItem(lastKey(role), next);
         else store.removeItem(lastKey(role));
@@ -308,7 +328,7 @@ export function forgetSavedSession(
     }
     try {
       const legacy = readLegacy(role, store);
-      if (legacy && legacy.partyId === partyId) {
+      if (legacy?.partyId === partyId) {
         store.removeItem(legacyKey(role));
       }
     } catch {
