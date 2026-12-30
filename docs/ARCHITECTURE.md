@@ -94,6 +94,24 @@ receipt, and reusing a key for a different trade is rejected. Portfolio
 valuation uses exact integer arithmetic, with position value and net value
 encoded as decimal strings in minor units.
 
+## Virtual dividends
+
+Dividends are an optional market event controlled by the host and disabled by
+default in the locked market rules. The host previews a company dividend from
+the current positive holdings, then announces it. Announcement persists the
+immutable record-date holdings snapshot and amount per share in one
+transaction and advances the party revision. Later trades do not affect the
+stored snapshot. Settlement runs in one writer transaction: it credits each
+snapshotted holder once through a `cash_entries` row with `kind = 'dividend'`
+and the dividend ID, marks the dividend settled, and advances the revision.
+A unique partial index plus the settled state make retries harmless and prevent
+duplicate credits. Dividend preview, announcement and settlement are rejected
+when the setting is disabled or after the market closes, and closing waits for
+any announced dividend to settle. The public snapshot exposes only announced
+dividend summaries and settled dividend news, while the host snapshot includes
+the stored holders and totals and the player snapshot includes only that
+player's dividend credits.
+
 ## Lobby and session scopes
 
 The host enters a server-configured passphrase to create or recover a host

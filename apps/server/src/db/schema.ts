@@ -279,4 +279,123 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 7,
+    sql: `
+      CREATE TABLE dividends (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        amount_per_share INTEGER NOT NULL
+          CHECK (amount_per_share BETWEEN 1 AND 9007199254740991),
+        state TEXT NOT NULL DEFAULT 'announced'
+          CHECK (state IN ('announced', 'settled')),
+        idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 128),
+        reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 240),
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+        settled_revision INTEGER
+          CHECK (settled_revision BETWEEN 1 AND 9007199254740991),
+        settled_idempotency_key TEXT
+          CHECK (settled_idempotency_key IS NULL OR length(settled_idempotency_key) BETWEEN 1 AND 128),
+        created_at TEXT NOT NULL,
+        settled_at TEXT,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, idempotency_key),
+        UNIQUE (party_id, revision),
+        UNIQUE (party_id, settled_revision),
+        FOREIGN KEY (party_id, company_id)
+          REFERENCES companies(party_id, id) ON DELETE CASCADE,
+        CHECK ((state = 'settled') = (
+          settled_at IS NOT NULL
+          AND settled_revision IS NOT NULL
+          AND settled_idempotency_key IS NOT NULL
+        ))
+      ) STRICT;
+
+      CREATE TRIGGER dividends_only_settle BEFORE UPDATE ON dividends
+      WHEN OLD.state = 'settled'
+        OR OLD.company_id != NEW.company_id
+        OR OLD.amount_per_share != NEW.amount_per_share
+        OR OLD.idempotency_key != NEW.idempotency_key
+        OR OLD.reason != NEW.reason
+        OR OLD.revision != NEW.revision
+        OR OLD.created_at != NEW.created_at
+        OR NEW.state != 'settled'
+      BEGIN
+        SELECT RAISE(ABORT, 'settled dividends are immutable');
+      END;
+
+      CREATE TRIGGER dividends_preserved BEFORE DELETE ON dividends
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'dividends are preserved');
+      END;
+
+      CREATE TABLE dividend_holdings (
+        party_id TEXT NOT NULL,
+        dividend_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 9007199254740991),
+        amount INTEGER NOT NULL CHECK (amount BETWEEN 1 AND 9007199254740991),
+        PRIMARY KEY (party_id, dividend_id, participant_id),
+        FOREIGN KEY (party_id, dividend_id)
+          REFERENCES dividends(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, participant_id)
+          REFERENCES participants(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE TRIGGER dividend_holdings_immutable BEFORE UPDATE ON dividend_holdings
+      BEGIN
+        SELECT RAISE(ABORT, 'dividend record snapshots are immutable');
+      END;
+
+      CREATE TRIGGER dividend_holdings_preserved BEFORE DELETE ON dividend_holdings
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'dividend record snapshots are immutable');
+      END;
+
+      CREATE TABLE cash_entries_v7 (
+        party_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        kind TEXT NOT NULL
+          CHECK (kind IN ('starting_cash', 'trade', 'dividend')),
+        delta INTEGER NOT NULL
+          CHECK (delta BETWEEN -9007199254740991 AND 9007199254740991),
+        trade_id TEXT,
+        dividend_id TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, trade_id),
+        FOREIGN KEY (party_id, participant_id)
+          REFERENCES participants(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, participant_id, trade_id)
+          REFERENCES trades(party_id, participant_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, dividend_id)
+          REFERENCES dividends(party_id, id) ON DELETE CASCADE,
+        CHECK (
+          (kind = 'trade' AND trade_id IS NOT NULL AND dividend_id IS NULL AND delta != 0)
+          OR (kind = 'starting_cash' AND trade_id IS NULL AND dividend_id IS NULL AND delta >= 0)
+          OR (kind = 'dividend' AND trade_id IS NULL AND dividend_id IS NOT NULL AND delta > 0)
+        )
+      ) STRICT;
+
+      INSERT INTO cash_entries_v7 (
+        party_id, participant_id, id, kind, delta, trade_id, dividend_id, created_at
+      )
+      SELECT party_id, participant_id, id, kind, delta, trade_id, NULL, created_at
+      FROM cash_entries;
+
+      DROP TABLE cash_entries;
+      ALTER TABLE cash_entries_v7 RENAME TO cash_entries;
+
+      CREATE INDEX cash_entries_participant ON cash_entries(party_id, participant_id);
+      CREATE UNIQUE INDEX cash_starting_once ON cash_entries(party_id, participant_id)
+        WHERE kind = 'starting_cash';
+      CREATE UNIQUE INDEX cash_dividend_once
+        ON cash_entries(party_id, participant_id, dividend_id)
+        WHERE kind = 'dividend';
+    `,
+  },
 ] as const;

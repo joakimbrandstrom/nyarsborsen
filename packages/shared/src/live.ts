@@ -10,6 +10,11 @@ import type {
   PublicParty,
 } from "./lobby.js";
 import type { Portfolio } from "./trading.js";
+import type {
+  DividendCredit,
+  HostDividend,
+  PublicDividend,
+} from "./dividends.js";
 
 export interface RevisionNotice {
   revision: number;
@@ -18,7 +23,7 @@ export interface RevisionNotice {
 export interface MarketNews {
   id: string;
   revision: number;
-  kind: "status" | "game" | "mission" | "correction";
+  kind: "status" | "game" | "mission" | "correction" | "dividend";
   reason: string;
   createdAt: string;
   /** For game news, persisted first-place company IDs; empty when none was recorded. */
@@ -159,6 +164,7 @@ export interface PublicSnapshot {
   tradeTotals: CompanyTradeTotals[];
   standings: Standing[];
   announcedGames: GameSummary[];
+  announcedDividends: PublicDividend[];
   revealedMissions: RevealedMission[];
   finalResults: FinalResults | null;
 }
@@ -166,10 +172,12 @@ export interface PublicSnapshot {
 export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
   player: LobbyPlayer["player"];
   portfolio: Portfolio;
+  dividendCredits: DividendCredit[];
 }
 
 export interface HostSnapshot extends PublicSnapshot {
   participants: LobbyHost["participants"];
   games: GameSummary[];
+  dividends: HostDividend[];
   missions: HostMission[];
 }

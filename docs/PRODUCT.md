@@ -111,8 +111,21 @@ forced participation, volume requirements, timed drinking, or real wagers.
   with one vote per eligible shareholder by default.
 - Temporary alliance/duel: teams compete in a normal party game; host records
   the resulting price change.
-- Optional dividends: announced virtual cash payment per share, with explicit
-  eligible holdings snapshot and single settlement. Disabled in MVP.
+- Optional dividends: announced virtual cash payment per share for one
+  company, with an explicit record-date holdings snapshot and single
+  settlement. The setting is disabled by default and locked when trading
+  opens. The host previews the eligible holders and total payout, announces the
+  dividend to lock the snapshot, and later settles it atomically. Trades after
+  the announcement do not change the snapshot, repeated settlement is
+  harmless, and each eligible holder receives exactly
+  `quantity × amount per share` once in the virtual cash ledger with a clear
+  dividend entry and public news. Dividend actions are unavailable after the
+  market closes. Disabled in MVP.
+
+The dividend announcement is visible on the TV and player views. Settled
+dividend news names the company and virtual amount per share, the host can
+review the stored snapshot, and each player sees the virtual dividend credits
+paid into their own cash with an explanation.
 
 Events are controlled by the host and never secretly alter past trades.
 Random events must be opt-in, shown in news; enforce rules and avoid

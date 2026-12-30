@@ -38,6 +38,117 @@ it("migrates a new file, persists changes, and safely reopens the current schema
   }
 });
 
+it("preserves v6 ledger data and enforces dividend ledger invariants after migrating to v7", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-migration-"));
+  const path = join(directory, "party.sqlite");
+  const time = "2026-12-31T18:00:00.000Z";
+
+  try {
+    {
+      using legacy = new DatabaseSync(path);
+      legacy.exec("PRAGMA foreign_keys = ON; PRAGMA recursive_triggers = ON;");
+      for (const migration of migrations.filter(
+        ({ version }) => version <= 6,
+      )) {
+        legacy.exec(migration.sql);
+        legacy.exec(`PRAGMA user_version = ${migration.version}`);
+      }
+      legacy.exec(`
+        INSERT INTO parties (id, join_code, name, created_at)
+        VALUES ('legacy-party', 'LEGACY', 'Frostbörsen', '${time}');
+        INSERT INTO participants (party_id, id, name, name_key, joined_at)
+        VALUES ('legacy-party', 'buyer', 'Snöflingan', 'snöflingan', '${time}'),
+          ('legacy-party', 'seller', 'Norrskenet', 'norrskenet', '${time}');
+        INSERT INTO companies (
+          party_id, id, owner_id, name, name_key, initial_quote, quote
+        ) VALUES (
+          'legacy-party', 'company', 'seller', 'Flinga AB', 'flinga ab', 10000, 10000
+        );
+        INSERT INTO trades (
+          party_id, id, participant_id, company_id, side, quantity, quote,
+          quote_revision, idempotency_key, created_at
+        ) VALUES (
+          'legacy-party', 'trade-1', 'buyer', 'company', 'buy', 2, 10000, 0,
+          'legacy-buy', '${time}'
+        );
+        INSERT INTO cash_entries (
+          party_id, participant_id, id, kind, delta, trade_id, created_at
+        ) VALUES (
+          'legacy-party', 'buyer', 'start-cash', 'starting_cash', 1000000,
+          NULL, '${time}'
+        ), (
+          'legacy-party', 'buyer', 'trade-cash', 'trade', -20000,
+          'trade-1', '${time}'
+        );
+      `);
+    }
+
+    using migrated = openDatabase(path);
+    expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(
+      migrations.length,
+    );
+    expect(
+      migrated
+        .prepare(
+          `SELECT party_id AS partyId, participant_id AS participantId, id,
+             kind, delta, trade_id AS tradeId, dividend_id AS dividendId
+           FROM cash_entries ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        partyId: "legacy-party",
+        participantId: "buyer",
+        id: "start-cash",
+        kind: "starting_cash",
+        delta: 1_000_000,
+        tradeId: null,
+        dividendId: null,
+      },
+      {
+        partyId: "legacy-party",
+        participantId: "buyer",
+        id: "trade-cash",
+        kind: "trade",
+        delta: -20_000,
+        tradeId: "trade-1",
+        dividendId: null,
+      },
+    ]);
+
+    migrated
+      .prepare(
+        `INSERT INTO dividends (
+           party_id, id, company_id, amount_per_share, state, idempotency_key,
+           reason, revision, created_at
+         ) VALUES (?, 'dividend-1', 'company', 250, 'announced', 'legacy-dividend',
+           'Virtuell utdelning från Flinga AB: 2,50 virtuella SEK per aktie.',
+           1, ?)`,
+      )
+      .run("legacy-party", time);
+    const insertEntry = migrated.prepare(
+      `INSERT INTO cash_entries (
+         party_id, participant_id, id, kind, delta, trade_id, dividend_id, created_at
+       ) VALUES ('legacy-party', 'buyer', ?, ?, ?, NULL, ?, ?)`,
+    );
+    expect(() =>
+      insertEntry.run("bad-zero", "dividend", 0, "dividend-1", time),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertEntry.run("bad-kind", "bonus", 100, "dividend-1", time),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertEntry.run("bad-trade", "dividend", 100, null, time),
+    ).toThrow(/CHECK/);
+    insertEntry.run("dividend-cash", "dividend", 500, "dividend-1", time);
+    expect(() =>
+      insertEntry.run("dividend-cash-2", "dividend", 500, "dividend-1", time),
+    ).toThrow(/UNIQUE/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("rejects a database written by a newer application version", () => {
   const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-db-"));
   const path = join(directory, "party.sqlite");

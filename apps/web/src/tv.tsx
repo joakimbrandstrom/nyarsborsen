@@ -436,7 +436,8 @@ function StandingsBoard({
 }
 
 function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
-  const { party, history, standings, announcedGames } = snapshot;
+  const { party, history, standings, announcedGames, announcedDividends } =
+    snapshot;
   const movers = marketMovers(party.companies);
   const nextGame = announcedGames[0];
 
@@ -466,6 +467,21 @@ function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
           <section className="tv-panel tv-activity">
             <h2>På programmet</h2>
             <p>{nextGame.name}</p>
+          </section>
+        )}
+        {announcedDividends.length > 0 && (
+          <section className="tv-panel tv-dividends">
+            <h2>Utdelningar</h2>
+            <ul>
+              {announcedDividends.map((dividend) => (
+                <li key={dividend.id}>
+                  <span>{dividend.companyName}</span>
+                  <strong>
+                    {tvMoney(dividend.amountPerShare)} virtuella SEK per aktie
+                  </strong>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
       </div>

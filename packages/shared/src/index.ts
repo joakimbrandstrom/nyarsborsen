@@ -29,3 +29,11 @@ export {
   standingInvestorName,
   storedDisplayName,
 } from "./live.js";
+
+export type {
+  DividendCredit,
+  DividendHolder,
+  DividendPreview,
+  HostDividend,
+  PublicDividend,
+} from "./dividends.js";

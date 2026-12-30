@@ -6,6 +6,11 @@ import { requireRoleSession } from "../lobby/session.js";
 import { createClosingService } from "./closing.js";
 import { archiveParty } from "./archive.js";
 import { previewCorrection, settleCorrection } from "./corrections.js";
+import {
+  announceDividend,
+  previewDividend,
+  settleDividend,
+} from "./dividends.js";
 import { createGame, listGames, previewGame, settleGame } from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
 import { configureMarketRules } from "./rules.js";
@@ -13,6 +18,7 @@ import { changeMarketStatus } from "./status.js";
 
 type PartyParams = { partyId: string };
 type GameParams = PartyParams & { gameId: string };
+type DividendParams = PartyParams & { dividendId: string };
 
 export function registerMarketRoutes(
   app: FastifyInstance,
@@ -116,6 +122,36 @@ export function registerMarketRoutes(
       const { partyId, gameId } = request.params;
       return asHost(partyId, request.headers.authorization, () =>
         settleGame(db, partyId, gameId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/market/dividends/preview",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        previewDividend(db, partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/market/dividends/announce",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        announceDividend(db, partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: DividendParams }>(
+    "/:partyId/market/dividends/:dividendId/settle",
+    (request) => {
+      const { partyId, dividendId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        settleDividend(db, partyId, dividendId, request.body),
       );
     },
   );

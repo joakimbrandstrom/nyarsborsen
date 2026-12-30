@@ -19,6 +19,7 @@ describe("market rules", () => {
       minImpactBps: -5_000,
       maxImpactBps: 5_000,
       lastPlacePenalty: false,
+      dividendsEnabled: false,
       impacts: {
         first: 2_000,
         second: 1_000,
@@ -64,6 +65,7 @@ describe("market rules", () => {
       { ...DEFAULT_MARKET_RULES, maxImpactBps: -1 },
       { ...DEFAULT_MARKET_RULES, maxImpactBps: 10_001 },
       { ...DEFAULT_MARKET_RULES, lastPlacePenalty: 1 },
+      { ...DEFAULT_MARKET_RULES, dividendsEnabled: 1 },
       { ...DEFAULT_MARKET_RULES, impacts: { first: 2_000 } },
       {
         ...DEFAULT_MARKET_RULES,

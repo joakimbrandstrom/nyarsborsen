@@ -207,6 +207,19 @@ export function createClosingService(db: DatabaseSync) {
             "Börsläget har ändrats. Kontrollera läget innan du stänger.",
           );
         }
+        if (
+          db
+            .prepare(
+              "SELECT 1 FROM dividends WHERE party_id = ? AND state = 'announced' LIMIT 1",
+            )
+            .get(party.id)
+        ) {
+          throw new LobbyError(
+            409,
+            "pending_dividends",
+            "Fastställ den annonserade utdelningen innan börsen stänger.",
+          );
+        }
 
         const records = scoped.listCompanies();
         const names = participantNames(party.id);
