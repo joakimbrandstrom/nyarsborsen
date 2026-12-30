@@ -17,7 +17,13 @@ import type {
   HostDividend,
 } from "@nyarsborsen/shared/dividends";
 import type { LobbyHost, PublicCompany } from "@nyarsborsen/shared/lobby";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   activityDifficultyOptions,
   activityRankingExamples,
@@ -29,8 +35,26 @@ import {
   gameOutcomeLabel,
   isRankOutcome,
   rankingLabels,
-  type RankingOutcome,
 } from "./activity-results.js";
+import {
+  buildGameOutcomes,
+  createRankEditorState,
+  describeEditorImpact,
+  hasMissingLastPlaceChoice,
+  moveParticipantRank,
+  parseCustomImpactBps,
+  placeParticipantNext,
+  rankNumber,
+  rankOutcomesForCount,
+  setParticipantCustom,
+  setParticipantLastPlace,
+  setParticipantLastPlaceChoice,
+  setParticipantOutcome,
+  unplaceParticipant,
+  type GameOutcomeInput,
+  type RankEditorOutcome,
+  type RankEditorState,
+} from "./rank-editor.js";
 import { correctionPresetOptions } from "./correction-presets.js";
 import {
   INVALID_DIVIDEND_AMOUNT_MESSAGE,
@@ -67,14 +91,6 @@ type DisplayChange = MarketNews["changes"][number] & {
 };
 type Preview = { revision: number; changes: PreviewChange[] };
 type Pending<T> = { input: T; preview: Preview; idempotencyKey: string };
-type Outcome = RankingOutcome | "custom";
-type GameOutcome = {
-  companyId: string;
-  outcome: Outcome;
-  impactBps?: number;
-  lastPlace?: boolean;
-  lastPlaceChoice?: LastPlaceChoice;
-};
 
 function useHostCommand() {
   const { busy, feedback, runAction } = useCommand();
@@ -758,83 +774,379 @@ function GameResults({
 }: HostControlProps & { game: GameSummary }) {
   const { party } = snapshot;
   const { busy, run, feedback } = useHostCommand();
-  const [selections, setSelections] = useState<Record<string, Outcome | "">>(
-    {},
-  );
-  const [lastPlace, setLastPlace] = useState<Record<string, boolean>>({});
-  const [lastPlaceChoices, setLastPlaceChoices] = useState<
-    Record<string, LastPlaceChoice | "">
-  >({});
+  const [editor, setEditor] = useState<RankEditorState>(createRankEditorState);
   const [difficulty, setDifficulty] = useState<ActivityDifficulty>(
     DEFAULT_HOST_ACTIVITY_DIFFICULTY,
   );
   const [pending, setPending] =
     useState<
-      Pending<{ outcomes: GameOutcome[]; difficulty: ActivityDifficulty }>
+      Pending<{ outcomes: GameOutcomeInput[]; difficulty: ActivityDifficulty }>
     >();
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>();
+  const [draggingId, setDraggingId] = useState<string>();
+  const [dragOverKey, setDragOverKey] = useState<string>();
+  const draggedId = useRef<string | undefined>(undefined);
   const companyCount = party.companies.length;
-  const outcomes: Outcome[] = [
-    ...availableRankingOutcomes(party.marketRules, companyCount),
+  const rules = party.marketRules;
+  const outcomes: RankEditorOutcome[] = [
+    ...availableRankingOutcomes(rules, companyCount),
     "custom",
   ];
   const rankingExamples = activityRankingExamples(
-    party.marketRules,
+    rules,
     difficulty,
     companyCount,
   );
-  const missingLastPlaceChoice = party.companies.some(
-    ({ id }) =>
-      isRankOutcome(selections[id] ?? "") &&
-      lastPlace[id] &&
-      !lastPlaceChoices[id],
+  const exampleByOutcome = new Map(
+    rankingExamples.map((row) => [row.outcome, row] as const),
   );
+  const availableRanks = rankOutcomesForCount(companyCount);
+  const missingLastPlaceChoice = hasMissingLastPlaceChoice(
+    party.companies,
+    editor,
+    rules,
+  );
+  const invalidCustom = party.companies.some(
+    ({ id }) =>
+      editor.outcomes[id] === "custom" &&
+      parseCustomImpactBps(editor.custom[id] ?? "", rules) === null,
+  );
+  const hasAnyOutcome = party.companies.some(({ id }) =>
+    Boolean(editor.outcomes[id]),
+  );
+  const editingDisabled = !enabled || busy || Boolean(pending);
+  const stalePreview =
+    pending !== undefined && party.revision > pending.preview.revision;
+
+  const rankedByOutcome = new Map<
+    (typeof availableRanks)[number],
+    PublicCompany[]
+  >();
+  for (const outcome of availableRanks) rankedByOutcome.set(outcome, []);
+  const otherCompanies: PublicCompany[] = [];
+  const unrankedCompanies: PublicCompany[] = [];
+  for (const company of party.companies) {
+    const outcome = editor.outcomes[company.id] ?? "";
+    if (outcome && isRankOutcome(outcome) && rankedByOutcome.has(outcome)) {
+      rankedByOutcome.get(outcome)?.push(company);
+    } else if (outcome) {
+      otherCompanies.push(company);
+    } else {
+      unrankedCompanies.push(company);
+    }
+  }
+
+  function assignRank(companyId: string, outcome: RankEditorOutcome) {
+    setEditor((current) => setParticipantOutcome(current, companyId, outcome));
+    setSelectedCompanyId((current) =>
+      current === companyId ? undefined : current,
+    );
+  }
+
+  function unassign(companyId: string) {
+    setEditor((current) => unplaceParticipant(current, companyId));
+    setSelectedCompanyId((current) =>
+      current === companyId ? undefined : current,
+    );
+  }
+
+  function changeOutcome(companyId: string, outcome: RankEditorOutcome | "") {
+    setEditor((current) => setParticipantOutcome(current, companyId, outcome));
+    if (!isRankOutcome(outcome)) {
+      setSelectedCompanyId((current) =>
+        current === companyId ? undefined : current,
+      );
+    }
+  }
+
+  function moveRank(companyId: string, direction: -1 | 1) {
+    setEditor((current) =>
+      moveParticipantRank(current, companyId, direction, companyCount),
+    );
+  }
+
+  function placeNext(companyId: string) {
+    setEditor((current) =>
+      placeParticipantNext(current, companyId, companyCount),
+    );
+  }
+
+  function startDrag(event: DragEvent<HTMLElement>, companyId: string) {
+    if (editingDisabled) {
+      event.preventDefault();
+      return;
+    }
+    draggedId.current = companyId;
+    setDraggingId(companyId);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", companyId);
+  }
+
+  function endDrag() {
+    draggedId.current = undefined;
+    setDraggingId(undefined);
+    setDragOverKey(undefined);
+  }
+
+  function allowDrop(event: DragEvent<HTMLElement>, key: string) {
+    if (editingDisabled) return;
+    if (
+      !draggedId.current &&
+      !Array.from(event.dataTransfer.types).includes("text/plain")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (dragOverKey !== key) setDragOverKey(key);
+  }
+
+  function dropOnRank(
+    event: DragEvent<HTMLElement>,
+    outcome: RankEditorOutcome,
+  ) {
+    event.preventDefault();
+    if (editingDisabled) return;
+    const companyId =
+      draggedId.current || event.dataTransfer.getData("text/plain");
+    endDrag();
+    if (companyId) assignRank(companyId, outcome);
+  }
+
+  function dropOnUnranked(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    if (editingDisabled) return;
+    const companyId =
+      draggedId.current || event.dataTransfer.getData("text/plain");
+    endDrag();
+    if (companyId) unassign(companyId);
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (missingLastPlaceChoice) return;
-    const form = new FormData(event.currentTarget);
-    const input = {
-      outcomes: party.companies.flatMap(({ id }): GameOutcome[] => {
-        const outcome = selections[id];
-        if (!outcome) return [];
-        if (outcome === "custom") {
-          return [
-            {
-              companyId: id,
-              outcome,
-              impactBps: Math.round(Number(form.get(id)) * 100),
-            },
-          ];
-        }
-        const entry: GameOutcome = { companyId: id, outcome };
-        if (
-          isRankOutcome(outcome) &&
-          party.marketRules.lastPlacePenalty &&
-          lastPlace[id]
-        ) {
-          entry.lastPlace = true;
-          const choice = lastPlaceChoices[id];
-          if (choice === "rank" || choice === "penalty") {
-            entry.lastPlaceChoice = choice;
-          }
-        }
-        return [entry];
-      }),
-      difficulty,
-    };
+    if (
+      missingLastPlaceChoice ||
+      invalidCustom ||
+      !hasAnyOutcome ||
+      editingDisabled
+    ) {
+      return;
+    }
     void run(async () => {
+      const input = {
+        outcomes: buildGameOutcomes(party.companies, editor, rules),
+        difficulty,
+      };
       const preview = await request<Preview>(`games/${game.id}/preview`, input);
       setPending({ preview, input, idempotencyKey: commandKey() });
     });
   }
 
+  function renderParticipant(company: PublicCompany) {
+    const outcome = editor.outcomes[company.id] ?? "";
+    const rank = isRankOutcome(outcome) ? outcome : undefined;
+    const rankPosition = rank ? rankNumber(rank) : undefined;
+    const last = Boolean(editor.lastPlace[company.id]);
+    const lastChoice = editor.lastPlaceChoices[company.id] ?? "";
+    const selected = selectedCompanyId === company.id;
+    const titleId = `rank-card-${company.id}`;
+    const impact = describeEditorImpact(
+      outcome,
+      last,
+      lastChoice,
+      rules,
+      difficulty,
+    );
+    return (
+      <li
+        key={company.id}
+        className={`rank-card${selected ? " rank-card-selected" : ""}${draggingId === company.id ? " rank-card-dragging" : ""}${rank ? " rank-card-ranked" : ""}`}
+        draggable={!editingDisabled}
+        onDragStart={(event) => startDrag(event, company.id)}
+        onDragEnd={endDrag}
+      >
+        <div className="rank-card-head">
+          <span
+            className="rank-drag-handle"
+            aria-hidden="true"
+            draggable={!editingDisabled}
+            onDragStart={(event) => startDrag(event, company.id)}
+            onDragEnd={endDrag}
+          >
+            ⠿
+          </span>
+          <button
+            type="button"
+            className="rank-card-select"
+            aria-pressed={selected}
+            aria-describedby={titleId}
+            disabled={editingDisabled}
+            onClick={() =>
+              setSelectedCompanyId((current) =>
+                current === company.id ? undefined : company.id,
+              )
+            }
+          >
+            {selected ? "Vald" : "Välj"}
+          </button>
+          <strong id={titleId} className="rank-card-name">
+            {company.name}
+          </strong>
+        </div>
+        <p className="rank-card-impact">{impact}</p>
+        <div className="rank-card-controls">
+          <select
+            className="rank-card-placement-select"
+            aria-label={company.name}
+            value={outcome}
+            onChange={(event) =>
+              changeOutcome(
+                company.id,
+                event.currentTarget.value as RankEditorOutcome | "",
+              )
+            }
+          >
+            <option value="">Ej placerad</option>
+            {outcomes.map((option) => (
+              <option key={option} value={option}>
+                {option === "custom" ? "Egen ändring" : impactLabels[option]}
+              </option>
+            ))}
+          </select>
+          <div className="rank-card-actions">
+            {rank ? (
+              <>
+                <button
+                  type="button"
+                  aria-describedby={titleId}
+                  disabled={editingDisabled || (rankPosition ?? 1) <= 1}
+                  onClick={() => moveRank(company.id, -1)}
+                >
+                  Upp
+                </button>
+                <button
+                  type="button"
+                  aria-describedby={titleId}
+                  disabled={
+                    editingDisabled ||
+                    (rankPosition ?? companyCount) >= companyCount
+                  }
+                  onClick={() => moveRank(company.id, 1)}
+                >
+                  Ner
+                </button>
+                <button
+                  type="button"
+                  aria-describedby={titleId}
+                  disabled={editingDisabled}
+                  onClick={() => unassign(company.id)}
+                >
+                  Ta bort
+                </button>
+              </>
+            ) : outcome === "" ? (
+              <button
+                type="button"
+                aria-describedby={titleId}
+                disabled={editingDisabled}
+                onClick={() => placeNext(company.id)}
+              >
+                Placera
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-describedby={titleId}
+                disabled={editingDisabled}
+                onClick={() => unassign(company.id)}
+              >
+                Ta bort
+              </button>
+            )}
+          </div>
+        </div>
+        {rank && rules.lastPlacePenalty && (
+          <div className="rank-card-last">
+            <label className="host-check">
+              <input
+                type="checkbox"
+                checked={last}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setEditor((current) =>
+                    setParticipantLastPlace(current, company.id, checked),
+                  );
+                }}
+              />{" "}
+              {company.name} var också sist
+            </label>
+            {last && (
+              <label>
+                Kursverkan för sistaplatsen i {company.name}
+                <select
+                  required
+                  value={lastChoice}
+                  aria-invalid={lastChoice === "" ? true : undefined}
+                  onChange={(event) => {
+                    const choice = event.currentTarget.value as
+                      LastPlaceChoice | "";
+                    setEditor((current) =>
+                      setParticipantLastPlaceChoice(
+                        current,
+                        company.id,
+                        choice,
+                      ),
+                    );
+                  }}
+                >
+                  <option value="" disabled>
+                    Välj kursverkan
+                  </option>
+                  <option value="rank">Placeringens kursverkan</option>
+                  <option value="penalty">Sistaplatsavdraget</option>
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+        {outcome === "custom" && (
+          <label>
+            Ändring för {company.name} (%)
+            <input
+              name={company.id}
+              type="number"
+              step="0.01"
+              min={rules.minImpactBps / 100}
+              max={rules.maxImpactBps / 100}
+              required
+              aria-invalid={
+                parseCustomImpactBps(editor.custom[company.id] ?? "", rules) ===
+                null
+                  ? true
+                  : undefined
+              }
+              value={editor.custom[company.id] ?? ""}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setEditor((current) =>
+                  setParticipantCustom(current, company.id, value),
+                );
+              }}
+            />
+          </label>
+        )}
+      </li>
+    );
+  }
+
   return (
     <details className="host-activity">
       <summary>{game.name}</summary>
-      <form className="lobby-form" onSubmit={submit}>
+      <form className="lobby-form host-rank-editor" onSubmit={submit}>
         <fieldset disabled={busy || Boolean(pending)}>
           <legend>
-            Välj resultat per bolag. Flera bolag kan dela en placering.
+            Placera deltagarna i resultatordning. Flera deltagare kan dela en
+            placering och vissa kan lämnas ej placerade.
           </legend>
           <label>
             Svårighetsgrad{" "}
@@ -879,115 +1191,133 @@ function GameResults({
               ))}
             </ul>
           </div>
-          <div className="host-grid">
-            {party.companies.map((company) => (
-              <div key={company.id}>
-                <label>
-                  {company.name}
-                  <select
-                    value={selections[company.id] ?? ""}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value as Outcome | "";
-                      setSelections((current) => ({
-                        ...current,
-                        [company.id]: value,
-                      }));
-                      if (!isRankOutcome(value)) {
-                        setLastPlace((current) => ({
-                          ...current,
-                          [company.id]: false,
-                        }));
-                        setLastPlaceChoices((current) => ({
-                          ...current,
-                          [company.id]: "",
-                        }));
-                      }
-                    }}
-                  >
-                    <option value="">Ingen ändring</option>
-                    {outcomes.map((outcome) => (
-                      <option key={outcome} value={outcome}>
-                        {outcome === "custom"
-                          ? "Egen ändring"
-                          : impactLabels[outcome]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {isRankOutcome(selections[company.id] ?? "") &&
-                  party.marketRules.lastPlacePenalty && (
-                    <>
-                      <label className="host-check">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(lastPlace[company.id])}
-                          onChange={(event) => {
-                            const checked = event.currentTarget.checked;
-                            setLastPlace((current) => ({
-                              ...current,
-                              [company.id]: checked,
-                            }));
-                            if (!checked) {
-                              setLastPlaceChoices((current) => ({
-                                ...current,
-                                [company.id]: "",
-                              }));
-                            }
-                          }}
-                        />{" "}
-                        {company.name} var också sist
-                      </label>
-                      {lastPlace[company.id] && (
-                        <label>
-                          Kursverkan för sistaplatsen i {company.name}
-                          <select
-                            required
-                            value={lastPlaceChoices[company.id] ?? ""}
-                            onChange={(event) =>
-                              setLastPlaceChoices((current) => ({
-                                ...current,
-                                [company.id]: event.currentTarget.value as
-                                  LastPlaceChoice | "",
-                              }))
-                            }
-                          >
-                            <option value="" disabled>
-                              Välj kursverkan
-                            </option>
-                            <option value="rank">
-                              Placeringens kursverkan
-                            </option>
-                            <option value="penalty">Sistaplatsavdraget</option>
-                          </select>
-                        </label>
+          {selectedCompanyId && (
+            <p className="host-selection-banner" role="status">
+              Vald:{" "}
+              {party.companies.find(({ id }) => id === selectedCompanyId)?.name}
+              . Tryck på "Placera här" vid en placering eller ändra placeringen
+              i listan.{" "}
+              <button
+                type="button"
+                disabled={editingDisabled}
+                onClick={() => setSelectedCompanyId(undefined)}
+              >
+                Avmarkera
+              </button>
+            </p>
+          )}
+          <div className="rank-board">
+            {availableRanks.map((outcome) => {
+              const rank = rankNumber(outcome);
+              const row = exampleByOutcome.get(outcome);
+              const companies = rankedByOutcome.get(outcome) ?? [];
+              const key = `rank:${outcome}`;
+              const impactText = row
+                ? `${formatActivityPercent(row.configuredImpactBps)}${
+                    row.effectiveImpactBps !== row.configuredImpactBps
+                      ? ` → ${formatActivityPercent(row.effectiveImpactBps)}`
+                      : ""
+                  } · ${difficultyLabels[difficulty]}`
+                : "";
+              const canPlaceSelected =
+                selectedCompanyId !== undefined &&
+                editor.outcomes[selectedCompanyId] !== outcome;
+              return (
+                <section
+                  key={outcome}
+                  className={`rank-slot${dragOverKey === key ? " rank-drop-target-active" : ""}${companies.length > 1 ? " rank-slot-tied" : ""}`}
+                  aria-label={`Placering ${rank}: ${rankingLabels[outcome]}`}
+                  onDragOver={(event) => allowDrop(event, key)}
+                  onDrop={(event) => dropOnRank(event, outcome)}
+                >
+                  <div className="rank-slot-head">
+                    <div>
+                      <strong>
+                        {rank}. {rankingLabels[outcome]}
+                      </strong>{" "}
+                      <span className="rank-slot-impact">{impactText}</span>
+                      {companies.length > 1 && (
+                        <span className="rank-tie-badge">
+                          Delad placering · {companies.length}
+                        </span>
                       )}
-                    </>
+                    </div>
+                    {canPlaceSelected && (
+                      <button
+                        type="button"
+                        disabled={editingDisabled}
+                        aria-label={`Placera här – ${rankingLabels[outcome]}`}
+                        onClick={() => {
+                          const companyId = selectedCompanyId;
+                          if (companyId) assignRank(companyId, outcome);
+                        }}
+                      >
+                        Placera här
+                      </button>
+                    )}
+                  </div>
+                  {companies.length > 0 && (
+                    <ul className="rank-cards">
+                      {companies.map(renderParticipant)}
+                    </ul>
                   )}
-                {selections[company.id] === "custom" && (
-                  <label>
-                    Ändring för {company.name} (%)
-                    <input
-                      name={company.id}
-                      type="number"
-                      step="0.01"
-                      min={party.marketRules.minImpactBps / 100}
-                      max={party.marketRules.maxImpactBps / 100}
-                      required
-                    />
-                  </label>
-                )}
-              </div>
-            ))}
+                </section>
+              );
+            })}
           </div>
+          {otherCompanies.length > 0 && (
+            <section className="rank-pool" aria-label="Övriga resultat">
+              <h3>Övriga resultat</h3>
+              <p className="host-hint">
+                Personligt rekord, duellvinst, sistaplatsavdrag eller egen exakt
+                ändring.
+              </p>
+              <ul className="rank-cards">
+                {otherCompanies.map(renderParticipant)}
+              </ul>
+            </section>
+          )}
+          <section
+            className={`rank-pool${dragOverKey === "pool" ? " rank-drop-target-active" : ""}`}
+            aria-label="Ej placerade deltagare"
+            onDragOver={(event) => allowDrop(event, "pool")}
+            onDrop={dropOnUnranked}
+          >
+            <h3>Ej placerade</h3>
+            <p className="host-hint">
+              Deltagare här påverkar ingen kurs. Dra hit en deltagare eller välj
+              "Ta bort" för att ta bort en placering.
+            </p>
+            {unrankedCompanies.length > 0 ? (
+              <ul className="rank-cards">
+                {unrankedCompanies.map(renderParticipant)}
+              </ul>
+            ) : (
+              <p className="rank-slot-empty">Alla deltagare är placerade.</p>
+            )}
+          </section>
         </fieldset>
+        {!pending && missingLastPlaceChoice && (
+          <p className="host-hint" role="alert">
+            Välj kursverkan för sistaplatsen innan du förhandsgranskar.
+          </p>
+        )}
+        {!pending && invalidCustom && (
+          <p className="host-hint" role="alert">
+            Ange en giltig egen ändring inom {rules.minImpactBps / 100} % till{" "}
+            {rules.maxImpactBps / 100} %.
+          </p>
+        )}
         {!pending && (
           <button
             type="submit"
+            className="host-rank-submit"
             disabled={
               !enabled ||
               busy ||
               missingLastPlaceChoice ||
-              !Object.values(selections).some(Boolean)
+              invalidCustom ||
+              !hasAnyOutcome
             }
           >
             Förhandsgranska resultat
@@ -998,6 +1328,11 @@ function GameResults({
         <div className="host-confirm">
           <h3>Förhandsgranskade kurser</h3>
           <p>Svårighetsgrad: {difficultyLabels[pending.input.difficulty]}</p>
+          {stalePreview && (
+            <output>
+              Börsläget har ändrats. Ändra resultat och förhandsgranska igen.
+            </output>
+          )}
           <PriceChanges
             companies={party.companies}
             changes={pending.preview.changes}
@@ -1005,7 +1340,7 @@ function GameResults({
           <div className="lobby-actions">
             <button
               type="button"
-              disabled={!enabled || busy}
+              disabled={!enabled || busy || stalePreview}
               onClick={() =>
                 void run(async () => {
                   await request(`games/${game.id}/settle`, {

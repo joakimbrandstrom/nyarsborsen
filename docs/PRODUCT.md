@@ -83,9 +83,14 @@ or ending the game keeps the final award ceremony intact.
   states explicitly that custom percentages ignore difficulty. There is no
   automatic stacking: the host previews every effective effect before confirming
   the settlement, showing the selected placement, company and CEO, base impact,
-  scaled effect and old/new stock quote. The result form shows each configured
-  percentage with an example of its price effect, and after confirmation the
-  public activity news shows the recorded placements and impacts.
+  scaled effect and old/new stock quote. The host result form is a compact
+  ranked-results editor for up to ten participants, with drag-and-drop ordering
+  plus accessible tap and keyboard alternatives. The host can move participants
+  between ranks, leave some unranked, explicitly share a placement, remove or
+  correct assignments and never has last place inferred. Each rank displays its
+  configured and scaled impact inline, and the editor shows each configured
+  percentage with an example of its price effect. After confirmation the public
+  activity news shows the recorded placements and impacts.
 - Calculate percentage changes sequentially on current price, using integer
   minor currency units, round half-up to the nearest minor unit. Default
   positive price floor is 1.00 virtual SEK. Event bounds and rules are
@@ -134,8 +139,8 @@ or ending the game keeps the final award ceremony intact.
    halt trading. The host records explicit placements from 1st to 10th for the
    applicable participants, chooses the activity difficulty on the fly,
    previews the selected placements, companies/CEOs, base impacts, scaled
-   effects and old/new quotes, and confirms all changes atomically while
-   trading remains halted throughout. After confirming the results the
+   effects and old/new quotes in one consolidated confirmation, and confirms
+   all changes atomically while trading remains halted throughout. After confirming the results the
    public activity news lists the recorded placements and impacts, and the
    host closes the activity (or cancels it explicitly) to release the activity
    halt and reopen trading only if it was open before the activity and no

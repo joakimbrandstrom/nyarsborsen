@@ -71,6 +71,12 @@ changes and history together under a single writer transaction while the
 market is halted. Corrections can reference a prior market event and follow
 the same preview and confirmation protocol. The market can reopen after settlement.
 
+The host result editor consumes the existing preview and settlement endpoints
+without changing their validation or market rules. It groups participants by
+explicit rank, supports partial rankings, shared placements, unranked
+participants and corrections before a single preview/confirmation, and keeps
+custom exact impacts and last-place choices explicit per participant.
+
 Schema migration 13 rebuilds `game_results` to allow `third` through `tenth`
 and stores each new row's effective `impact_bps`, `last_place` flag and
 `last_place_choice` (`rank` or `penalty`) while preserving historical rows with

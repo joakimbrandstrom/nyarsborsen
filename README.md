@@ -171,6 +171,17 @@ a cancelled or closed activity returns to trading, and a closed market shows
 the final award ceremony instead of stale activity results. The lobby,
 ten-company trading layout and final ceremony are unchanged.
 
+The host result editor presents a compact ranked board for up to ten
+participants. Cards can be dragged to rank slots or moved with accessible
+tap/button alternatives and placement selectors on phones and keyboards.
+Participants may stay unranked, several may share a placement with an explicit
+tied-placement badge, and assignments can be removed or corrected before
+confirmation. Each rank shows its configured and difficulty-scaled impact
+inline; custom exact percentages and the explicit last-place choice remain
+available. Preview and confirmation stay a single consolidated step for all
+effective price changes, and settlement keeps the activity halt in place until
+the host closes the activity.
+
 ## Optional market events
 
 Optional market events are disabled by default and can be enabled per party in
