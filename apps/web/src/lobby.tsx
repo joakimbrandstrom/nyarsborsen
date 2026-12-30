@@ -289,6 +289,12 @@ const marketLabels: Record<PublicParty["state"], string> = {
   archived: "Börsen är arkiverad",
 };
 
+function marketLabelFor(party: PublicParty): string {
+  return party.marketStatus?.activityHalt && party.marketStatus.activeActivity
+    ? "Handel pausad – aktivitet pågår"
+    : marketLabels[party.state];
+}
+
 const quoteFormatter = new Intl.NumberFormat("sv-SE", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -447,7 +453,7 @@ export function HostLobby() {
         <JoinDetails party={party} />
         <a href={tvUrl.toString()}>Öppna sällskapets börstavla</a>
         <ConnectionStatus phase={live.phase} error={live.error} />
-        <p>{marketLabels[party.state]}</p>
+        <p>{marketLabelFor(party)}</p>
         <section className="lobby-panel">
           <h2>Deltagare</h2>
           <p>
@@ -685,7 +691,7 @@ export function PlayerLobby() {
         {live.snapshot && (
           <PlayerAlerts
             snapshot={live.snapshot}
-            marketLabel={marketLabels[data.party.state]}
+            marketLabel={marketLabelFor(live.snapshot.party)}
           />
         )}
         {live.snapshot && (
@@ -711,7 +717,7 @@ export function PlayerLobby() {
             {data.player.name} · {data.player.company.name}
           </p>
           <p>Kurs {showQuote(data.player.company.quote)}</p>
-          {!live.snapshot && <p>{marketLabels[data.party.state]}</p>}
+          {!live.snapshot && <p>{marketLabelFor(data.party)}</p>}
           <ConnectionStatus phase={live.phase} error={live.error} />
         </section>
         {live.snapshot && (

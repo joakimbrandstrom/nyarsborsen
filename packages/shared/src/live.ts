@@ -4,8 +4,10 @@ import type {
   RevealedMission,
 } from "./missions.js";
 import type {
+  ActiveActivitySummary,
   LobbyHost,
   LobbyPlayer,
+  MarketStatusSummary,
   PublicCompany,
   PublicParty,
 } from "./lobby.js";
@@ -172,12 +174,18 @@ export interface GameSummary {
   id: string;
   name: string;
   state: "announced" | "settled" | "cancelled";
+  activityState: "announced" | "active" | "settled" | "closed" | "cancelled";
   createdAt: string;
+  startedAt: string | null;
   settledAt: string | null;
+  closedAt: string | null;
+  cancelledAt: string | null;
 }
 
 export interface PublicSnapshot {
   party: PublicParty;
+  marketStatus: MarketStatusSummary;
+  activeActivity: ActiveActivitySummary | null;
   news: MarketNews[];
   history: MarketHistory[];
   tradeTotals: CompanyTradeTotals[];

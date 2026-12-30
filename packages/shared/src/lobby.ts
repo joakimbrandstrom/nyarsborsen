@@ -11,16 +11,37 @@ export interface PublicCompany {
   quoteRevision: number;
 }
 
+export type PublicPartyState =
+  "lobby" | "open" | "halted" | "closed" | "archived";
+
+export interface ActiveActivitySummary {
+  id: string;
+  name: string;
+  startedAt: string;
+  resultState: "announced" | "settled" | "cancelled";
+}
+
+export interface MarketStatusSummary {
+  state: PublicPartyState;
+  tradingOpen: boolean;
+  manualHalt: boolean;
+  activityHalt: boolean;
+  canReopen: boolean;
+  activeActivity: ActiveActivitySummary | null;
+}
+
 export interface PublicParty {
   id: string;
   name: string;
-  state: "lobby" | "open" | "halted" | "closed" | "archived";
+  /** Effective public market state, including an active activity halt. */
+  state: PublicPartyState;
   rosterLocked: boolean;
   revision: number;
   joinCode: string;
   joinUrl: string;
   marketRules: MarketRules;
   companies: PublicCompany[];
+  marketStatus: MarketStatusSummary;
 }
 
 export interface LobbyPlayer {

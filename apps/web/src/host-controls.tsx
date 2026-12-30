@@ -116,6 +116,10 @@ function StatusControl({
     reason?: string;
   }>();
   const next = party.state === "open" ? "halted" : "open";
+  const activityHalt =
+    party.marketStatus?.activityHalt === true
+      ? party.marketStatus.activeActivity
+      : null;
   const label =
     party.state === "lobby"
       ? "Öppna handeln"
@@ -146,7 +150,9 @@ function StatusControl({
               ? "När handeln öppnar låses deltagarlistan och börsreglerna."
               : pending.state === "halted"
                 ? "Spelarna kan inte handla medan börsen är pausad."
-                : "Spelarna kan handla till de aktuella kurserna."}
+                : activityHalt
+                  ? `Handeln kan inte öppnas medan aktiviteten "${activityHalt.name}" pågår. Avsluta eller avbryt aktiviteten först.`
+                  : "Spelarna kan handla till de aktuella kurserna."}
           </p>
           <div className="lobby-actions">
             <button
@@ -196,6 +202,12 @@ function StatusControl({
       )}
       {party.state === "lobby" && snapshot.participants.length === 0 && (
         <p>Minst en deltagare behöver gå med.</p>
+      )}
+      {activityHalt && (
+        <p>
+          Handel pausad – aktivitet pågår: {activityHalt.name}. Avsluta eller
+          avbryt aktiviteten för att kunna öppna handeln igen.
+        </p>
       )}
       {feedback}
     </ControlPanel>
@@ -732,6 +744,7 @@ function ActivityControl(props: HostControlProps) {
     name: string;
     idempotencyKey: string;
   }>();
+  const actionKeys = useRef<Record<string, string>>({});
   const active = party.state !== "closed" && party.state !== "archived";
 
   function create(event: FormEvent<HTMLFormElement>) {
@@ -749,6 +762,35 @@ function ActivityControl(props: HostControlProps) {
     }, "Aktiviteten lades till.");
   }
 
+  function runAction(
+    game: GameSummary,
+    action: "start" | "close" | "cancel",
+    success: string,
+  ) {
+    const path = `games/${encodeURIComponent(game.id)}/${action}`;
+    const key = actionKeys.current[path] ?? commandKey();
+    actionKeys.current[path] = key;
+    void run(async () => {
+      await request(path, { idempotencyKey: key });
+      delete actionKeys.current[path];
+      refresh();
+    }, success);
+  }
+
+  function statusText(game: GameSummary) {
+    if (game.state === "cancelled") return "Inställd";
+    if (game.activityState === "closed") {
+      return game.state === "settled" ? "Fastställd · Avslutad" : "Avslutad";
+    }
+    if (game.activityState === "active") {
+      return game.state === "settled"
+        ? "Fastställd · Aktivitet pågår"
+        : "Aktivitet pågår";
+    }
+    if (game.state === "settled") return "Fastställd";
+    return "Väntar på resultat";
+  }
+
   return (
     <ControlPanel title="Aktiviteter">
       {active && (
@@ -764,25 +806,81 @@ function ActivityControl(props: HostControlProps) {
       )}
       {feedback}
       <div className="host-activities">
-        {games.map((game) =>
-          game.state === "announced" && party.state === "halted" ? (
-            <GameResults key={game.id} game={game} {...props} />
-          ) : (
-            <p key={game.id}>
-              <strong>{game.name}</strong> ·{" "}
-              {game.state === "settled"
-                ? "Fastställd"
-                : game.state === "cancelled"
-                  ? "Inställd"
-                  : "Väntar på resultat"}
-            </p>
-          ),
-        )}
+        {games.map((game) => {
+          const showResults =
+            game.state === "announced" && party.state === "halted";
+          const canStart =
+            active &&
+            !snapshot.activeActivity &&
+            game.activityState === "announced" &&
+            (party.state === "open" || party.state === "halted");
+          const canClose =
+            active &&
+            game.activityState === "active" &&
+            game.state === "settled";
+          const canCancel =
+            active &&
+            game.state === "announced" &&
+            game.activityState !== "cancelled";
+          return (
+            <div key={game.id} className="host-activity-entry">
+              {showResults ? (
+                <GameResults game={game} {...props} />
+              ) : (
+                <p>
+                  <strong>{game.name}</strong> · {statusText(game)}
+                </p>
+              )}
+              <div className="lobby-actions">
+                {canStart && (
+                  <button
+                    type="button"
+                    disabled={!enabled || busy}
+                    onClick={() =>
+                      runAction(
+                        game,
+                        "start",
+                        "Aktiviteten startade och handeln pausades.",
+                      )
+                    }
+                  >
+                    Starta aktivitet
+                  </button>
+                )}
+                {canClose && (
+                  <button
+                    type="button"
+                    disabled={!enabled || busy}
+                    onClick={() =>
+                      runAction(game, "close", "Aktiviteten avslutades.")
+                    }
+                  >
+                    Avsluta aktivitet
+                  </button>
+                )}
+                {canCancel && (
+                  <button
+                    type="button"
+                    disabled={!enabled || busy}
+                    onClick={() =>
+                      runAction(game, "cancel", "Aktiviteten ställdes in.")
+                    }
+                  >
+                    Avbryt aktivitet
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
       {active &&
         party.state !== "halted" &&
         games.some(({ state }) => state === "announced") && (
-          <p>Pausa handeln innan du registrerar resultat.</p>
+          <p>
+            Starta en aktivitet eller pausa handeln innan du registrerar
+            resultat.
+          </p>
         )}
     </ControlPanel>
   );

@@ -10,6 +10,7 @@ import { transaction } from "../db/database.js";
 import { createRepository } from "../db/repository.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields } from "../lobby/validation.js";
+import { readEffectiveMarketState } from "../market/market-state.js";
 
 const maxAmount = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -184,11 +185,17 @@ export function executeTrade(
     if (replay) return replay;
 
     const scoped = createRepository(db).forParty(partyId);
-    if (scoped.getParty()?.state !== "open") {
+    const party = scoped.getParty();
+    const market = party
+      ? readEffectiveMarketState(db, partyId, party.state)
+      : undefined;
+    if (!market?.tradingOpen) {
       throw new LobbyError(
         409,
         "market_not_open",
-        "Handeln är stängd eller pausad.",
+        market?.activityHalt
+          ? "Handel pausad – aktivitet pågår."
+          : "Handeln är stängd eller pausad.",
       );
     }
     const company = scoped.getCompany(request.companyId);

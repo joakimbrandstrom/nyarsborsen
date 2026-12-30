@@ -3,13 +3,11 @@ import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
 import { applyQuoteEventInTransaction, previewQuoteChanges } from "./events.js";
+import { readPartyMarketState } from "./market-state.js";
 import { requireMarketKey } from "./status.js";
 
 function requireHalt(db: DatabaseSync, partyId: string): void {
-  if (
-    db.prepare("SELECT state FROM parties WHERE id = ?").get(partyId)?.state !==
-    "halted"
-  ) {
+  if (readPartyMarketState(db, partyId)?.state !== "halted") {
     throw new LobbyError(
       409,
       "market_not_halted",
