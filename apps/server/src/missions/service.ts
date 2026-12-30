@@ -5,11 +5,11 @@ import type {
 import { randomInt, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
+import { readPartySettings, resolveMissionCatalog } from "../content/store.js";
 import { LobbyError } from "../lobby/errors.js";
 import { applyQuoteEventInTransaction } from "../market/events.js";
 import { withMarketErrors } from "../market/http-errors.js";
 import { readMarketRules } from "../market/rules.js";
-import { missionCatalog } from "./catalog.js";
 
 type MissionRecord = Omit<PlayerMission, "revealed"> & {
   participantId: string;
@@ -55,7 +55,7 @@ function invalidTransition() {
 
 export function createMissions(db: DatabaseSync) {
   const party = db.prepare(
-    "SELECT state, rules_json AS rules FROM parties WHERE id = ?",
+    "SELECT state, rules_json AS rules, settings_json AS settingsJson FROM parties WHERE id = ?",
   );
   const company = db.prepare(
     "SELECT id FROM companies WHERE party_id = ? AND owner_id = ?",
@@ -93,7 +93,7 @@ export function createMissions(db: DatabaseSync) {
 
   function requireMutableParty(partyId: string) {
     const current = party.get(partyId) as
-      { state: string; rules: string } | undefined;
+      { state: string; rules: string; settingsJson: string } | undefined;
     if (!current)
       throw new LobbyError(404, "party_not_found", "Sällskapet finns inte.");
     if (current.state === "closed" || current.state === "archived") {
@@ -106,15 +106,19 @@ export function createMissions(db: DatabaseSync) {
     return current;
   }
 
+  function catalogFor(settingsJson: string) {
+    return resolveMissionCatalog(db, readPartySettings(settingsJson));
+  }
+
   function assignNew(
     partyId: string,
     participantId: string,
     previousTemplateId: unknown,
+    catalog: ReturnType<typeof catalogFor>,
   ) {
-    const choices = missionCatalog.filter(
-      ({ id }) => id !== previousTemplateId,
-    );
-    const template = choices[randomInt(choices.length)];
+    const choices = catalog.filter(({ id }) => id !== previousTemplateId);
+    const pool = choices.length > 0 ? choices : catalog;
+    const template = pool[randomInt(pool.length)];
     if (!template) throw new Error("Missing mission template");
     const id = randomUUID();
     insert.run(
@@ -134,13 +138,18 @@ export function createMissions(db: DatabaseSync) {
   return {
     assign(partyId: string, participantId: string): PlayerMission {
       return transaction(db, () => {
-        const current = activeMission.get(partyId, participantId) as
+        const active = activeMission.get(partyId, participantId) as
           MissionRecord | undefined;
-        if (current) return projectMission(current);
+        if (active) return projectMission(active);
 
-        requireMutableParty(partyId);
+        const current = requireMutableParty(partyId);
         const previous = latestTemplate.get(partyId, participantId)?.templateId;
-        const mission = assignNew(partyId, participantId, previous);
+        const mission = assignNew(
+          partyId,
+          participantId,
+          previous,
+          catalogFor(current.settingsJson),
+        );
         advanceRevision.run(partyId);
         return projectMission(mission);
       });
@@ -163,7 +172,7 @@ export function createMissions(db: DatabaseSync) {
         );
         if (mission.state === state) return projectMission(mission);
 
-        requireMutableParty(partyId);
+        const current = requireMutableParty(partyId);
         if (!isActive(mission.state)) throw invalidTransition();
         changePlayerState.run(
           state,
@@ -171,8 +180,14 @@ export function createMissions(db: DatabaseSync) {
           partyId,
           mission.id,
         );
-        if (action === "swap")
-          assignNew(partyId, participantId, mission.templateId);
+        if (action === "swap") {
+          assignNew(
+            partyId,
+            participantId,
+            mission.templateId,
+            catalogFor(current.settingsJson),
+          );
+        }
         advanceRevision.run(partyId);
         return projectMission(
           requireMission(

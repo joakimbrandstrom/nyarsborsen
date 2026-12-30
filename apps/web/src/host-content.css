@@ -1,0 +1,52 @@
+.host-content-panel {
+  width: min(100%, 46rem);
+}
+
+.host-content-panel h3 {
+  margin: 1.35rem 0 0.6rem;
+}
+
+.host-content-panel .host-mission-edit {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.4fr) minmax(12rem, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.host-content-panel .host-mission-edit button {
+  min-height: 2.6rem;
+}
+
+.host-content-panel textarea {
+  font: inherit;
+  color: inherit;
+  background: #101725;
+  border: 1px solid #8e8879;
+  border-radius: 0.35rem;
+  padding: 0.6rem;
+  resize: vertical;
+}
+
+.host-content-panel select {
+  font: inherit;
+  color: inherit;
+  background: #101725;
+  border: 1px solid #8e8879;
+  border-radius: 0.35rem;
+  padding: 0.6rem;
+}
+
+.host-import-preview {
+  overflow-x: auto;
+  padding: 0.75rem;
+  border: 1px solid #625c52;
+  border-radius: 0.35rem;
+  background: #101725;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 520px) {
+  .host-content-panel .host-mission-edit {
+    grid-template-columns: 1fr;
+  }
+}

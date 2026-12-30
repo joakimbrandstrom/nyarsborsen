@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import fastifyStatic from "@fastify/static";
 import { appRoutes, type HealthResponse } from "@nyarsborsen/shared";
 import Fastify from "fastify";
+import { registerContentRoutes } from "./content/routes.js";
 import { registerGracefulShutdown } from "./graceful-shutdown.js";
 import { defaultRateLimits, type RateLimitConfig } from "./lobby/rate-limit.js";
 import { registerLobbyRoutes } from "./lobby/routes.js";
@@ -32,6 +33,10 @@ export function createApp(
       async (scope) =>
         registerLobbyRoutes(scope, database, lobbyConfig, rateLimitConfig),
       { prefix: "/api/parties" },
+    );
+    app.register(
+      async (scope) => registerContentRoutes(scope, database, rateLimitConfig),
+      { prefix: "/api/content" },
     );
   }
 

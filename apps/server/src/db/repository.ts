@@ -9,6 +9,9 @@ export type PartyRecord = {
   state: PartyState;
   rosterLocked: boolean;
   rulesJson: string;
+  settingsJson: string;
+  templateId: string | null;
+  templateVersion: number | null;
   publicBaseUrl: string | null;
   revision: number;
   createdAt: string;
@@ -61,7 +64,9 @@ function toPartyRecord(row: PartyRow | undefined): PartyRecord | undefined {
 export function createRepository(db: DatabaseSync): Repository {
   const partyFields = `
     id, join_code AS joinCode, name, state, roster_locked AS rosterLocked,
-    rules_json AS rulesJson, public_base_url AS publicBaseUrl, revision,
+    rules_json AS rulesJson, settings_json AS settingsJson,
+    template_id AS templateId, template_version AS templateVersion,
+    public_base_url AS publicBaseUrl, revision,
     created_at AS createdAt, closed_at AS closedAt
   `;
   const participantFields = "id, name, joined_at AS joinedAt";

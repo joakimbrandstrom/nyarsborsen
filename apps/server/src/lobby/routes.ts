@@ -1,6 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import { toBuffer } from "qrcode";
+import {
+  applyTemplateToParty,
+  requireTemplateVersion,
+  writePartySettings,
+} from "../content/store.js";
 import { registerRevisionStream } from "../live/revisions.js";
 import { registerSnapshotRoutes } from "../live/snapshot-routes.js";
 import { registerMarketRoutes } from "../market/routes.js";
@@ -77,7 +82,16 @@ export function registerLobbyRoutes(
       body.publicBaseUrl === undefined || body.publicBaseUrl === ""
         ? defaultBaseUrl
         : requirePublicBaseUrl(body.publicBaseUrl);
-    const { party, scoped, token } = lobby.createParty(name, publicBaseUrl);
+    const hasTemplate =
+      body.templateId !== undefined || body.templateVersion !== undefined;
+    const template = hasTemplate
+      ? requireTemplateVersion(db, body.templateId, body.templateVersion)
+      : undefined;
+    const { party, scoped, token } = lobby.createParty(
+      name,
+      publicBaseUrl,
+      template,
+    );
     return reply.code(201).send({ ...lobby.projectHost(party, scoped), token });
   });
 
@@ -188,5 +202,40 @@ export function registerLobbyRoutes(
 
     const { party, scoped } = lobby.setRoster(partyId, locked);
     return lobby.projectHost(party, scoped);
+  });
+
+  app.post<{ Params: PartyParams }>("/:partyId/settings", (request) => {
+    const { partyId } = request.params;
+    requireRoleSession(scope(partyId), request.headers.authorization, "host");
+    try {
+      writePartySettings(db, partyId, request.body);
+    } catch (error) {
+      if (error instanceof RangeError) {
+        throw new LobbyError(
+          400,
+          "invalid_settings",
+          "Kontrollera valda uppdragspaket.",
+        );
+      }
+      throw error;
+    }
+    const scoped = scope(partyId);
+    return lobby.projectHost(lobby.requireParty(scoped.getParty()), scoped);
+  });
+
+  app.post<{ Params: PartyParams }>("/:partyId/apply-template", (request) => {
+    const { partyId } = request.params;
+    requireRoleSession(scope(partyId), request.headers.authorization, "host");
+    const { templateId, templateVersion } = requireFields(request.body);
+    try {
+      applyTemplateToParty(db, partyId, templateId, templateVersion);
+    } catch (error) {
+      if (error instanceof RangeError) {
+        throw new LobbyError(400, "invalid_template", "Mallen är ogiltig.");
+      }
+      throw error;
+    }
+    const scoped = scope(partyId);
+    return lobby.projectHost(lobby.requireParty(scoped.getParty()), scoped);
   });
 }

@@ -107,10 +107,30 @@ another database file. Relative paths resolve from the repository root. The
 server creates the parent directory and applies migrations before accepting
 requests.
 
+## Party templates and mission packs
+
+In the authenticated host view, "Mallar och uppdrag" lets the host save
+versioned Swedish mission packs and party templates, preview rules and mission
+content, import or export JSON, and choose which mission packs a party uses
+before the market opens. A template can be selected when creating a party or
+applied while the party is still in the lobby. Opening the market locks rules
+and party settings; applying a template or changing settings afterwards is
+rejected and leaves the active market unchanged.
+
+The reusable fixture pack at `fixtures/mission-packs/klassisk-sv.json` contains
+only Swedish mission ids and text, with no participant, session or party data.
+It can be imported through the host view for rehearsal. Reusable content is
+stored in its own immutable version tables, separate from party, session and
+game history. The reusable content catalog and export endpoints
+(`/api/content/...`) are public read-only content with no participant, session,
+party or game data. Writes, previews and imports require an authenticated host
+session, and `HOST_SECRET` is required to create parties and host sessions; the
+library is writable only by the trusted party host.
+
 ## Optional market events
 
-Optional market events are disabled by default and can be enabled per template
-in the host rule panel before opening the market. Supported templates are
+Optional market events are disabled by default and can be enabled per party in
+the host rule panel before opening the market. Supported templates are
 private insider activity categories, a 30-second press conference timer, and
 voluntary duel or alliance events with host impact preview, skip, cancel and
 settlement. Everything is fictional, voluntary and works without alcohol;

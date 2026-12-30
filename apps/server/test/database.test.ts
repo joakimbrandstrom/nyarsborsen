@@ -38,7 +38,7 @@ it("migrates a new file, persists changes, and safely reopens the current schema
   }
 });
 
-it("preserves v6 ledger data and enforces dividend ledger invariants after the stacked migrations to v8", () => {
+it("preserves v6 ledger data and enforces dividend ledger invariants after the stacked migrations to v9", () => {
   const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-migration-"));
   const path = join(directory, "party.sqlite");
   const time = "2026-12-31T18:00:00.000Z";

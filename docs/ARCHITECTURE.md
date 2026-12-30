@@ -180,6 +180,39 @@ React, not inserted as HTML. Request credentials and bodies must not be logged.
 The default Fastify setup does not enable request logging, and the server's
 operational logs contain no host secret or session token.
 
+## Party templates and reusable mission packs
+
+Reusable content is stored separately from party and participant records.
+Schema migration 9 adds the versioned template and mission-pack tables plus
+per-party settings and template references. Versioned mission pack rows hold
+only a stable pack id, version, Swedish name
+and mission ids/content; versioned party template rows hold only rules,
+per-party mission-pack settings and the embedded pack versions they reference.
+Version rows are immutable and stored data rejects unexpected fields, client
+or participant identifiers, mission states and private session data. Import,
+export and preview validate the same strict contracts as editing; invalid event
+bounds, mismatched pack references, malformed JSON and conflicting versions are
+rejected before any write.
+
+The server ships a Swedish built-in mission pack as the default for existing
+parties; a copy is available in `fixtures/mission-packs/klassisk-sv.json` for
+import/export rehearsal. Existing parties with empty settings keep using the
+built-in pack and are not rewritten by migration. A party may select mission
+packs in the lobby; new mission assignments draw from the selected immutable
+pack versions, while already assigned missions keep their stored content.
+
+A template can initialize a new party atomically or be applied to a party still
+in the lobby, updating starting quotes, starting cash and revision together.
+Opening the market locks both rules and party settings, and the database
+triggers reject later template application or settings changes. Creating or
+editing reusable content never touches existing parties, archives, sessions or
+personal game data. The reusable content catalog and export endpoints are
+public read-only content with no participant, session, party or game data.
+Writes, previews and imports require an authenticated host session, and the
+configured `HOST_SECRET` is required to create parties and host sessions. The
+reusable content library is global across parties and writable only by the
+trusted party host.
+
 ## Private missions
 
 The server ships a fixed Swedish mission catalog and assigns a random task
