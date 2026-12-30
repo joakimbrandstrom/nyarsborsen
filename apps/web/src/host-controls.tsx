@@ -35,7 +35,7 @@ import { HostOptionalEvents } from "./host-optional-events.js";
 import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
 import { formString } from "./form-value.js";
 import { CompanySelect } from "./company-select.js";
-import { commandKey } from "./use-command.js";
+import { commandKey, useCommand } from "./use-command.js";
 import {
   eventTime,
   formatMinor,
@@ -52,37 +52,12 @@ type Outcome =
 type GameOutcome = { companyId: string; outcome: Outcome; impactBps?: number };
 
 function useHostCommand() {
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error: boolean }>();
-
-  async function run(action: () => Promise<void>, success?: string) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setMessage(undefined);
-    try {
-      await action();
-      if (success) setMessage({ text: success, error: false });
-    } catch (error) {
-      setMessage({
-        error: true,
-        text:
-          error instanceof Error
-            ? error.message
-            : "Åtgärden kunde inte genomföras.",
-      });
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
-
+  const { busy, feedback, runAction } = useCommand();
   return {
     busy,
-    run,
-    feedback: message && (
-      <p role={message.error ? "alert" : "status"}>{message.text}</p>
+    run: runAction,
+    feedback: feedback && (
+      <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>
     ),
   };
 }
