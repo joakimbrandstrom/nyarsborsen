@@ -107,67 +107,70 @@ export function createSnapshotReader(
   `);
   tradeRows.setReadBigInts(true);
 
-  function readNews(partyId: string): MarketNews[] {
+  function readMarketNews(partyId: string): Map<string, MarketNews> {
     const news = new Map<string, MarketNews>();
     for (const row of newsRows.all(partyId, newsLimit) as NewsRow[]) {
-      const {
-        id,
-        revision,
-        kind,
-        reason,
-        createdAt,
-        optionalEventId,
-        companyId,
-        beforeQuote,
-        quote,
-      } = row;
-      const item = news.get(id) ?? {
-        id,
-        revision,
-        kind,
-        reason,
-        createdAt,
-        ...(optionalEventId === null ? {} : { optionalEventId }),
+      const item = news.get(row.id) ?? {
+        id: row.id,
+        revision: row.revision,
+        kind: row.kind,
+        reason: row.reason,
+        createdAt: row.createdAt,
+        ...(row.optionalEventId === null
+          ? {}
+          : { optionalEventId: row.optionalEventId }),
         changes: [],
       };
-      if (companyId !== null && beforeQuote !== null && quote !== null) {
-        item.changes.push({ companyId, beforeQuote, quote });
+      if (
+        row.companyId !== null &&
+        row.beforeQuote !== null &&
+        row.quote !== null
+      ) {
+        item.changes.push({
+          companyId: row.companyId,
+          beforeQuote: row.beforeQuote,
+          quote: row.quote,
+        });
       }
-      news.set(id, item);
+      news.set(row.id, item);
     }
-
     for (const row of dividendNewsRows.all(
       partyId,
       newsLimit,
     ) as unknown as Omit<MarketNews, "kind" | "changes">[]) {
       news.set(row.id, { ...row, kind: "dividend", changes: [] });
     }
+    for (const source of [
+      optionalEventReader.news(partyId),
+      shareholderMeetingReader.news(partyId),
+    ]) {
+      for (const item of source) {
+        if (!news.has(item.id)) news.set(item.id, item);
+      }
+    }
+    return news;
+  }
 
-    const items = [...news.values()]
-      .sort((left, right) => right.revision - left.revision)
-      .slice(0, newsLimit);
-
+  function attachGameWinners(items: MarketNews[], partyId: string): void {
     const gameNews = items.filter(({ kind }) => kind === "game");
-    if (gameNews.length > 0) {
-      const winners = new Map<string, string[]>();
-      for (const row of winnerRows.all(partyId, newsLimit) as WinnerRow[]) {
-        const ids = winners.get(row.eventId) ?? [];
-        ids.push(row.companyId);
-        winners.set(row.eventId, ids);
-      }
-      for (const item of gameNews) {
-        item.winnerCompanyIds = winners.get(item.id) ?? [];
-      }
+    if (gameNews.length === 0) return;
+    const winners = new Map<string, string[]>();
+    for (const row of winnerRows.all(partyId, newsLimit) as WinnerRow[]) {
+      const ids = winners.get(row.eventId) ?? [];
+      ids.push(row.companyId);
+      winners.set(row.eventId, ids);
     }
-    for (const item of optionalEventReader.news(partyId)) {
-      if (!news.has(item.id)) news.set(item.id, item);
+    for (const item of gameNews) {
+      item.winnerCompanyIds = winners.get(item.id) ?? [];
     }
-    for (const item of shareholderMeetingReader.news(partyId)) {
-      if (!news.has(item.id)) news.set(item.id, item);
-    }
-    return [...news.values()]
+  }
+
+  function readNews(partyId: string): MarketNews[] {
+    const items = [...readMarketNews(partyId).values()]
       .sort((left, right) => right.revision - left.revision)
       .slice(0, newsLimit);
+    attachGameWinners(items, partyId);
+    return items;
   }
 
   function readHistory(party: PublicParty): MarketHistory[] {

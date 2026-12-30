@@ -18,6 +18,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
+import {
+  clip,
+  optionalReason,
+  optionalRevision,
+  requireReferenceId,
+} from "./command-helpers.js";
 import { readMarketRules } from "./rules.js";
 import { requireMarketKey } from "./status.js";
 
@@ -146,6 +152,20 @@ function projectPublic(row: MeetingRow): PublicShareholderMeeting {
   };
 }
 
+function projectPlayer(
+  row: MeetingRow,
+  participantId: string,
+  eligible: boolean,
+  vote: ShareholderMeetingVote | null,
+): PlayerShareholderMeeting {
+  return {
+    ...projectPublic(row),
+    eligible,
+    isOwner: row.ownerId === participantId,
+    ownVote: vote,
+  };
+}
+
 export function createShareholderMeetingReader(db: DatabaseSync) {
   const meetingRows = db.prepare(`
     SELECT ${meetingSelect} FROM ${meetingFrom}
@@ -244,20 +264,6 @@ export function createShareholderMeetingReader(db: DatabaseSync) {
       votesCast,
       finalizeAction: row.finalizeAction,
       outcome: parseOutcome(row),
-    };
-  }
-
-  function projectPlayer(
-    row: MeetingRow,
-    participantId: string,
-    eligible: boolean,
-    vote: ShareholderMeetingVote | null,
-  ): PlayerShareholderMeeting {
-    return {
-      ...projectPublic(row),
-      eligible,
-      isOwner: row.ownerId === participantId,
-      ownVote: vote,
     };
   }
 
@@ -410,19 +416,11 @@ function invalidMeeting(message = "Aktieägarstämman är ogiltig."): never {
 }
 
 function requireCompanyId(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    value.length > 128 ||
-    /[\p{Cc}\p{Bidi_Control}]/u.test(value)
-  ) {
-    throw new LobbyError(
-      400,
-      "invalid_general_meeting",
-      "Välj ett bolag för aktieägarstämman.",
-    );
-  }
-  return value;
+  return requireReferenceId(
+    value,
+    "invalid_general_meeting",
+    "Välj ett bolag för aktieägarstämman.",
+  );
 }
 
 function requireChallengeTemplateId(value: unknown) {
@@ -439,35 +437,161 @@ function requireChoice(value: unknown): ShareholderMeetingChoice {
   return value;
 }
 
-function optionalRevision(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new LobbyError(
-      400,
-      "invalid_revision",
-      "Börsläget är ogiltigt. Försök igen.",
-    );
-  }
-  return value;
-}
-
-function optionalReason(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value === "string" && value.trim() === "") return undefined;
-  return requireName(value, 240, "Anledningen");
-}
-
-function clip(value: string, limit: number): string {
-  const normalized = value.normalize("NFC").trim().replace(/\s+/gu, " ");
-  return [...normalized].slice(0, limit).join("");
-}
-
 type CompanyRow = { id: string; name: string; ownerId: string };
 type EligibleRow = {
   participantId: string;
   participantName: string;
   quantity: number;
 };
+
+function requireEnabled(party: PartyRow): void {
+  if (!readMarketRules(party.rulesJson).optionalEvents.general_meeting) {
+    throw new LobbyError(
+      409,
+      "general_meeting_disabled",
+      "Aktieägarstämmor är avstängda för sällskapet.",
+    );
+  }
+}
+
+function requireActiveMarket(party: PartyRow): void {
+  if (party.state === "closed" || party.state === "archived") {
+    throw new LobbyError(
+      409,
+      "market_closed",
+      "Börsen är stängd för aktieägarstämmor.",
+    );
+  }
+  if (party.state !== "open" && party.state !== "halted") {
+    throw new LobbyError(
+      409,
+      "market_inactive",
+      "Börsen måste vara igång för aktieägarstämmor.",
+    );
+  }
+}
+
+function requireNotArchived(party: PartyRow): void {
+  if (party.state === "archived") {
+    throw new LobbyError(
+      409,
+      "party_archived",
+      "Arkiverade sällskap kan inte ändras.",
+    );
+  }
+}
+
+function requireMatchingRevision(
+  party: PartyRow,
+  expectedRevision: number | undefined,
+): void {
+  if (
+    typeof expectedRevision === "number" &&
+    party.revision !== expectedRevision
+  ) {
+    throw new LobbyError(
+      409,
+      "revision_conflict",
+      "Börsläget har ändrats. Försök igen.",
+    );
+  }
+}
+
+function isMatchingFinalizedReplay(
+  meeting: MeetingRow,
+  action: "closed" | "cancelled" | "declined",
+  key: string,
+  requestJson: string,
+): boolean {
+  if (meeting.state === "open") return false;
+  if (meeting.finalizeKey !== key) return false;
+  if (
+    meeting.finalizeAction !== action ||
+    meeting.finalizeRequestJson !== requestJson
+  ) {
+    throw new LobbyError(
+      409,
+      "request_conflict",
+      "Bekräftelsekoden har redan använts.",
+    );
+  }
+  return true;
+}
+
+function summarizeVotes(
+  db: DatabaseSync,
+  partyId: string,
+  meetingId: string,
+  eligibleCount: number,
+): ShareholderMeetingResult {
+  let yes = 0;
+  let no = 0;
+  let abstain = 0;
+  const counts = db
+    .prepare(
+      `SELECT choice, COUNT(*) AS count
+       FROM shareholder_meeting_votes
+       WHERE party_id = ? AND meeting_id = ?
+       GROUP BY choice`,
+    )
+    .all(partyId, meetingId) as { choice: string; count: number }[];
+  for (const row of counts) {
+    if (row.choice === "yes") yes = row.count;
+    else if (row.choice === "no") no = row.count;
+    else if (row.choice === "abstain") abstain = row.count;
+  }
+  return {
+    yes,
+    no,
+    abstain,
+    totalVotes: yes + no + abstain,
+    eligibleCount,
+    approved: yes > no,
+  };
+}
+
+function finalizeOpenMeeting(
+  db: DatabaseSync,
+  params: {
+    partyId: string;
+    meetingId: string;
+    state: "closed" | "cancelled" | "declined";
+    finalizedAt: string;
+    revision: number;
+    reason: string;
+    key: string;
+    requestJson: string;
+    resultJson: string | null;
+  },
+): void {
+  const updated = db
+    .prepare(
+      `UPDATE shareholder_meetings SET
+         state = ?, finalized_at = ?, finalized_revision = ?,
+         finalize_action = ?, finalize_reason = ?,
+         finalize_key = ?, finalize_request_json = ?, result_json = ?
+       WHERE party_id = ? AND id = ? AND state = 'open'`,
+    )
+    .run(
+      params.state,
+      params.finalizedAt,
+      params.revision,
+      params.state,
+      params.reason,
+      params.key,
+      params.requestJson,
+      params.resultJson,
+      params.partyId,
+      params.meetingId,
+    );
+  if (updated.changes !== 1) {
+    throw new LobbyError(409, "meeting_not_open", "Röstningen är inte öppen.");
+  }
+  db.prepare("UPDATE parties SET revision = ? WHERE id = ?").run(
+    params.revision,
+    params.partyId,
+  );
+}
 
 export function createShareholderMeetings(db: DatabaseSync) {
   const reader = createShareholderMeetingReader(db);
@@ -513,13 +637,6 @@ export function createShareholderMeetings(db: DatabaseSync) {
     SELECT 1 FROM shareholder_meeting_holders
     WHERE party_id = ? AND meeting_id = ? AND participant_id = ?
   `);
-  const voteCounts = db.prepare(`
-    SELECT choice, COUNT(*) AS count
-    FROM shareholder_meeting_votes
-    WHERE party_id = ? AND meeting_id = ?
-    GROUP BY choice
-  `);
-
   function getParty(partyId: string): PartyRow {
     const party = partyById.get(partyId) as PartyRow | undefined;
     if (!party) {
@@ -539,33 +656,6 @@ export function createShareholderMeetings(db: DatabaseSync) {
       );
     }
     return meeting;
-  }
-
-  function requireEnabled(party: PartyRow): void {
-    if (!readMarketRules(party.rulesJson).optionalEvents.general_meeting) {
-      throw new LobbyError(
-        409,
-        "general_meeting_disabled",
-        "Aktieägarstämmor är avstängda för sällskapet.",
-      );
-    }
-  }
-
-  function requireActiveMarket(party: PartyRow): void {
-    if (party.state === "closed" || party.state === "archived") {
-      throw new LobbyError(
-        409,
-        "market_closed",
-        "Börsen är stängd för aktieägarstämmor.",
-      );
-    }
-    if (party.state !== "open" && party.state !== "halted") {
-      throw new LobbyError(
-        409,
-        "market_inactive",
-        "Börsen måste vara igång för aktieägarstämmor.",
-      );
-    }
   }
 
   return {
@@ -609,16 +699,7 @@ export function createShareholderMeetings(db: DatabaseSync) {
         const party = getParty(partyId);
         requireEnabled(party);
         requireActiveMarket(party);
-        if (
-          typeof expectedRevision === "number" &&
-          party.revision !== expectedRevision
-        ) {
-          throw new LobbyError(
-            409,
-            "revision_conflict",
-            "Börsläget har ändrats. Försök igen.",
-          );
-        }
+        requireMatchingRevision(party, expectedRevision);
         const company = companyById.get(partyId, companyId) as
           CompanyRow | undefined;
         if (!company) {
@@ -786,20 +867,10 @@ export function createShareholderMeetings(db: DatabaseSync) {
       return transaction(db, () => {
         const party = getParty(partyId);
         const meeting = getMeetingRow(partyId, meetingId);
+        if (isMatchingFinalizedReplay(meeting, "declined", key, requestJson)) {
+          return reader.playerOne(partyId, participantId, meetingId);
+        }
         if (meeting.state !== "open") {
-          if (meeting.finalizeKey === key) {
-            if (
-              meeting.finalizeAction !== "declined" ||
-              meeting.finalizeRequestJson !== requestJson
-            ) {
-              throw new LobbyError(
-                409,
-                "request_conflict",
-                "Bekräftelsekoden har redan använts.",
-              );
-            }
-            return reader.playerOne(partyId, participantId, meetingId);
-          }
           throw new LobbyError(
             409,
             "meeting_not_open",
@@ -816,50 +887,24 @@ export function createShareholderMeetings(db: DatabaseSync) {
             "Endast bolagets ägare kan avböja utmaningen.",
           );
         }
-        if (
-          typeof expectedRevision === "number" &&
-          party.revision !== expectedRevision
-        ) {
-          throw new LobbyError(
-            409,
-            "revision_conflict",
-            "Börsläget har ändrats. Försök igen.",
-          );
-        }
+        requireMatchingRevision(party, expectedRevision);
         const revision = party.revision + 1;
         const finalizedAt = new Date().toISOString();
         const reason = clip(
           `${meeting.companyName} avböjde utmaningen utan påföljd.`,
           240,
         );
-        const result = db
-          .prepare(
-            `UPDATE shareholder_meetings SET
-               state = 'declined', finalized_at = ?, finalized_revision = ?,
-               finalize_action = 'declined', finalize_reason = ?,
-               finalize_key = ?, finalize_request_json = ?
-             WHERE party_id = ? AND id = ? AND state = 'open'`,
-          )
-          .run(
-            finalizedAt,
-            revision,
-            reason,
-            key,
-            requestJson,
-            partyId,
-            meetingId,
-          );
-        if (result.changes !== 1) {
-          throw new LobbyError(
-            409,
-            "meeting_not_open",
-            "Röstningen är inte öppen.",
-          );
-        }
-        db.prepare("UPDATE parties SET revision = ? WHERE id = ?").run(
-          revision,
+        finalizeOpenMeeting(db, {
           partyId,
-        );
+          meetingId,
+          state: "declined",
+          finalizedAt,
+          revision,
+          reason,
+          key,
+          requestJson,
+          resultJson: null,
+        });
         return reader.playerOne(partyId, participantId, meetingId);
       });
     },
@@ -927,25 +972,13 @@ export function createShareholderMeetings(db: DatabaseSync) {
             "Börsläget har ändrats. Försök igen.",
           );
         }
-        let yes = 0;
-        let no = 0;
-        let abstain = 0;
-        for (const row of voteCounts.all(partyId, meetingId) as {
-          choice: string;
-          count: number;
-        }[]) {
-          if (row.choice === "yes") yes = row.count;
-          else if (row.choice === "no") no = row.count;
-          else if (row.choice === "abstain") abstain = row.count;
-        }
-        const result: ShareholderMeetingResult = {
-          yes,
-          no,
-          abstain,
-          totalVotes: yes + no + abstain,
-          eligibleCount: meeting.eligibleCount,
-          approved: yes > no,
-        };
+        const result = summarizeVotes(
+          db,
+          partyId,
+          meetingId,
+          meeting.eligibleCount,
+        );
+        const { yes, no, abstain } = result;
         const revision = party.revision + 1;
         const finalizedAt = new Date().toISOString();
         const reason =
@@ -1134,23 +1167,8 @@ export function createShareholderMeetings(db: DatabaseSync) {
             "Avsluta röstningen innan du registrerar utfall.",
           );
         }
-        if (party.state === "archived") {
-          throw new LobbyError(
-            409,
-            "party_archived",
-            "Arkiverade sällskap kan inte ändras.",
-          );
-        }
-        if (
-          typeof expectedRevision === "number" &&
-          party.revision !== expectedRevision
-        ) {
-          throw new LobbyError(
-            409,
-            "revision_conflict",
-            "Börsläget har ändrats. Försök igen.",
-          );
-        }
+        requireNotArchived(party);
+        requireMatchingRevision(party, expectedRevision);
         const revision = party.revision + 1;
         const recordedAt = new Date().toISOString();
         const updated = db
