@@ -34,6 +34,7 @@ import {
 import { HostOptionalEvents } from "./host-optional-events.js";
 import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
 import { formString } from "./form-value.js";
+import { CompanySelect } from "./company-select.js";
 import { commandKey } from "./use-command.js";
 import {
   eventTime,
@@ -101,6 +102,42 @@ function ControlPanel({
   );
 }
 
+function marketStatusLabel(partyState: HostSnapshot["party"]["state"]): string {
+  if (partyState === "lobby") return "Öppna handeln";
+  if (partyState === "open") return "Pausa handeln";
+  return "Återuppta handeln";
+}
+
+function statusConfirmMessage(
+  partyState: HostSnapshot["party"]["state"],
+  pendingState: "open" | "halted",
+  activityName: string | undefined,
+): string {
+  if (partyState === "lobby") {
+    return "När handeln öppnar låses deltagarlistan och börsreglerna.";
+  }
+  if (pendingState === "halted") {
+    return "Spelarna kan inte handla medan börsen är pausad.";
+  }
+  if (activityName) {
+    return `Handeln kan inte öppnas medan aktiviteten "${activityName}" pågår. Avsluta eller avbryt aktiviteten först.`;
+  }
+  return "Spelarna kan handla till de aktuella kurserna.";
+}
+
+function activityStatusText(game: GameSummary): string {
+  if (game.state === "cancelled") return "Inställd";
+  if (game.activityState === "closed") {
+    return game.state === "settled" ? "Fastställd · Avslutad" : "Avslutad";
+  }
+  if (game.activityState === "active") {
+    return game.state === "settled"
+      ? "Fastställd · Aktivitet pågår"
+      : "Aktivitet pågår";
+  }
+  return game.state === "settled" ? "Fastställd" : "Väntar på resultat";
+}
+
 function StatusControl({
   snapshot,
   request,
@@ -120,12 +157,7 @@ function StatusControl({
     party.marketStatus?.activityHalt === true
       ? party.marketStatus.activeActivity
       : null;
-  const label =
-    party.state === "lobby"
-      ? "Öppna handeln"
-      : party.state === "open"
-        ? "Pausa handeln"
-        : "Återuppta handeln";
+  const label = marketStatusLabel(party.state);
   if (party.state === "closed" || party.state === "archived") return null;
 
   function stage(event: FormEvent<HTMLFormElement>) {
@@ -146,13 +178,11 @@ function StatusControl({
       {pending?.from === party.state ? (
         <div className="host-confirm">
           <p>
-            {party.state === "lobby"
-              ? "När handeln öppnar låses deltagarlistan och börsreglerna."
-              : pending.state === "halted"
-                ? "Spelarna kan inte handla medan börsen är pausad."
-                : activityHalt
-                  ? `Handeln kan inte öppnas medan aktiviteten "${activityHalt.name}" pågår. Avsluta eller avbryt aktiviteten först.`
-                  : "Spelarna kan handla till de aktuella kurserna."}
+            {statusConfirmMessage(
+              party.state,
+              pending.state,
+              activityHalt?.name,
+            )}
           </p>
           <div className="lobby-actions">
             <button
@@ -777,20 +807,6 @@ function ActivityControl(props: HostControlProps) {
     }, success);
   }
 
-  function statusText(game: GameSummary) {
-    if (game.state === "cancelled") return "Inställd";
-    if (game.activityState === "closed") {
-      return game.state === "settled" ? "Fastställd · Avslutad" : "Avslutad";
-    }
-    if (game.activityState === "active") {
-      return game.state === "settled"
-        ? "Fastställd · Aktivitet pågår"
-        : "Aktivitet pågår";
-    }
-    if (game.state === "settled") return "Fastställd";
-    return "Väntar på resultat";
-  }
-
   return (
     <ControlPanel title="Aktiviteter">
       {active && (
@@ -828,7 +844,7 @@ function ActivityControl(props: HostControlProps) {
                 <GameResults game={game} {...props} />
               ) : (
                 <p>
-                  <strong>{game.name}</strong> · {statusText(game)}
+                  <strong>{game.name}</strong> · {activityStatusText(game)}
                 </p>
               )}
               <div className="lobby-actions">
@@ -969,17 +985,7 @@ function DividendControl({
       )}
       {active && (
         <form className="lobby-form" onSubmit={preview}>
-          <label>
-            Bolag{" "}
-            <select name="companyId" required defaultValue="">
-              <option value="">Välj bolag</option>
-              {party.companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CompanySelect companies={party.companies} />
           <label>
             Utdelning per aktie (virtuella SEK){" "}
             <input

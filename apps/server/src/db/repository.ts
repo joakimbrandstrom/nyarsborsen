@@ -88,7 +88,7 @@ export function createRepository(db: DatabaseSync): Repository {
     `SELECT ${companyFields} FROM companies WHERE party_id = ? AND id = ?`,
   );
   const participantList = db.prepare(
-    `SELECT ${participantFields} FROM participants WHERE party_id = ? ORDER BY joined_at, id`,
+    `SELECT ${participantFields} FROM participants WHERE party_id = ? ORDER BY joined_at, rowid`,
   );
   const companyList = db.prepare(
     `SELECT ${companyFields} FROM companies WHERE party_id = ? ORDER BY name_key, id`,

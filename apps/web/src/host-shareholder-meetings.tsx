@@ -5,6 +5,7 @@ import {
 } from "@nyarsborsen/shared";
 import type { HostSnapshot } from "@nyarsborsen/shared/live";
 import { useRef, useState, type FormEvent } from "react";
+import { CompanySelect } from "./company-select.js";
 import { formString } from "./form-value.js";
 import { HostConfirm } from "./host-confirm.js";
 import { commandKey, useCommand } from "./use-command.js";
@@ -313,17 +314,7 @@ export function HostShareholderMeetings({
       {!mutableParty && <p>Arkiverade sällskap kan inte ändras.</p>}
       {activeMarket && (
         <form className="lobby-form" onSubmit={launch}>
-          <label>
-            Bolag{" "}
-            <select name="companyId" required defaultValue="">
-              <option value="">Välj bolag</option>
-              {party.companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CompanySelect companies={party.companies} />
           <label>
             Säker utmaningsmall{" "}
             <select name="challengeTemplateId" required defaultValue="">

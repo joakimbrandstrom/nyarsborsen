@@ -142,7 +142,7 @@ function readRecordHolders(
          ON participant.party_id = holding.party_id
          AND participant.id = holding.participant_id
        WHERE holding.party_id = ? AND holding.company_id = ? AND holding.quantity > 0
-       ORDER BY participant.joined_at, participant.id`,
+       ORDER BY participant.joined_at, participant.rowid`,
     )
     .all(partyId, companyId) as SnapshotRow[];
   if (rows.length === 0) {
@@ -267,7 +267,7 @@ function readHostDividend(
          ON participant.party_id = holding.party_id
          AND participant.id = holding.participant_id
        WHERE holding.party_id = ? AND holding.dividend_id = ?
-       ORDER BY participant.joined_at, participant.id`,
+       ORDER BY participant.joined_at, participant.rowid`,
     )
     .all(partyId, dividendId) as HolderRow[];
   let totalQuantity = 0n;

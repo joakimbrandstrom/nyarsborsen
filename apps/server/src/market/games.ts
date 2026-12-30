@@ -53,18 +53,39 @@ const gameFields = `id, name, state, created_at AS createdAt,
   started_at AS startedAt, settled_at AS settledAt,
   closed_at AS closedAt, cancelled_at AS cancelledAt`;
 
+function activityStateFor(row: GameRow): GameActivityState {
+  if (row.state === "cancelled") return "cancelled";
+  if (row.closedAt !== null) return "closed";
+  if (row.startedAt !== null) return "active";
+  return row.state === "settled" ? "settled" : "announced";
+}
+
 function toGameRecord(row: GameRow): GameRecord {
-  const activityState: GameActivityState =
-    row.state === "cancelled"
-      ? "cancelled"
-      : row.closedAt !== null
-        ? "closed"
-        : row.startedAt !== null
-          ? "active"
-          : row.state === "settled"
-            ? "settled"
-            : "announced";
-  return { ...row, activityState };
+  return { ...row, activityState: activityStateFor(row) };
+}
+
+function closeActivityReason(partyState: string, activityName: string): string {
+  if (partyState === "open") {
+    return `Aktiviteten ${activityName} avslutades. Handeln är öppen igen.`;
+  }
+  if (partyState === "halted") {
+    return `Aktiviteten ${activityName} avslutades. Handeln förblir pausad.`;
+  }
+  return `Aktiviteten ${activityName} avslutades.`;
+}
+
+function cancelActivityReason(
+  wasActive: boolean,
+  partyState: string,
+  activityName: string,
+): string {
+  if (wasActive && partyState === "open") {
+    return `Aktiviteten ${activityName} avbröts. Handeln är öppen igen.`;
+  }
+  if (wasActive && partyState === "halted") {
+    return `Aktiviteten ${activityName} avbröts. Handeln förblir pausad.`;
+  }
+  return `Aktiviteten ${activityName} ställdes in.`;
 }
 
 function getParty(db: DatabaseSync, partyId: string) {
@@ -582,12 +603,7 @@ export function closeGame(
        SET closed_at = ?, close_key = ?, close_request_json = ?
        WHERE party_id = ? AND id = ?`,
     ).run(now, key, request, partyId, gameId);
-    const reason =
-      party.state === "open"
-        ? `Aktiviteten ${game.name} avslutades. Handeln är öppen igen.`
-        : party.state === "halted"
-          ? `Aktiviteten ${game.name} avslutades. Handeln förblir pausad.`
-          : `Aktiviteten ${game.name} avslutades.`;
+    const reason = closeActivityReason(party.state, game.name);
     recordActivityEvent(
       db,
       partyId,
@@ -652,12 +668,7 @@ export function cancelGame(
        SET state = 'cancelled', cancelled_at = ?, cancel_key = ?, cancel_request_json = ?
        WHERE party_id = ? AND id = ?`,
     ).run(now, key, request, partyId, gameId);
-    const reason =
-      wasActive && party.state === "open"
-        ? `Aktiviteten ${game.name} avbröts. Handeln är öppen igen.`
-        : wasActive && party.state === "halted"
-          ? `Aktiviteten ${game.name} avbröts. Handeln förblir pausad.`
-          : `Aktiviteten ${game.name} ställdes in.`;
+    const reason = cancelActivityReason(wasActive, party.state, game.name);
     recordActivityEvent(
       db,
       partyId,
