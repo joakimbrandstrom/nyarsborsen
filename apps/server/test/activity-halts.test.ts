@@ -310,7 +310,7 @@ describe("activity-driven trading halts", () => {
     });
   });
 
-  it("cancelling an active activity restores trading and closing a cancelled activity is safe", async () => {
+  it("cancelling an active activity restores trading and rejects closing it", async () => {
     const {
       players,
       publicSnapshot,
@@ -351,12 +351,10 @@ describe("activity-driven trading halts", () => {
     });
 
     const closed = await closeGame(game.id, "close-cancelled");
-    expect(closed.statusCode).toBe(200);
-    expect(closed.json<Game>()).toMatchObject({
-      state: "cancelled",
-      activityState: "cancelled",
+    expect(closed.statusCode).toBe(409);
+    expect(closed.json()).toMatchObject({
+      error: "activity_already_cancelled",
     });
-    expect(closed.json<Game>().closedAt).not.toBeNull();
     expect((await publicSnapshot()).party.state).toBe("open");
   });
 

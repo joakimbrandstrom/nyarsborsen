@@ -582,14 +582,21 @@ export function closeGame(
         "Aktiviteten är redan avslutad.",
       );
     }
-    if (game.state === "announced" && game.startedAt === null) {
+    if (game.state === "cancelled") {
+      throw new LobbyError(
+        409,
+        "activity_already_cancelled",
+        "Aktiviteten är redan inställd.",
+      );
+    }
+    if (game.startedAt === null) {
       throw new LobbyError(
         409,
         "activity_not_started",
         "Aktiviteten har inte startats.",
       );
     }
-    if (game.state === "announced" && game.startedAt !== null) {
+    if (game.state === "announced") {
       throw new LobbyError(
         409,
         "activity_results_pending",

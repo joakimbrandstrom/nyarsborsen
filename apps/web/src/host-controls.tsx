@@ -133,6 +133,7 @@ function StatusControl({
       ? party.marketStatus.activeActivity
       : null;
   const label = marketStatusLabel(party.state);
+  const reopenBlocked = next === "open" && Boolean(activityHalt);
   if (party.state === "closed" || party.state === "archived") return null;
 
   function stage(event: FormEvent<HTMLFormElement>) {
@@ -162,7 +163,7 @@ function StatusControl({
           <div className="lobby-actions">
             <button
               type="button"
-              disabled={!enabled || busy}
+              disabled={!enabled || busy || reopenBlocked}
               onClick={() =>
                 void run(async () => {
                   const { state, idempotencyKey, reason } = pending;
@@ -198,6 +199,7 @@ function StatusControl({
             disabled={
               !enabled ||
               busy ||
+              reopenBlocked ||
               (party.state === "lobby" && snapshot.participants.length === 0)
             }
           >
