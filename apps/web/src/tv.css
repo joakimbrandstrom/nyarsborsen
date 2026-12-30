@@ -743,8 +743,25 @@ main.tv-board::before {
   font-size: 0.85em;
 }
 
+.tv-ticker-static {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tv-ticker-static .tv-ticker-item {
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .tv-ticker-reason {
   font-weight: 650;
+}
+
+.tv-ticker-count {
+  color: var(--tv-muted);
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .tv-ticker-placement {

@@ -4,6 +4,7 @@ import {
   buildTickerEntries,
   companyAwardWinners,
   companyCeoName,
+  formatNewsTime,
   investorAwardNames,
   marketMovers,
   moveDirection,
@@ -491,5 +492,125 @@ describe("TV market formatting", () => {
         latestNews: { kind: "status", reason: "Handeln är öppen." },
       }),
     ).toBe("Handeln är öppen. Nytt: Handeln är öppen.");
+  });
+});
+
+describe("ticker news selection", () => {
+  const companies = [
+    { id: "company-a", name: "Flinga AB", ceoName: "Snöflingan" },
+  ];
+
+  function news(overrides: Partial<MarketNews> & { id: string }): MarketNews {
+    return {
+      revision: 1,
+      kind: "status",
+      reason: "Handeln är öppen",
+      createdAt: "2026-12-30T20:00:00.000Z",
+      changes: [],
+      ...overrides,
+    };
+  }
+
+  it("returns no entries for an empty or blank feed", () => {
+    expect(buildTickerEntries([], companies)).toEqual([]);
+    expect(
+      buildTickerEntries([news({ id: "blank", reason: "   " })], companies),
+    ).toEqual([]);
+  });
+
+  it("de-duplicates events by stable identity and merges identical generic lines", () => {
+    const mission = news({
+      id: "mission-1",
+      revision: 5,
+      kind: "mission",
+      reason: "Ett hemligt uppdrag påverkade kursen.",
+    });
+    const entries = buildTickerEntries(
+      [
+        mission,
+        { ...mission },
+        news({
+          id: "mission-2",
+          revision: 4,
+          kind: "mission",
+          reason: "Ett hemligt uppdrag påverkade kursen.",
+        }),
+        news({ id: "status-1", revision: 3 }),
+      ],
+      companies,
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ id: "status-1", count: 1 });
+    expect(entries[1]).toMatchObject({ id: "mission-1", count: 2 });
+  });
+
+  it("caps long event text for the marquee but keeps the full text", () => {
+    const long = `${"MycketInformation. ".repeat(20)}Slut.`;
+    const [entry] = buildTickerEntries(
+      [news({ id: "long", revision: 2, reason: long })],
+      companies,
+    );
+    expect(entry?.reason).toBe(long);
+    expect(entry?.shortReason.length).toBeLessThanOrEqual(111);
+    expect(entry?.shortReason.endsWith("…")).toBe(true);
+  });
+
+  it("keeps market state and activity results above routine news", () => {
+    const entries = buildTickerEntries(
+      [
+        news({
+          id: "dividend",
+          revision: 9,
+          kind: "dividend",
+          reason: "Utdelare",
+        }),
+        news({
+          id: "halt",
+          revision: 8,
+          kind: "status",
+          reason: "Handeln är pausad",
+        }),
+        news({
+          id: "optional",
+          revision: 7,
+          kind: "optional",
+          reason: "Evenemang",
+        }),
+        news({
+          id: "result",
+          revision: 6,
+          kind: "game",
+          reason: "Resultat för Stjärnbanan",
+        }),
+      ],
+      companies,
+      2,
+    );
+    expect(entries.map(({ id }) => id)).toEqual(["halt", "result"]);
+  });
+
+  it("redacts mission news to the public-safe generic reason", () => {
+    const [entry] = buildTickerEntries(
+      [
+        news({
+          id: "mission-leak",
+          revision: 3,
+          kind: "mission",
+          reason: "Hemlig uppdragstext: köp Flinga AB",
+        }),
+      ],
+      companies,
+    );
+    expect(entry?.reason).toBe("Ett hemligt uppdrag påverkade kursen.");
+    expect(entry?.shortReason).toBe(entry?.reason);
+  });
+
+  it("formats readable times with a date for earlier days", () => {
+    const now = new Date(2026, 11, 30, 21, 5);
+    expect(formatNewsTime("2026-12-30T20:05:00", now)).toMatch(/^\d{2}:\d{2}$/);
+    expect(formatNewsTime("2026-12-28T20:05:00", now)).toMatch(
+      /^28\/12 \d{2}:\d{2}$/,
+    );
+    expect(formatNewsTime("intitydigt", now)).toBe("");
   });
 });

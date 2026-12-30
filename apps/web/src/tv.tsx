@@ -23,8 +23,10 @@ import { ReporterOverlay } from "./reporter-overlay.js";
 import { PublicShareholderMeetings } from "./shareholder-meeting-board.js";
 import {
   buildTickerEntries,
+  compactTickerText,
   companyAwardWinners,
   companyCeoName,
+  formatNewsTime,
   investorAwardNames,
   historyGeometry,
   historyScale,
@@ -33,6 +35,7 @@ import {
   priceMove,
   rankStandings,
   standingInvestorName,
+  TICKER_PLACEMENT_MAX,
   tickerDurationSeconds,
   tickerGroupRepeatCount,
   tvLiveAnnouncement,
@@ -872,26 +875,35 @@ function FinalCeremony({
 
 function TickerItem({
   entry,
+  compact = false,
   ariaHidden = false,
 }: {
   entry: TickerEntry;
+  /** Marquee/static strip: single line with capped text. */
+  compact?: boolean;
   ariaHidden?: boolean;
 }) {
+  const time = formatNewsTime(entry.createdAt);
   return (
     <span
       className="tv-ticker-item"
       data-result={entry.result ? "true" : undefined}
       aria-hidden={ariaHidden ? "true" : undefined}
     >
-      <time dateTime={entry.createdAt}>
-        {newsTime.format(new Date(entry.createdAt))}
-      </time>
-      <span className="tv-ticker-reason">{entry.reason}</span>
-      {entry.placements.map((placement) => (
-        <span className="tv-ticker-placement" key={placement}>
-          {placement}
+      {time && <time dateTime={entry.createdAt}>{time}</time>}
+      <span className="tv-ticker-reason" title={entry.reason}>
+        {compact ? entry.shortReason : entry.reason}
+      </span>
+      {entry.placements.map((placement, index) => (
+        <span className="tv-ticker-placement" key={`${index}-${placement}`}>
+          {compact
+            ? compactTickerText(placement, TICKER_PLACEMENT_MAX)
+            : placement}
         </span>
       ))}
+      {entry.count > 1 && (
+        <span className="tv-ticker-count">· {entry.count} händelser</span>
+      )}
       {entry.change && (
         <span className="tv-ticker-change">
           {entry.change.companyName}{" "}
@@ -922,7 +934,9 @@ function NewsTicker({
     return (
       <section className="tv-news tv-ticker" aria-label="Börsnytt">
         <h2>Börsnytt</h2>
-        <p className="tv-muted">Börsens händelser visas här.</p>
+        <p className="tv-muted">
+          Inga händelser ännu – börsens nyheter visas här.
+        </p>
       </section>
     );
   }
@@ -942,6 +956,20 @@ function NewsTicker({
     );
   }
 
+  if (entries.length === 1) {
+    // One event is shown once, statically: no repeating placeholder loop.
+    return (
+      <section className="tv-news tv-ticker" aria-label="Börsnytt">
+        <h2>Börsnytt</h2>
+        <div className="tv-ticker-viewport">
+          <div className="tv-ticker-static">
+            <TickerItem entry={entries[0]!} compact />
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   const repeatCount = tickerGroupRepeatCount(entries);
   const style = {
     "--tv-ticker-duration": `${tickerDurationSeconds(entries, repeatCount)}s`,
@@ -952,6 +980,7 @@ function NewsTicker({
         <TickerItem
           key={`${group}-${iteration}-${entry.id}`}
           entry={entry}
+          compact
           ariaHidden={group === "primary" && iteration > 0}
         />
       )),

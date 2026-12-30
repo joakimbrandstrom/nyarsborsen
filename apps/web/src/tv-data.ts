@@ -68,12 +68,58 @@ export interface TickerChange {
 
 export interface TickerEntry {
   id: string;
+  revision: number;
   createdAt: string;
+  /** Full event text; the list view wraps it, the marquee uses shortReason. */
   reason: string;
+  /** Length-capped reason for the single-line marquee. */
+  shortReason: string;
   kind: MarketNews["kind"];
+  /** Full placement lines; compact views cap them via compactTickerText. */
   placements: string[];
   change?: TickerChange;
   result: boolean;
+  /** How many identical public events this entry aggregates. */
+  count: number;
+  /** Critical market state and activity results are never buried. */
+  priority: number;
+}
+
+/** Public-safe reason shown for mission price effects; never mission text. */
+export const GENERIC_MISSION_REASON = "Ett hemligt uppdrag påverkade kursen.";
+
+/** Marquee text caps so one long event cannot dominate the strip. */
+export const TICKER_REASON_MAX = 110;
+export const TICKER_PLACEMENT_MAX = 80;
+
+/** Caps one line of ticker text at a word boundary for the marquee. */
+export function compactTickerText(
+  text: string,
+  max = TICKER_REASON_MAX,
+): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= max) return trimmed;
+  const cut = trimmed.slice(0, max);
+  const lastSpace = cut.lastIndexOf(" ");
+  const base = lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut;
+  return `${base.trimEnd()}…`;
+}
+
+/**
+ * Mission news is public-safe only through the generic reason; redact
+ * defensively even if a projection ever leaks other mission text.
+ */
+function publicReason(kind: MarketNews["kind"], reason: string): string {
+  return kind === "mission" ? GENERIC_MISSION_REASON : reason.trim();
+}
+
+function normalizedReason(reason: string): string {
+  return reason.replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Market state changes and activity results outrank routine news. */
+function tickerPriority(kind: MarketNews["kind"]): number {
+  return kind === "status" || kind === "game" ? 1 : 0;
 }
 
 export function buildTickerEntries(
@@ -82,7 +128,17 @@ export function buildTickerEntries(
   limit = 4,
 ): TickerEntry[] {
   const count = Math.max(0, limit);
-  return news.slice(0, count).map((item) => {
+  if (count === 0) return [];
+
+  const seenIds = new Set<string>();
+  const merged: TickerEntry[] = [];
+  const byReason = new Map<string, TickerEntry>();
+
+  for (const item of news) {
+    if (typeof item.reason !== "string" || !item.reason.trim()) continue;
+    if (seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+
     const change = item.changes[0];
     const company =
       change && companies.find(({ id }) => id === change.companyId);
@@ -90,10 +146,13 @@ export function buildTickerEntries(
       item.kind === "game" && item.placements
         ? formatGamePlacements(item.placements, companies)
         : [];
-    return {
+    const reason = publicReason(item.kind, item.reason);
+    const entry: TickerEntry = {
       id: item.id,
+      revision: item.revision,
       createdAt: item.createdAt,
-      reason: item.reason,
+      reason,
+      shortReason: compactTickerText(reason),
       kind: item.kind,
       placements,
       change:
@@ -105,16 +164,68 @@ export function buildTickerEntries(
             }
           : undefined,
       result: item.kind === "game" || placements.length > 0,
+      count: 1,
+      priority: tickerPriority(item.kind),
     };
-  });
+
+    // Aggregate identical generic lines (for example repeated secret-mission
+    // effects) into one entry instead of repeating meaningless text.
+    const key = normalizedReason(reason);
+    const existing =
+      entry.change || entry.placements.length > 0
+        ? undefined
+        : byReason.get(key);
+    if (existing) {
+      existing.count += 1;
+      continue;
+    }
+    if (!entry.change && entry.placements.length === 0)
+      byReason.set(key, entry);
+    merged.push(entry);
+  }
+
+  return merged
+    .sort(
+      (left, right) =>
+        right.priority - left.priority || right.revision - left.revision,
+    )
+    .slice(0, count);
+}
+
+const todayTime = new Intl.DateTimeFormat("sv-SE", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const datedTime = new Intl.DateTimeFormat("sv-SE", {
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Readable TV time: clock time today, dated time for earlier days. */
+export function formatNewsTime(
+  createdAt: string,
+  now: Date = new Date(),
+): string {
+  const parsed = new Date(createdAt);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toDateString() === now.toDateString()
+    ? todayTime.format(parsed)
+    : datedTime.format(parsed);
 }
 
 export function tickerGroupTextLength(entries: readonly TickerEntry[]): number {
   return entries.reduce(
     (total, entry) =>
       total +
-      entry.reason.length +
-      entry.placements.reduce((sum, placement) => sum + placement.length, 0) +
+      entry.shortReason.length +
+      entry.placements.reduce(
+        (sum, placement) =>
+          sum + compactTickerText(placement, TICKER_PLACEMENT_MAX).length,
+        0,
+      ) +
+      (entry.count > 1 ? `${entry.count} händelser`.length : 0) +
       (entry.change
         ? entry.change.companyName.length + entry.change.label.length
         : 0) +

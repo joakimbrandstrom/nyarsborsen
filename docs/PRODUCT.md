@@ -284,8 +284,23 @@ remain authoritative. The TV header has no sound or motion toggle buttons and
 never enables sound silently; motion follows the operating system's
 `prefers-reduced-motion` setting and the board remains fully readable and
 operable with motion reduced. Reporter and news overlays are temporary and do
-not displace the ten-row layout. A screen-reader status region announces market
-and public result updates, and full-screen mode has clear enter/exit handling.
+not displace the ten-row layout. The live news ticker shows only recent
+meaningful committed public events from the existing public event projection –
+activity announcements and results, notable stock changes, market status
+changes, substantial aggregate developments, public dividend announcements and
+generic mission effects – never secret mission text, private investor data,
+unapproved results or credentials. Items are de-duplicated by stable event
+identity and identical generic lines are aggregated with a count, so zero, one
+or many events never produce duplicate, empty or repetitive placeholder
+loops: a calm empty state appears without news, a single event is displayed
+once statically and multiple events scroll in a compact fixed-height strip
+that stays legible at TV distance. Market halts and activity results are never
+buried by routine news, long event text is capped in the scrolling strip while
+the full text remains available in the reduced-motion list, and times are
+human-readable Swedish. The ticker never alters the market or blocks the
+dashboard, and the optional AI reporter keeps its own temporary overlay. A
+screen-reader status region announces market and public result updates, and
+full-screen mode has clear enter/exit handling.
 The TV board carries a small
 accessible Swedish navigation to the player and host views that keeps the
 active party, so a round trip from the board returns to the same board.

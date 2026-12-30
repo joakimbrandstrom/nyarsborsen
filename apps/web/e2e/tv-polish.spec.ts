@@ -105,23 +105,13 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
 
       const ticker = tvPage.getByRole("region", { name: "Börsnytt" });
       await expect(ticker).toBeVisible();
-      await expect(ticker.locator(".tv-ticker-track")).toBeVisible();
+      // A single event is shown once, statically: no repeating marquee loop.
+      await expect(ticker.locator(".tv-ticker-track")).toHaveCount(0);
       await expect(
-        ticker.locator('.tv-ticker-group[aria-hidden="true"]'),
+        ticker.locator(".tv-ticker-static .tv-ticker-item"),
       ).toHaveCount(1);
-      const tickerWidths = await ticker.evaluate((element) => {
-        const viewport = element.querySelector<HTMLElement>(
-          ".tv-ticker-viewport",
-        );
-        const group = element.querySelector<HTMLElement>(".tv-ticker-group");
-        return {
-          viewport: viewport?.clientWidth ?? 0,
-          group: group?.getBoundingClientRect().width ?? 0,
-        };
-      });
-      expect(tickerWidths.viewport).toBeGreaterThan(0);
-      expect(tickerWidths.group).toBeGreaterThanOrEqual(
-        tickerWidths.viewport - 1,
+      await expect(ticker.locator(".tv-ticker-static")).toContainText(
+        "Handeln är öppen.",
       );
       await expect(tvPage.locator('.tv-sr-only[role="status"]')).toContainText(
         "Handeln är öppen",
@@ -158,6 +148,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
         "off",
       );
       await expect(tvPage.locator(".tv-ticker-track")).toHaveCount(0);
+      await expect(tvPage.locator(".tv-ticker-static")).toHaveCount(0);
       await expect(tvPage.locator(".tv-ticker-list")).toBeVisible();
       const quoteAnimation = await tvPage
         .locator(".tv-quote-value")
@@ -170,7 +161,11 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
         "data-tv-motion",
         "on",
       );
-      await expect(tvPage.locator(".tv-ticker-track")).toBeVisible();
+      // Still one event: static strip, no scrolling loop and no list.
+      await expect(tvPage.locator(".tv-ticker-track")).toHaveCount(0);
+      await expect(
+        tvPage.locator(".tv-ticker-static .tv-ticker-item"),
+      ).toHaveCount(1);
       await expect(tvPage.locator(".tv-ticker-list")).toHaveCount(0);
       await tvPage.reload();
       await expect(
