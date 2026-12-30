@@ -237,7 +237,6 @@ export function PlayerShareholderMeetings({
   ) {
     return null;
   }
-  const visible = shareholderMeetings;
   return (
     <section
       className="lobby-panel player-meeting-panel player-shareholder-meetings"
@@ -249,7 +248,7 @@ export function PlayerShareholderMeetings({
         värden registrerar eventuella faktiska utfall separat.
       </p>
       <ul className="shareholder-meetings">
-        {visible.map((meeting) => (
+        {shareholderMeetings.map((meeting) => (
           <PlayerMeetingCard
             key={meeting.id}
             meeting={meeting}

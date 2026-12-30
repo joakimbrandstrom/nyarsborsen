@@ -246,7 +246,6 @@ export function HostShareholderMeetings({
   const open = shareholderMeetings.filter(({ state }) => state === "open");
   const history = shareholderMeetings
     .filter(({ state }) => state !== "open")
-    .toReversed()
     .slice(0, 10);
   const activeMarket = party.state === "open" || party.state === "halted";
   const mutableParty = party.state !== "archived";

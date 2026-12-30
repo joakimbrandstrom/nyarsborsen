@@ -455,7 +455,6 @@ export function HostOptionalEvents({
   const active = optionalEvents.filter(({ state }) => state === "active");
   const history = optionalEvents
     .filter(({ state }) => state !== "active")
-    .toReversed()
     .slice(0, 10);
   const closed = party.state === "closed" || party.state === "archived";
 
