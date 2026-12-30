@@ -141,13 +141,14 @@ test("starting and closing an activity drives the public halt and trading contro
       ).toBeVisible();
     });
 
-    await test.step("manual reopen is rejected while the activity is active", async () => {
-      await hostPage.getByRole("button", { name: "Återuppta handeln" }).click();
-      await hostPage.getByRole("button", { name: "Bekräfta öppning" }).click();
+    await test.step("manual reopen is blocked while the activity is active", async () => {
       await expect(
-        hostPage.getByRole("alert").filter({
-          hasText: 'kan inte öppnas medan aktiviteten "Stafetten" pågår',
-        }),
+        hostPage.getByRole("button", { name: "Återuppta handeln" }),
+      ).toBeDisabled();
+      await expect(
+        hostPage.getByText(
+          "Handel pausad – aktivitet pågår: Stafetten. Avsluta eller avbryt aktiviteten för att kunna öppna handeln igen.",
+        ),
       ).toBeVisible();
       await expect(
         tvPage.getByText("Handel pausad – aktivitet pågår", { exact: true }),
