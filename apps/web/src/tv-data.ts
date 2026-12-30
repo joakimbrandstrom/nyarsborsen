@@ -302,6 +302,22 @@ export function formatNewsTime(
     : datedTime.format(parsed);
 }
 
+/** Rendered aggregation suffix "· N händelser", including prefix and digits. */
+function tickerCountTextLength(count: number): number {
+  return count > 1
+    ? "· ".length + String(count).length + " händelser".length
+    : 0;
+}
+
+/** Rendered price-change text including the "+N bolag" extra-company context. */
+function tickerChangeTextLength(change: TickerChange): number {
+  const others =
+    change.otherCompanies > 0
+      ? "+".length + String(change.otherCompanies).length + " bolag".length
+      : 0;
+  return change.companyName.length + change.label.length + others;
+}
+
 export function tickerGroupTextLength(entries: readonly TickerEntry[]): number {
   return entries.reduce(
     (total, entry) =>
@@ -314,20 +330,8 @@ export function tickerGroupTextLength(entries: readonly TickerEntry[]): number {
           sum + compactTickerText(placement, TICKER_PLACEMENT_MAX).length,
         0,
       ) +
-      // Rendered as "· N händelser"; include the prefix and digit width.
-      (entry.count > 1
-        ? "· ".length + String(entry.count).length + " händelser".length
-        : 0) +
-      (entry.change
-        ? entry.change.companyName.length +
-          entry.change.label.length +
-          // Rendered as "+N bolag" when the event moved extra companies.
-          (entry.change.otherCompanies > 0
-            ? "+".length +
-              String(entry.change.otherCompanies).length +
-              " bolag".length
-            : 0)
-        : 0) +
+      tickerCountTextLength(entry.count) +
+      (entry.change ? tickerChangeTextLength(entry.change) : 0) +
       10,
     0,
   );

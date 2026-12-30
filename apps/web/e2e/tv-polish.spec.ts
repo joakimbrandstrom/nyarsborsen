@@ -24,6 +24,15 @@ async function reloadExpectParty(page: Page, partyName: string): Promise<void> {
   await expect(page.getByRole("heading", { name: partyName })).toBeVisible();
 }
 
+async function expectTickerStaticItems(
+  page: Page,
+  count: number,
+): Promise<void> {
+  await expect(page.locator(".tv-ticker-static .tv-ticker-item")).toHaveCount(
+    count,
+  );
+}
+
 test.beforeAll(async () => {
   await startTestServer("tv-polish.sqlite");
 });
@@ -124,9 +133,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       await expect(ticker).toBeVisible();
       // A single event is shown once, statically: no repeating marquee loop.
       await expect(ticker.locator(".tv-ticker-track")).toHaveCount(0);
-      await expect(
-        ticker.locator(".tv-ticker-static .tv-ticker-item"),
-      ).toHaveCount(1);
+      await expectTickerStaticItems(tvPage, 1);
       await expect(ticker.locator(".tv-ticker-static")).toContainText(
         "Handeln är öppen.",
       );
@@ -179,9 +186,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       ).toHaveCount(1);
       await tvPage.unroute("**/snapshot/public");
       await reloadExpectParty(tvPage, partyName);
-      await expect(
-        tvPage.locator(".tv-ticker-static .tv-ticker-item"),
-      ).toHaveCount(1);
+      await expectTickerStaticItems(tvPage, 1);
     });
 
     await test.step("follows the operating system reduced-motion setting without TV-only controls", async () => {
@@ -209,9 +214,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       );
       // Still one event: static strip, no scrolling loop and no list.
       await expect(tvPage.locator(".tv-ticker-track")).toHaveCount(0);
-      await expect(
-        tvPage.locator(".tv-ticker-static .tv-ticker-item"),
-      ).toHaveCount(1);
+      await expectTickerStaticItems(tvPage, 1);
       await expect(tvPage.locator(".tv-ticker-list")).toHaveCount(0);
       await tvPage.reload();
       await expect(

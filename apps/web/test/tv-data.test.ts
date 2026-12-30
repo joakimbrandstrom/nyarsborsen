@@ -522,6 +522,20 @@ describe("ticker news selection", () => {
     });
   }
 
+  /** Four critical status/result events, newest first. */
+  function criticalCycle(): MarketNews[] {
+    return [
+      news({ id: "status-4", revision: 8, reason: "Handeln är pausad" }),
+      news({ id: "game-3", revision: 7, kind: "game", reason: "Resultat" }),
+      news({ id: "status-2", revision: 6, reason: "Handeln är öppen" }),
+      news({ id: "game-1", revision: 5, kind: "game", reason: "Resultat" }),
+    ];
+  }
+
+  function selectedIds(feed: MarketNews[], limit = 4): string[] {
+    return buildTickerEntries(feed, companies, limit).map(({ id }) => id);
+  }
+
   it("returns no entries for an empty or blank feed", () => {
     expect(buildTickerEntries([], companies)).toEqual([]);
     expect(
@@ -596,8 +610,8 @@ describe("ticker news selection", () => {
   });
 
   it("keeps newer routine events visible despite many critical events", () => {
-    const entries = buildTickerEntries(
-      [
+    expect(
+      selectedIds([
         news({
           id: "dividend",
           revision: 10,
@@ -605,34 +619,13 @@ describe("ticker news selection", () => {
           reason: "Utdelare",
         }),
         mission({ id: "mission", revision: 9 }),
-        news({ id: "status-4", revision: 8, reason: "Handeln är pausad" }),
-        news({ id: "game-3", revision: 7, kind: "game", reason: "Resultat" }),
-        news({ id: "status-2", revision: 6, reason: "Handeln är öppen" }),
-        news({ id: "game-1", revision: 5, kind: "game", reason: "Resultat" }),
-      ],
-      companies,
-      4,
-    );
-    expect(entries.map(({ id }) => id)).toEqual([
-      "dividend",
-      "mission",
-      "status-4",
-      "game-3",
-    ]);
+        ...criticalCycle(),
+      ]),
+    ).toEqual(["dividend", "mission", "status-4", "game-3"]);
   });
 
   it("fills remaining slots with older critical events when routine news is scarce", () => {
-    const entries = buildTickerEntries(
-      [
-        news({ id: "status-4", revision: 8, reason: "Handeln är pausad" }),
-        news({ id: "game-3", revision: 7, kind: "game", reason: "Resultat" }),
-        news({ id: "status-2", revision: 6, reason: "Handeln är öppen" }),
-        news({ id: "game-1", revision: 5, kind: "game", reason: "Resultat" }),
-      ],
-      companies,
-      4,
-    );
-    expect(entries.map(({ id }) => id)).toEqual([
+    expect(selectedIds(criticalCycle())).toEqual([
       "status-4",
       "game-3",
       "status-2",
@@ -679,37 +672,37 @@ describe("ticker news selection", () => {
   });
 
   it("keeps market state and activity results above routine news", () => {
-    const entries = buildTickerEntries(
-      [
-        news({
-          id: "dividend",
-          revision: 9,
-          kind: "dividend",
-          reason: "Utdelare",
-        }),
-        news({
-          id: "halt",
-          revision: 8,
-          kind: "status",
-          reason: "Handeln är pausad",
-        }),
-        news({
-          id: "optional",
-          revision: 7,
-          kind: "optional",
-          reason: "Evenemang",
-        }),
-        news({
-          id: "result",
-          revision: 6,
-          kind: "game",
-          reason: "Resultat för Stjärnbanan",
-        }),
-      ],
-      companies,
-      2,
-    );
-    expect(entries.map(({ id }) => id)).toEqual(["halt", "result"]);
+    expect(
+      selectedIds(
+        [
+          news({
+            id: "dividend",
+            revision: 9,
+            kind: "dividend",
+            reason: "Utdelare",
+          }),
+          news({
+            id: "halt",
+            revision: 8,
+            kind: "status",
+            reason: "Handeln är pausad",
+          }),
+          news({
+            id: "optional",
+            revision: 7,
+            kind: "optional",
+            reason: "Evenemang",
+          }),
+          news({
+            id: "result",
+            revision: 6,
+            kind: "game",
+            reason: "Resultat för Stjärnbanan",
+          }),
+        ],
+        2,
+      ),
+    ).toEqual(["halt", "result"]);
   });
 
   it("redacts mission news to the public-safe generic reason", () => {
