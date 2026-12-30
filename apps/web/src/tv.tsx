@@ -7,7 +7,14 @@ import type {
   PublicSnapshot,
   Standing,
 } from "@nyarsborsen/shared/live";
-import { useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { formatGamePlacements } from "./activity-results.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import { MusicPanel } from "./music-panel.js";
@@ -16,18 +23,87 @@ import { partyParamFrom } from "./party-param.js";
 import { ReporterOverlay } from "./reporter-overlay.js";
 import { PublicShareholderMeetings } from "./shareholder-meeting-board.js";
 import {
+  buildTickerEntries,
   companyAwardWinners,
   companyCeoName,
   investorAwardNames,
   marketMovers,
+  moveDirection,
   priceMove,
   rankStandings,
   sparkline,
   standingInvestorName,
+  tickerDurationSeconds,
+  tickerGroupRepeatCount,
+  tvLiveAnnouncement,
   tvMoney,
   type AwardWinner,
+  type MoveDirection,
+  type TickerEntry,
 } from "./tv-data.js";
+import {
+  readStoredTvMotion,
+  readTvPreferences,
+  toggleTvPreference,
+  tvPreferenceLabels,
+  writeTvPreference,
+  type TvPreferences,
+} from "./tv-preferences.js";
+import {
+  createTvSoundPlayer,
+  soundCueForChange,
+  soundSignature,
+  type TvSoundPlayer,
+  type TvSoundSignature,
+} from "./tv-sound.js";
 import "./tv.css";
+
+const TvMotionContext = createContext(true);
+
+function useTvMotion(): boolean {
+  return useContext(TvMotionContext);
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function useTvPreferences() {
+  const [preferences, setPreferences] = useState<TvPreferences>(() =>
+    readTvPreferences(undefined, prefersReducedMotion()),
+  );
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      // An explicit TV choice always wins; otherwise follow the operating
+      // system so reduced-motion remains the default on a fresh TV browser.
+      if (readStoredTvMotion() !== undefined) return;
+      setPreferences((current) => ({ ...current, motion: !media.matches }));
+    };
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  function toggle(key: keyof TvPreferences): TvPreferences {
+    const next = toggleTvPreference(preferences, key);
+    setPreferences(next);
+    writeTvPreference(undefined, key, next[key]);
+    return next;
+  }
+
+  return { preferences, toggle };
+}
 
 const marketLabels: Record<PublicParty["state"], string> = {
   lobby: "Inväntar börsöppning",
@@ -48,13 +124,13 @@ function useRotation(pageCount: number) {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
+    // Page rotation is a discrete content change, not motion: it keeps
+    // working with reduced motion so every company and award page stays
+    // reachable on an unattended TV. CSS makes those page flips instant.
     if (pageCount <= 1 || paused) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const advance = () => {
-      if (!reducedMotion.matches)
-        setPage((current) => (current + 1) % pageCount);
-    };
-    const timer = window.setInterval(advance, rotateMs);
+    const timer = window.setInterval(() => {
+      setPage((current) => (current + 1) % pageCount);
+    }, rotateMs);
     return () => window.clearInterval(timer);
   }, [pageCount, paused]);
 
@@ -106,8 +182,16 @@ function FullscreenButton() {
 
   useEffect(() => {
     const update = () => setFullscreen(Boolean(document.fullscreenElement));
+    const failed = () => {
+      setError("Det gick inte att ändra helskärmsläge.");
+      setFullscreen(Boolean(document.fullscreenElement));
+    };
     document.addEventListener("fullscreenchange", update);
-    return () => document.removeEventListener("fullscreenchange", update);
+    document.addEventListener("fullscreenerror", failed);
+    return () => {
+      document.removeEventListener("fullscreenchange", update);
+      document.removeEventListener("fullscreenerror", failed);
+    };
   }, []);
 
   if (!document.fullscreenEnabled) return null;
@@ -124,10 +208,42 @@ function FullscreenButton() {
 
   return (
     <div className="tv-fullscreen">
-      <button type="button" onClick={() => void toggle()}>
+      <button
+        type="button"
+        aria-pressed={fullscreen}
+        onClick={() => void toggle()}
+      >
         {fullscreen ? "Avsluta helskärm" : "Helskärm"}
       </button>
       {error && <span role="alert">{error}</span>}
+    </div>
+  );
+}
+
+function PresentationControls({
+  preferences,
+  onToggle,
+}: {
+  preferences: TvPreferences;
+  onToggle: (key: keyof TvPreferences) => void;
+}) {
+  const labels = tvPreferenceLabels(preferences);
+  return (
+    <div className="tv-controls" role="group" aria-label="TV-inställningar">
+      <button
+        type="button"
+        aria-pressed={preferences.sound}
+        onClick={() => onToggle("sound")}
+      >
+        {labels.sound}
+      </button>
+      <button
+        type="button"
+        aria-pressed={preferences.motion}
+        onClick={() => onToggle("motion")}
+      >
+        {labels.motion}
+      </button>
     </div>
   );
 }
@@ -142,14 +258,24 @@ function ViewNav({ partyId }: Readonly<{ partyId?: string }>) {
   );
 }
 
+function activeActivityName(party?: PublicParty): string | undefined {
+  return party?.marketStatus?.activityHalt === true
+    ? party.marketStatus.activeActivity?.name
+    : undefined;
+}
+
 function BoardHeader({
   party,
   partyId,
   phase,
+  preferences,
+  onTogglePreference,
 }: {
   party?: PublicParty;
   partyId?: string;
   phase?: LivePhase;
+  preferences: TvPreferences;
+  onTogglePreference: (key: keyof TvPreferences) => void;
 }) {
   const connection =
     phase === "connecting"
@@ -159,10 +285,7 @@ function BoardHeader({
         : phase === "unavailable"
           ? "Ingen anslutning"
           : "Direktansluten";
-  const activeActivity =
-    party?.marketStatus?.activityHalt === true
-      ? party.marketStatus.activeActivity
-      : null;
+  const activityName = activeActivityName(party);
   return (
     <header className="tv-header">
       <div className="tv-heading">
@@ -179,18 +302,22 @@ function BoardHeader({
             {party && (
               <>
                 <p data-market={party.state}>
-                  {activeActivity
+                  {activityName
                     ? "Handel pausad – aktivitet pågår"
                     : marketLabels[party.state]}
                 </p>
-                {activeActivity && (
-                  <p className="tv-activity-status">{activeActivity.name}</p>
+                {activityName && (
+                  <p className="tv-activity-status">{activityName}</p>
                 )}
               </>
             )}
             <span role="status">{connection}</span>
           </div>
         )}
+        <PresentationControls
+          preferences={preferences}
+          onToggle={onTogglePreference}
+        />
         <FullscreenButton />
       </div>
     </header>
@@ -254,21 +381,57 @@ function Sparkline({
   points,
   quote,
   direction,
+  companyName,
 }: {
   points: MarketHistory["points"];
   quote: number;
   direction: number;
+  companyName: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [forcedColors, setForcedColors] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(forced-colors: active)").matches,
+  );
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const media = window.matchMedia("(forced-colors: active)");
+    const update = () => setForcedColors(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     const element = canvas.current;
     const context = element?.getContext("2d");
     if (!element || !context) return;
+    const styles = getComputedStyle(element);
+    const forced =
+      forcedColors ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(forced-colors: active)").matches);
+    context.strokeStyle = forced
+      ? styles.color || "CanvasText"
+      : styles
+          .getPropertyValue(
+            direction > 0
+              ? "--tv-up"
+              : direction < 0
+                ? "--tv-down"
+                : "--tv-gold",
+          )
+          .trim() ||
+        (direction > 0 ? "#65d6ad" : direction < 0 ? "#ff9a91" : "#b99d66");
     const { width, height } = element;
     context.clearRect(0, 0, width, height);
-    context.strokeStyle =
-      direction > 0 ? "#65d6ad" : direction < 0 ? "#ff9a91" : "#b99d66";
     context.lineWidth = 3;
     context.lineCap = "round";
     context.lineJoin = "round";
@@ -283,25 +446,81 @@ function Sparkline({
       else context.lineTo(x, y);
     }
     context.stroke();
-  }, [points, quote, direction]);
+  }, [points, quote, direction, forcedColors]);
 
+  const countLabel =
+    points.length === 1
+      ? "1 registrerad kurs"
+      : `${points.length} registrerade kurser`;
   return (
     <canvas
       ref={canvas}
       width={280}
       height={72}
       role="img"
-      aria-label={`Historik med ${points.length} registrerade kurser`}
+      aria-label={`Kurshistorik för ${companyName}: ${countLabel}`}
     />
   );
 }
 
+function directionWord(direction: MoveDirection): string {
+  return direction === "up"
+    ? "ökning"
+    : direction === "down"
+      ? "minskning"
+      : "oförändrad";
+}
+
 function Move({ before, after }: { before: number; after: number }) {
-  const { ratio, label } = priceMove(before, after);
-  const direction = ratio > 0 ? "up" : ratio < 0 ? "down" : "flat";
+  const { label } = priceMove(before, after);
+  const direction = moveDirection(before, after);
   return (
-    <span className="tv-move" data-direction={direction}>
+    <span
+      className="tv-move"
+      data-direction={direction}
+      aria-label={`${label} ${directionWord(direction)}`}
+    >
       {label}
+    </span>
+  );
+}
+
+function AnimatedValue({
+  identity,
+  value,
+  className,
+}: {
+  identity: string;
+  value: string;
+  className: string;
+}) {
+  const element = useRef<HTMLSpanElement>(null);
+  const previous = useRef<{ identity: string; value: string } | null>(null);
+
+  useEffect(() => {
+    const prior = previous.current;
+    previous.current = { identity, value };
+    const node = element.current;
+    if (
+      !node ||
+      !prior ||
+      prior.identity !== identity ||
+      prior.value === value
+    ) {
+      return;
+    }
+    node.classList.remove("tv-value-changed");
+    void node.offsetWidth;
+    node.classList.add("tv-value-changed");
+    const timer = window.setTimeout(() => {
+      node.classList.remove("tv-value-changed");
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [identity, value]);
+
+  return (
+    <span ref={element} className={className}>
+      {value}
     </span>
   );
 }
@@ -356,7 +575,13 @@ function QuoteBoard({
                     Vd: {companyCeoName(company)}
                   </span>
                 </th>
-                <td>{tvMoney(company.quote)}</td>
+                <td>
+                  <AnimatedValue
+                    identity={company.id}
+                    className="tv-quote-value"
+                    value={tvMoney(company.quote)}
+                  />
+                </td>
                 <td>
                   <Move before={company.initialQuote} after={company.quote} />
                 </td>
@@ -368,6 +593,7 @@ function QuoteBoard({
                     points={histories.get(company.id) ?? []}
                     quote={company.quote}
                     direction={company.quote - company.initialQuote}
+                    companyName={company.name}
                   />
                 </td>
               </tr>
@@ -441,7 +667,11 @@ function StandingsBoard({
                     <span className="tv-ranking-company">{companyName}</span>
                   )}
                 </span>
-                <span className="tv-ranking-value">{tvMoney(netValue)}</span>
+                <AnimatedValue
+                  identity={companyId}
+                  className="tv-ranking-value"
+                  value={tvMoney(netValue)}
+                />
               </li>
             );
           })}
@@ -522,10 +752,12 @@ function AwardCard({
   title,
   winners,
   value,
+  index = 0,
 }: {
   title: string;
   winners: AwardWinner[];
   value: string;
+  index?: number;
 }) {
   const pageSize = 3;
   const pageCount = Math.max(1, Math.ceil(winners.length / pageSize));
@@ -533,7 +765,10 @@ function AwardCard({
   const visibleWinners = winners.slice(page * pageSize, (page + 1) * pageSize);
 
   return (
-    <section className="tv-panel tv-award">
+    <section
+      className="tv-panel tv-award"
+      style={{ animationDelay: `${index * 120}ms` }}
+    >
       <h3>{title}</h3>
       {visibleWinners.length > 0 ? (
         <ul role="list">
@@ -628,6 +863,7 @@ function FinalCeremony({
                 ? `${tvMoney(topInvestor.netValue)} virtuella SEK`
                 : ""
             }
+            index={0}
           />
           <AwardCard
             title="Kvällens kursraket"
@@ -637,11 +873,13 @@ function FinalCeremony({
                 ? priceMove(topGrowth.initialQuote, topGrowth.quote).label
                 : ""
             }
+            index={1}
           />
           <AwardCard
             title="Flest godkända uppdrag"
             winners={missionWinners}
             value={String(mostApprovedMissions)}
+            index={2}
           />
         </div>
       </section>
@@ -653,6 +891,44 @@ function FinalCeremony({
   );
 }
 
+function TickerItem({
+  entry,
+  ariaHidden = false,
+}: {
+  entry: TickerEntry;
+  ariaHidden?: boolean;
+}) {
+  return (
+    <span
+      className="tv-ticker-item"
+      data-result={entry.result ? "true" : undefined}
+      aria-hidden={ariaHidden ? "true" : undefined}
+    >
+      <time dateTime={entry.createdAt}>
+        {newsTime.format(new Date(entry.createdAt))}
+      </time>
+      <span className="tv-ticker-reason">{entry.reason}</span>
+      {entry.placements.map((placement) => (
+        <span className="tv-ticker-placement" key={placement}>
+          {placement}
+        </span>
+      ))}
+      {entry.change && (
+        <span className="tv-ticker-change">
+          {entry.change.companyName}{" "}
+          <span
+            className="tv-move"
+            data-direction={entry.change.direction}
+            aria-label={`${entry.change.label} ${directionWord(entry.change.direction)}`}
+          >
+            {entry.change.label}
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 function NewsTicker({
   news,
   companies,
@@ -660,36 +936,59 @@ function NewsTicker({
   news: MarketNews[];
   companies: PublicParty["companies"];
 }) {
-  const items = news.slice(0, 4);
-  const { page } = useRotation(Math.max(1, items.length));
-  const item = items[page];
-  const change = item?.changes[0];
-  const company = change && companies.find(({ id }) => id === change.companyId);
-  const placements =
-    item?.kind === "game" && item.placements
-      ? formatGamePlacements(item.placements, companies)
-      : [];
+  const motion = useTvMotion();
+  const entries = buildTickerEntries(news, companies, 4);
+
+  if (!entries.length) {
+    return (
+      <section className="tv-news tv-ticker" aria-label="Börsnytt">
+        <h2>Börsnytt</h2>
+        <p className="tv-muted">Börsens händelser visas här.</p>
+      </section>
+    );
+  }
+
+  if (!motion) {
+    return (
+      <section className="tv-news tv-ticker" aria-label="Börsnytt">
+        <h2>Börsnytt</h2>
+        <ul className="tv-ticker-list" role="list" tabIndex={0}>
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              <TickerItem entry={entry} />
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+
+  const repeatCount = tickerGroupRepeatCount(entries);
+  const style = {
+    "--tv-ticker-duration": `${tickerDurationSeconds(entries, repeatCount)}s`,
+  } as CSSProperties;
+  const renderGroup = (group: "primary" | "duplicate") =>
+    Array.from({ length: repeatCount }).flatMap((_, iteration) =>
+      entries.map((entry) => (
+        <TickerItem
+          key={`${group}-${iteration}-${entry.id}`}
+          entry={entry}
+          ariaHidden={group === "primary" && iteration > 0}
+        />
+      )),
+    );
 
   return (
-    <section className="tv-news" aria-label="Börsnytt">
+    <section className="tv-news tv-ticker" aria-label="Börsnytt">
       <h2>Börsnytt</h2>
-      {item ? (
-        <div className="tv-news-content" key={item.id}>
-          <time dateTime={item.createdAt}>
-            {newsTime.format(new Date(item.createdAt))}
-          </time>
-          <p>{item.reason}</p>
-          {placements.length > 0 && <p>Resultat: {placements.join("; ")}</p>}
-          {company && change && (
-            <span className="tv-news-quote">
-              {company.name}{" "}
-              <Move before={change.beforeQuote} after={change.quote} />
-            </span>
-          )}
+      <div className="tv-ticker-viewport">
+        <div className="tv-ticker-track" style={style}>
+          <div className="tv-ticker-group">{renderGroup("primary")}</div>
+          <div className="tv-ticker-group" aria-hidden="true">
+            {renderGroup("duplicate")}
+          </div>
         </div>
-      ) : (
-        <p className="tv-muted">Börsens händelser visas här.</p>
-      )}
+      </div>
     </section>
   );
 }
@@ -721,65 +1020,140 @@ export function TvDashboard() {
   const partyId = partyParamFrom(window.location.search) || undefined;
   const { snapshot, phase, error } = useLiveSnapshot(partyId ?? null, "public");
   const { party, standings = [], news = [], nextGame } = snapshot ?? {};
+  const { preferences, toggle } = useTvPreferences();
+  const soundPlayer = useRef<TvSoundPlayer | null>(null);
+  if (soundPlayer.current === null) {
+    soundPlayer.current = createTvSoundPlayer();
+  }
+  const previousSound = useRef<TvSoundSignature | null | undefined>(undefined);
+
+  useEffect(() => {
+    const player = soundPlayer.current;
+    return () => player?.dispose();
+  }, []);
+
+  useEffect(() => {
+    const current = soundSignature(snapshot);
+    if (previousSound.current === undefined) {
+      previousSound.current = current;
+      return;
+    }
+    const cue = soundCueForChange(previousSound.current, current);
+    previousSound.current = current;
+    if (preferences.sound && cue) soundPlayer.current?.play(cue);
+  }, [snapshot, preferences.sound]);
+
+  useEffect(() => {
+    if (!preferences.sound) return;
+    const unlock = () => {
+      void soundPlayer.current?.unlock();
+    };
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [preferences.sound]);
+
+  function handleTogglePreference(key: keyof TvPreferences) {
+    const next = toggle(key);
+    if (key === "sound" && next.sound) {
+      const player = soundPlayer.current;
+      if (player) void player.unlock().then(() => player.play("ready"));
+    }
+  }
+
+  const activityName = activeActivityName(party);
+  const announcement = party
+    ? tvLiveAnnouncement({
+        marketLabel: marketLabels[party.state],
+        activeActivityName: activityName,
+        latestNews: news[0],
+        companies: party.companies,
+      })
+    : "";
 
   return (
-    <main className="tv-board">
-      <BoardHeader
-        party={party}
-        partyId={partyId ?? undefined}
-        phase={partyId ? phase : undefined}
-      />
-      <div
-        className="tv-content"
-        key={
-          party?.state === "lobby"
-            ? "lobby"
-            : ["closed", "archived"].includes(party?.state ?? "")
-              ? "final"
-              : "market"
-        }
+    <TvMotionContext.Provider value={preferences.motion}>
+      <main
+        className="tv-board"
+        data-tv-motion={preferences.motion ? "on" : "off"}
+        data-tv-sound={preferences.sound ? "on" : "off"}
       >
-        {!partyId ? (
-          <p className="tv-empty">
-            Öppna sällskapets börstavla via länken i värdvyn.
+        {party && (
+          <p
+            className="tv-sr-only"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {announcement}
           </p>
-        ) : error ? (
-          <p className="tv-empty" role="alert">
-            {error}
-          </p>
-        ) : snapshot && party ? (
-          party.state === "lobby" ? (
-            <LobbyBoard party={party} />
-          ) : snapshot.finalResults ? (
-            <FinalCeremony results={snapshot.finalResults} news={news} />
-          ) : party.state === "closed" || party.state === "archived" ? (
-            <div className="tv-final">
-              <StandingsBoard standings={standings} final />
-              <QuoteBoard
-                party={party}
-                history={snapshot.history}
-                tradeTotals={snapshot.tradeTotals}
-              />
-            </div>
-          ) : (
-            <ExchangeBoard snapshot={snapshot} />
-          )
-        ) : (
-          <p className="tv-empty">Hämtar sällskapet…</p>
         )}
-      </div>
-      {party && <MusicPanel partyId={party.id} music={party.music} />}
-      {snapshot?.reporter.active && (
-        <ReporterOverlay
-          key={snapshot.reporter.active.id}
-          message={snapshot.reporter.active}
-          companies={party?.companies ?? []}
+        <BoardHeader
+          party={party}
+          partyId={partyId ?? undefined}
+          phase={partyId ? phase : undefined}
+          preferences={preferences}
+          onTogglePreference={handleTogglePreference}
         />
-      )}
-      {nextGame && <NextGameBoard nextGame={nextGame} />}
-      {party && !snapshot?.finalResults && (
-        <NewsTicker key={news[0]?.id} news={news} companies={party.companies} />
-      )}
-    </main>
+        <div
+          className="tv-content"
+          key={
+            party?.state === "lobby"
+              ? "lobby"
+              : ["closed", "archived"].includes(party?.state ?? "")
+                ? "final"
+                : "market"
+          }
+        >
+          {!partyId ? (
+            <p className="tv-empty">
+              Öppna sällskapets börstavla via länken i värdvyn.
+            </p>
+          ) : error ? (
+            <p className="tv-empty" role="alert">
+              {error}
+            </p>
+          ) : snapshot && party ? (
+            party.state === "lobby" ? (
+              <LobbyBoard party={party} />
+            ) : snapshot.finalResults ? (
+              <FinalCeremony results={snapshot.finalResults} news={news} />
+            ) : party.state === "closed" || party.state === "archived" ? (
+              <div className="tv-final">
+                <StandingsBoard standings={standings} final />
+                <QuoteBoard
+                  party={party}
+                  history={snapshot.history}
+                  tradeTotals={snapshot.tradeTotals}
+                />
+              </div>
+            ) : (
+              <ExchangeBoard snapshot={snapshot} />
+            )
+          ) : (
+            <p className="tv-empty">Hämtar sällskapet…</p>
+          )}
+        </div>
+        {party && <MusicPanel partyId={party.id} music={party.music} />}
+        {snapshot?.reporter.active && (
+          <ReporterOverlay
+            key={snapshot.reporter.active.id}
+            message={snapshot.reporter.active}
+            companies={party?.companies ?? []}
+          />
+        )}
+        {nextGame && <NextGameBoard nextGame={nextGame} />}
+        {party && !snapshot?.finalResults && (
+          <NewsTicker
+            key={news[0]?.id}
+            news={news}
+            companies={party.companies}
+          />
+        )}
+      </main>
+    </TvMotionContext.Provider>
   );
 }

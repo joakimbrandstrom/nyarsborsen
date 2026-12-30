@@ -1,13 +1,20 @@
+import type { MarketNews } from "@nyarsborsen/shared/live";
 import { describe, expect, it } from "vitest";
 import {
+  buildTickerEntries,
   companyAwardWinners,
   companyCeoName,
   investorAwardNames,
   marketMovers,
+  moveDirection,
   priceMove,
   rankStandings,
   sparkline,
   standingInvestorName,
+  tickerDurationSeconds,
+  tickerGroupRepeatCount,
+  tickerGroupTextLength,
+  tvLiveAnnouncement,
   tvMoney,
 } from "../src/tv-data.js";
 
@@ -168,5 +175,132 @@ describe("TV market formatting", () => {
     expect(scaled[0]?.[1]).toBeCloseTo(77 / 3);
     expect(scaled[1]?.[1]).toBe(3);
     expect(scaled[2]?.[1]).toBe(37);
+  });
+
+  it("formats ticker entries with placements, signed moves and result state", () => {
+    const companies = [
+      {
+        id: "company-a",
+        name: "Flinga AB",
+        ceoName: "Snöflingan",
+        initialQuote: 10000,
+        quote: 12000,
+        quoteRevision: 2,
+      },
+    ];
+    const entries: MarketNews[] = [
+      {
+        id: "game-1",
+        revision: 2,
+        kind: "game",
+        reason: "Resultat för Stjärnbanan",
+        createdAt: "2026-12-31T23:00:00.000Z",
+        placements: [
+          {
+            companyId: "company-a",
+            outcome: "first",
+            impactBps: 2000,
+            lastPlace: false,
+            lastPlaceChoice: null,
+          },
+        ],
+        changes: [{ companyId: "company-a", beforeQuote: 10000, quote: 12000 }],
+      },
+      {
+        id: "status-1",
+        revision: 1,
+        kind: "status",
+        reason: "Handeln är öppen",
+        createdAt: "2026-12-31T22:55:00.000Z",
+        changes: [],
+      },
+    ];
+    const built = buildTickerEntries(entries, companies);
+    expect(built).toHaveLength(2);
+    expect(built[0]).toMatchObject({
+      id: "game-1",
+      result: true,
+      placements: ["Flinga AB (Vd: Snöflingan): Förstaplats +20,00 %"],
+      change: {
+        companyName: "Flinga AB",
+        direction: "up",
+        label: "+20,00\u00a0%",
+      },
+    });
+    expect(built[1]).toMatchObject({
+      id: "status-1",
+      result: false,
+      placements: [],
+    });
+    expect(built[1]?.change).toBeUndefined();
+    expect(buildTickerEntries(entries, companies, 1)).toHaveLength(1);
+    expect(buildTickerEntries(entries, companies, 0)).toEqual([]);
+
+    expect(tickerGroupTextLength(built)).toBeGreaterThan(
+      built[0]!.placements[0]!.length,
+    );
+    expect(tickerGroupRepeatCount([built[1]!])).toBeGreaterThan(1);
+    const wideResult = {
+      ...built[0]!,
+      placements: Array.from(
+        { length: 10 },
+        (_, index) =>
+          `Bolag ${index + 1} (Vd: Deltagare ${index + 1}): Förstaplats +20,00 %`,
+      ),
+    };
+    expect(tickerGroupRepeatCount([wideResult])).toBe(1);
+    const shortDuration = tickerDurationSeconds([built[1]!], 8);
+    const wideDuration = tickerDurationSeconds([wideResult], 1);
+    expect(shortDuration).toBeGreaterThanOrEqual(20);
+    expect(wideDuration).toBeGreaterThan(shortDuration);
+
+    expect(moveDirection(10000, 12000)).toBe("up");
+    expect(moveDirection(10000, 9500)).toBe("down");
+    expect(moveDirection(10000, 10000)).toBe("flat");
+  });
+
+  it("announces market status, active activities and public results", () => {
+    expect(tvLiveAnnouncement({ marketLabel: "Handeln är öppen" })).toBe(
+      "Handeln är öppen.",
+    );
+    expect(
+      tvLiveAnnouncement({
+        marketLabel: "Handeln är pausad",
+        activeActivityName: "Stjärnbanan",
+      }),
+    ).toBe("Handel pausad – aktivitet pågår: Stjärnbanan.");
+    const announcement = tvLiveAnnouncement({
+      marketLabel: "Handeln är pausad",
+      activeActivityName: "Stjärnbanan",
+      latestNews: {
+        kind: "game",
+        reason: "Resultat för Stjärnbanan",
+        placements: [
+          {
+            companyId: "company-a",
+            outcome: "first",
+            impactBps: 2000,
+            lastPlace: false,
+            lastPlaceChoice: null,
+          },
+        ],
+      },
+      companies: [
+        { id: "company-a", name: "Flinga AB", ceoName: "Snöflingan" },
+      ],
+    });
+    expect(announcement).toContain(
+      "Handel pausad – aktivitet pågår: Stjärnbanan.",
+    );
+    expect(announcement).toContain("Nytt: Resultat för Stjärnbanan.");
+    expect(announcement).toContain(
+      "Resultat: Flinga AB (Vd: Snöflingan): Förstaplats +20,00 %.",
+    );
+    expect(
+      tvLiveAnnouncement({
+        marketLabel: "Handeln är öppen.",
+        latestNews: { kind: "status", reason: "Handeln är öppen." },
+      }),
+    ).toBe("Handeln är öppen. Nytt: Handeln är öppen.");
   });
 });

@@ -36,8 +36,13 @@ accessible
 names for key controls, QR alternative text, a board-to-player-and-back round
 trip that keeps the active board party and 44px navigation touch targets at
 phone widths, session isolation, wrong-party rejection, recovery, explicit
-refresh and a 10-second page-navigation smoke limit. Assertions wait for
-application state; they do not use fixed delays as proof of correctness.
+refresh and a 10-second page-navigation smoke limit. A dedicated TV scenario
+checks the ticker and screen-reader status region, 44px controls, keyboard
+toggling and TV-device persistence of sound and motion preferences, a fresh
+browser honouring reduced motion, full-screen enter/exit when supported, and
+readable TV hierarchy/overflow at 1920×1080, 1280×720 and 320px widths with
+motion off. Assertions wait for application state; they do not use fixed delays
+as proof of correctness.
 
 ```sh
 npm ci
@@ -172,7 +177,22 @@ The test owns and removes its temporary database directory.
 13. Check the host and player views at phone width and the TV view at the
     display's actual resolution. Use keyboard-only navigation, verify visible
     focus, readable zoomed text, labeled controls and meaningful QR alternative
-    text. The automated test is a smoke check, not a full WCAG audit.
+    text. On the TV, confirm the market state, quotes, standings and ticker
+    remain clear from across the room without clipped UI at 1080p and 720p,
+    that the ticker moves and result/quote changes animate briefly, and that the
+    live standings and news remain correct while an animation runs. Toggle
+    **"Ljud av/på"** and **"Rörelse av/på"** with keyboard/remote controls,
+    reload the TV browser and confirm both choices persist on that device.
+    Confirm sound starts off in a fresh browser with subtle original cues only
+    (no music or external media), that a persisted sound setting waits for the
+    first click or key press on a fresh reload as browser audio policy allows,
+    that reduced-motion settings start motion off, that
+    **"Helskärm"/"Avsluta helskärm"** enters and exits
+    full screen, and that the board stays fully readable and current with motion
+    and sound both disabled. Verify Swedish control labels, `aria-pressed`
+    state, visible focus, screen-reader status updates, sufficient contrast and
+    meaningful chart/QR alternative text. The automated test is a smoke check,
+    not a full WCAG audit.
 14. Record the browser/device, app commit, rehearsal date, failures and follow-up
     actions. Do not mark the release ready while a P0 acceptance check fails.
 
@@ -212,6 +232,7 @@ navigation still points at the new party.
 - [ ] Automatic activity halts, manual-hold preservation, final-closure protection and TV/player status verified in rehearsal.
 - [ ] Ranked 1st–10th results, applicable-rank limits, ties, explicit last-place choice and public placement/impact display verified in rehearsal.
 - [ ] Optional Spotify Jam panel add/replace/hide/show/remove, distinct music QR and player link verified; game unaffected when hidden or Spotify unavailable.
+- [ ] TV ticker, result animations, sound/motion controls persisted on the TV, full-screen handling, reduced-motion default, screen-reader labels/status and contrast verified at 1080p with motion and sound disabled.
 
 For a manual seeded lobby, follow the guarded `seed-demo.mjs` command in the
 README. It creates a new party and three fictional participants and does not
