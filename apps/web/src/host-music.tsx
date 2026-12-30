@@ -51,9 +51,9 @@ export function HostMusic({
     <section className="lobby-panel host-control-panel host-music-panel">
       <h2>Spotify Jam</h2>
       <p>
-        Valfri musikpanel på TV:n och i spelarvyn. Lägg bara in länken som
-        Spotifys inbyggda Jam-funktion skapar. Nyårsbörsen ansluter inte till
-        Spotify och musiken påverkar inte börsen.
+        Valfri Spotify Jam-länk som visas i spelarvyn, inte på TV-tavlan. Lägg
+        bara in länken som Spotifys inbyggda Jam-funktion skapar. Nyårsbörsen
+        ansluter inte till Spotify och musiken påverkar inte börsen.
       </p>
       {music.invitationUrl ? (
         <p className="host-music-status">
