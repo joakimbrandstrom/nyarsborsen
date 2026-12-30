@@ -27,6 +27,6 @@ describe("optional event display helpers", () => {
     expect(optionalEventStateLabel("active", "press_conference")).toBe("Pågår");
     expect(optionalEventStateLabel("settled", "duel")).toBe("Avslutat");
     expect(optionalEventStateLabel("cancelled", "insider")).toBe("Avbrutet");
-    expect(optionalEventStateLabel("skipped", "alliance")).toBe("Överhoppat");
+    expect(optionalEventStateLabel("skipped", "alliance")).toBe("Överhoppad");
   });
 });

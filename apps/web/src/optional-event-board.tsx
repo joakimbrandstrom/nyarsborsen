@@ -109,7 +109,7 @@ export function InsiderTipsPanel({ tips }: { tips: readonly InsiderTip[] }) {
                   ? " Avslutat"
                   : tip.state === "cancelled"
                     ? " Avbrutet"
-                    : " Överhoppat"}
+                    : " Överhoppad"}
             </span>
           </li>
         ))}

@@ -20,7 +20,7 @@ export function optionalEventStateLabel(
     case "cancelled":
       return "Avbrutet";
     case "skipped":
-      return "Överhoppat";
+      return "Överhoppad";
   }
 }
 
