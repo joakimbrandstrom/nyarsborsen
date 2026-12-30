@@ -8,8 +8,11 @@ import {
   marketMovers,
   moveDirection,
   priceMove,
+  historyGeometry,
+  historyScale,
+  MIN_HISTORY_RATIO,
+  normalizeHistorySeries,
   rankStandings,
-  sparkline,
   standingInvestorName,
   tickerDurationSeconds,
   tickerGroupRepeatCount,
@@ -160,21 +163,207 @@ describe("TV market formatting", () => {
     expect(investorAwardNames(padded)).toEqual(["Bo"]);
   });
 
-  it("renders a flat fallback and scales real price history inside the chart", () => {
-    const points = [10000, 12000, 9000].map((quote, revision) => ({
-      quote,
-      revision,
-      createdAt: "2026-12-31T23:00:00.000Z",
-    }));
-    expect(sparkline([], 10000, 100, 40)).toEqual([
-      [3, 20],
-      [97, 20],
+  it("plots committed history on a shared time scale instead of index spacing", () => {
+    const points = [
+      { revision: 0, quote: 10000, createdAt: "2026-12-31T22:00:00.000Z" },
+      { revision: 1, quote: 12000, createdAt: "2026-12-31T22:10:00.000Z" },
+      { revision: 2, quote: 9000, createdAt: "2026-12-31T23:00:00.000Z" },
+    ];
+    const input = { initialQuote: 10000, quote: 9000, points };
+    const scale = historyScale([input]);
+    expect(scale.ratio).toBeCloseTo(0.2);
+    const geometry = historyGeometry(input, scale, 100, 40);
+    expect(geometry.path).toHaveLength(5);
+    expect(geometry.path[0]).toEqual([6, 20]);
+    expect(geometry.path[1]?.[0]).toBeCloseTo(20.6667);
+    expect(geometry.path[1]?.[1]).toBe(20);
+    expect(geometry.path[2]?.[0]).toBeCloseTo(20.6667);
+    expect(geometry.path[2]?.[1]).toBe(8);
+    expect(geometry.path[3]).toEqual([94, 8]);
+    expect(geometry.path[4]).toEqual([94, 26]);
+    expect(geometry.baselineY).toBe(20);
+    expect(geometry.last).toEqual([94, 26]);
+  });
+
+  it("keeps flat and single-point histories flat at the reference baseline", () => {
+    const single = {
+      initialQuote: 10000,
+      quote: 10000,
+      points: [
+        {
+          revision: 0,
+          quote: 10000,
+          createdAt: "2026-12-31T22:00:00.000Z",
+        },
+      ],
+    };
+    const singleScale = historyScale([single]);
+    expect(singleScale.ratio).toBe(MIN_HISTORY_RATIO);
+    const singleGeometry = historyGeometry(single, singleScale, 100, 40);
+    expect(singleGeometry.path).toEqual([
+      [6, 20],
+      [94, 20],
     ]);
-    const scaled = sparkline(points, 10000, 100, 40);
-    expect(scaled.map(([x]) => x)).toEqual([3, 50, 97]);
-    expect(scaled[0]?.[1]).toBeCloseTo(77 / 3);
-    expect(scaled[1]?.[1]).toBe(3);
-    expect(scaled[2]?.[1]).toBe(37);
+    expect(singleGeometry.last).toEqual([94, 20]);
+
+    const flat = {
+      ...single,
+      points: [
+        single.points[0]!,
+        {
+          revision: 1,
+          quote: 10000,
+          createdAt: "2026-12-31T23:00:00.000Z",
+        },
+      ],
+    };
+    const flatGeometry = historyGeometry(flat, historyScale([flat]), 100, 40);
+    expect(flatGeometry.path.every(([, y]) => y === 20)).toBe(true);
+    expect(flatGeometry.path).toEqual([
+      [6, 20],
+      [94, 20],
+    ]);
+  });
+
+  it("handles missing initial points, current quotes and many long-session events", () => {
+    const fallback = normalizeHistorySeries({
+      initialQuote: 10000,
+      quote: 11000,
+      points: [
+        {
+          revision: 5,
+          quote: 11000,
+          createdAt: "2026-12-31T23:00:00.000Z",
+        },
+      ],
+    });
+    expect(
+      fallback.map(({ revision, quote }) => ({ revision, quote })),
+    ).toEqual([
+      { revision: 0, quote: 10000 },
+      { revision: 5, quote: 11000 },
+    ]);
+
+    const appended = normalizeHistorySeries({
+      initialQuote: 10000,
+      quote: 12000,
+      points: [
+        {
+          revision: 0,
+          quote: 10000,
+          createdAt: "2026-12-31T22:00:00.000Z",
+        },
+      ],
+    });
+    expect(appended.at(-1)).toMatchObject({ quote: 12000 });
+
+    const invalidTimestamp = normalizeHistorySeries({
+      initialQuote: 10000,
+      quote: 11000,
+      points: [
+        {
+          revision: 0,
+          quote: 10000,
+          createdAt: "not-a-date",
+        },
+        {
+          revision: 1,
+          quote: 11000,
+          createdAt: "2026-12-31T23:00:00.000Z",
+        },
+      ],
+    });
+    expect(
+      invalidTimestamp.map(({ revision, quote }) => ({ revision, quote })),
+    ).toEqual([
+      { revision: 0, quote: 10000 },
+      { revision: 1, quote: 11000 },
+    ]);
+    expect(invalidTimestamp[0]?.time).toBe(
+      Date.parse("2026-12-31T23:00:00.000Z"),
+    );
+
+    const points = Array.from({ length: 80 }, (_, revision) => ({
+      revision,
+      quote: 10000 + (revision % 7) * 150,
+      createdAt: new Date(
+        Date.UTC(2026, 11, 31, 20, 0, revision),
+      ).toISOString(),
+    }));
+    const input = { initialQuote: 10000, quote: points.at(-1)!.quote, points };
+    const scale = historyScale([input]);
+    const geometry = historyGeometry(input, scale, 560, 80);
+    expect(geometry.path.length).toBeGreaterThan(80);
+    expect(
+      geometry.path.every(([x, y]) => x >= 6 && x <= 554 && y >= 8 && y <= 72),
+    ).toBe(true);
+  });
+
+  it("uses one shared symmetric percentage domain and consistent x geometry across companies", () => {
+    const rising = {
+      initialQuote: 10000,
+      quote: 11000,
+      points: [
+        { revision: 0, quote: 10000, createdAt: "2026-12-31T22:00:00.000Z" },
+        { revision: 1, quote: 11000, createdAt: "2026-12-31T23:00:00.000Z" },
+      ],
+    };
+    const flatLater = {
+      initialQuote: 10000,
+      quote: 10000,
+      points: [
+        { revision: 0, quote: 10000, createdAt: "2026-12-31T22:30:00.000Z" },
+        { revision: 0, quote: 10000, createdAt: "2026-12-31T23:30:00.000Z" },
+      ],
+    };
+    const scale = historyScale([rising, flatLater]);
+    expect(scale.time).toEqual({
+      start: Date.parse("2026-12-31T22:00:00.000Z"),
+      end: Date.parse("2026-12-31T23:30:00.000Z"),
+    });
+    expect(scale.ratio).toBeCloseTo(0.1);
+    const risingGeometry = historyGeometry(rising, scale, 100, 40);
+    const flatGeometry = historyGeometry(flatLater, scale, 100, 40);
+    expect(risingGeometry.last[1]).toBe(8);
+    expect(flatGeometry.last[1]).toBe(20);
+    const laterStartX = flatGeometry.path[0]![0];
+    expect(laterStartX).toBeGreaterThan(risingGeometry.path[0]![0]);
+  });
+
+  it("handles falling histories and zero-span timestamps without clipping", () => {
+    const falling = {
+      initialQuote: 10000,
+      quote: 7500,
+      points: [
+        { revision: 0, quote: 10000, createdAt: "2026-12-31T22:00:00.000Z" },
+        { revision: 1, quote: 7500, createdAt: "2026-12-31T23:00:00.000Z" },
+      ],
+    };
+    const scale = historyScale([falling]);
+    expect(scale.ratio).toBeCloseTo(0.25);
+    const geometry = historyGeometry(falling, scale, 100, 40);
+    expect(geometry.path.at(-1)).toEqual([94, 32]);
+
+    const sameTime = {
+      initialQuote: 10000,
+      quote: 12000,
+      points: [
+        { revision: 0, quote: 10000, createdAt: "2026-12-31T23:00:00.000Z" },
+        { revision: 1, quote: 12000, createdAt: "2026-12-31T23:00:00.000Z" },
+      ],
+    };
+    const sameTimeGeometry = historyGeometry(
+      sameTime,
+      historyScale([sameTime]),
+      100,
+      40,
+    );
+    expect(sameTimeGeometry.path).toEqual([
+      [6, 20],
+      [94, 20],
+      [94, 8],
+    ]);
+    expect(sameTimeGeometry.last).toEqual([94, 8]);
   });
 
   it("formats ticker entries with placements, signed moves and result state", () => {

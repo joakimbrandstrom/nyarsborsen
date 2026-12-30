@@ -333,15 +333,19 @@ and clear each saved session or the site data when finished. The server stores
 only session-token hashes. Use HTTPS if the LAN is not trusted against
 eavesdropping.
 
-The TV board links to the player and host views while keeping the active party.
-It also has Swedish keyboard/remote-accessible **"Ljud av/på"** and
-**"Rörelse av/på"** controls plus **"Helskärm"**. Sound is off by default and
-uses only subtle original browser-synthesized cues (no music or external
-media); motion follows the TV browser's reduced-motion setting until changed.
-Both choices persist locally on that TV device with no server schema changes,
-and the board stays usable with sound and motion disabled. Browsers may require
-one click or key press on the TV before audio can play, so a persisted sound
-setting can stay silent until the first user gesture. The host link opens
+The TV board links to the player and host views while keeping the active party
+and keeps **"Helskärm"**, market/connection status and a compact news ticker in
+the header and footer areas. The main TV header deliberately has no sound or
+motion toggle buttons, and the dashboard never starts audio on its own. Motion
+follows the operating system's `prefers-reduced-motion` setting (with a CSS
+fallback) and is not persisted as a TV-only preference. The ten-company and
+ten-investor exchange view fits all rows and standings at 1920×1080 and
+1366×768 without horizontal scrolling, clipped content or vertical scrolling.
+Each company history column plots committed price points on a shared time axis
+using step lines on a shared symmetric percentage-change scale from the initial
+quote (minimum ±5%), with the initial/reference baseline, a marked last price
+and direction; the numeric price and percentage columns remain authoritative.
+The host link opens
 the host view directly by design: host actions still need
 the host password, but on a shared browser with a stored host session the
 controls open immediately. Run the TV/audience board on a dedicated browser or
@@ -450,9 +454,9 @@ npm run test:e2e
 ```
 
 For a manual rehearsal, start the app against a disposable database and seed a
-fictional lobby. The seed creates a new party and three sample players; do not
-run it against a live party database. Set a strong local rehearsal passphrase
-in `HOST_SECRET` in your shell first.
+fictional lobby. The original seed creates a new party and three sample players;
+do not run either seed against a live party database. Set a strong local
+rehearsal passphrase in `HOST_SECRET` in your shell first.
 
 ```sh
 export HOST_SECRET
@@ -461,7 +465,20 @@ NYARSBORSEN_URL=http://127.0.0.1:3000 \
 node scripts/seed-demo.mjs
 ```
 
-The seed script sends `HOST_SECRET` to `NYARSBORSEN_URL`. Plain HTTP is
+For a ten-participant party rehearsal, `scripts/seed-demo-ten.mjs` uses the same
+guard and confirmation rules, creates ten fictional companies (including long
+display names), opens the market, records a few trades, settles three game
+activities so the histories include rising, falling and flat trends, and
+leaves an upcoming activity announced:
+
+```sh
+export HOST_SECRET
+DEMO_SEED_CONFIRM=I_UNDERSTAND \
+NYARSBORSEN_URL=http://127.0.0.1:3000 \
+node scripts/seed-demo-ten.mjs
+```
+
+The seed scripts send `HOST_SECRET` to `NYARSBORSEN_URL`. Plain HTTP is
 allowed only for loopback addresses. For a remote HTTPS server, set
 `DEMO_SEED_CONFIRM` to `I_UNDERSTAND:<origin>` (for example,
 `I_UNDERSTAND:https://rehearsal.example.com`) so the target is explicit.

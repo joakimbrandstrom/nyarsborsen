@@ -14,12 +14,12 @@ main.tv-board {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-rows: auto 1fr auto auto;
-  gap: clamp(0.9rem, 1.5vw, 2rem);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(0.35rem, 0.6vw, 0.75rem);
   box-sizing: border-box;
   min-height: 100svh;
   max-width: none;
-  padding: clamp(1rem, 1.8vw, 3.5rem) clamp(1rem, 3vw, 4.5rem);
+  padding: clamp(0.5rem, 0.75vw, 1rem) clamp(0.9rem, 1.8vw, 2.6rem);
   color: var(--tv-text);
   background:
     radial-gradient(
@@ -33,7 +33,7 @@ main.tv-board {
       transparent 44%
     ),
     linear-gradient(150deg, var(--tv-bg), #101825 56%, #0b121d);
-  font-size: clamp(1rem, 1.1vw, 1.6rem);
+  font-size: clamp(0.95rem, 1vw, 1.35rem);
   font-variant-numeric: tabular-nums;
 }
 
@@ -80,7 +80,7 @@ main.tv-board::before {
 
 .tv-header {
   align-items: flex-start;
-  padding-bottom: clamp(0.8rem, 1.5vw, 1.6rem);
+  padding-bottom: clamp(0.35rem, 0.65vw, 0.75rem);
   border-bottom: 1px solid var(--tv-line);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent);
 }
@@ -89,6 +89,8 @@ main.tv-board::before {
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
+  column-gap: 0.8rem;
+  row-gap: 0.35rem;
 }
 
 .tv-heading {
@@ -100,7 +102,7 @@ main.tv-board::before {
   align-items: center;
   gap: 0.5em;
   color: var(--tv-gold);
-  font-size: clamp(1rem, 1.15vw, 1.45rem);
+  font-size: clamp(0.85rem, 0.95vw, 1.15rem);
   font-weight: 720;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -121,9 +123,9 @@ main.tv-board::before {
 }
 
 .tv-game-code {
-  margin-top: 0.35em;
+  margin-top: 0.2em;
   color: var(--tv-muted);
-  font-size: clamp(0.9rem, 1.05vw, 1.3rem);
+  font-size: clamp(0.78rem, 0.85vw, 1rem);
   letter-spacing: 0.08em;
 }
 
@@ -150,29 +152,33 @@ main.tv-board::before {
 .tv-header h1 {
   margin: 0.07em 0 0;
   font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(2.2rem, 4.15vw, 5.2rem);
+  font-size: clamp(1.7rem, 2.7vw, 3.4rem);
   font-weight: 500;
   letter-spacing: -0.035em;
-  line-height: 1.05;
+  line-height: 1.03;
   overflow-wrap: anywhere;
 }
 
 .tv-status {
   min-width: max-content;
-  padding: 0.5em 0.75em;
+  padding: 0.28em 0.6em;
   border: 1px solid var(--tv-line);
-  border-radius: 0.65rem;
+  border-radius: 0.55rem;
   background: rgba(7, 12, 20, 0.55);
   text-align: end;
 }
 
 .tv-status p {
   display: flex;
-  gap: 0.5em;
+  gap: 0.45em;
   align-items: center;
   justify-content: flex-end;
   font-weight: 750;
-  font-size: clamp(1.05rem, 1.55vw, 1.9rem);
+  font-size: clamp(0.95rem, 1.15vw, 1.45rem);
+}
+
+.tv-status > span {
+  font-size: 0.82em;
 }
 
 .tv-status p::before {
@@ -232,13 +238,6 @@ main.tv-board::before {
   outline-offset: 3px;
 }
 
-.tv-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45em;
-}
-
 .tv-view-nav {
   display: flex;
   gap: 1em;
@@ -295,20 +294,20 @@ main.tv-board::before {
 .tv-final,
 .tv-lobby-board {
   display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
   min-height: 100%;
-  gap: clamp(0.85rem, 1.4vw, 1.8rem);
+  gap: clamp(0.45rem, 0.75vw, 0.9rem);
 }
 
 .tv-exchange-side {
   display: grid;
   align-content: start;
-  gap: clamp(0.85rem, 1.4vw, 1.8rem);
+  gap: clamp(0.45rem, 0.75vw, 0.9rem);
 }
 
 .tv-panel {
   min-width: 0;
-  padding: clamp(0.9rem, 1.55vw, 2rem);
+  padding: clamp(0.45rem, 0.7vw, 0.85rem) clamp(0.55rem, 0.85vw, 1rem);
   border: 1px solid var(--tv-line);
   border-radius: 0.8rem;
   background: linear-gradient(
@@ -323,15 +322,15 @@ main.tv-board::before {
 
 .tv-board h2 {
   font-family: var(--tv-serif);
-  font-size: clamp(1.4rem, 1.85vw, 2.2rem);
+  font-size: clamp(1.15rem, 1.35vw, 1.7rem);
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.1;
   overflow-wrap: anywhere;
 }
 
 .tv-panel-heading {
-  margin-bottom: 0.8em;
-  padding-bottom: 0.55em;
+  margin-bottom: 0.4em;
+  padding-bottom: 0.25em;
   border-bottom: 1px solid rgba(227, 200, 138, 0.22);
 }
 
@@ -438,28 +437,29 @@ main.tv-board::before {
 }
 
 .tv-quote-table th:first-child {
-  width: 31%;
-  padding-right: 0.6em;
+  width: 27%;
+  padding-right: 0.5em;
   text-align: start;
 }
 
 .tv-quote-table th:nth-child(2) {
-  width: 17%;
+  width: 12%;
 }
 
 .tv-quote-table th:nth-child(3) {
-  width: 18%;
+  width: 12%;
 }
 
 .tv-quote-table th:nth-child(4) {
-  width: 20%;
+  width: 15%;
 }
 
 .tv-quote-table tbody th,
 .tv-quote-table tbody td {
-  padding-block: 0.45em;
-  font-size: clamp(1.08rem, 1.55vw, 2rem);
-  line-height: 1.15;
+  padding-block: 0.14em;
+  font-size: clamp(1rem, 1.32vw, 1.65rem);
+  line-height: 1.08;
+  vertical-align: middle;
 }
 
 .tv-quote-table tbody th {
@@ -467,7 +467,30 @@ main.tv-board::before {
 }
 
 .tv-quote-table tbody .tv-long-name {
-  font-size: clamp(1rem, 1.28vw, 1.6rem);
+  font-size: clamp(0.82rem, 0.95vw, 1.15rem);
+  line-height: 1;
+}
+
+.tv-quote-table tbody .tv-long-name .tv-company-name {
+  line-height: 1;
+}
+
+.tv-quote-table tbody .tv-long-name .tv-company-ceo {
+  font-size: 0.78em;
+  line-height: 1.05;
+}
+
+.tv-company-name,
+.tv-company-ceo {
+  overflow-wrap: anywhere;
+}
+
+.tv-company-name {
+  line-height: 1.05;
+}
+
+.tv-company-ceo {
+  line-height: 1.12;
 }
 
 .tv-quote-table tbody td:nth-child(2) {
@@ -488,13 +511,12 @@ main.tv-board::before {
   animation: tv-value-pop 620ms ease-out both;
 }
 
-.tv-quote-table canvas {
-  display: inline-block;
-  max-width: 84%;
-  width: 9.5rem;
+.tv-history-chart {
+  display: block;
+  width: 100%;
+  max-width: none;
   height: auto;
   color: var(--tv-text);
-  vertical-align: middle;
 }
 
 .tv-move {
@@ -535,9 +557,18 @@ main.tv-board::before {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(5em, auto);
   align-items: center;
-  gap: 0.6em;
-  padding: 0.5em 0;
+  gap: 0.5em;
+  padding: 0.12em 0;
   border-top: 1px solid var(--tv-line);
+  line-height: 1.06;
+}
+
+.tv-ranking-name {
+  line-height: 1.08;
+}
+
+.tv-ranking-company {
+  line-height: 1.05;
 }
 
 .tv-ranking strong,
@@ -583,22 +614,54 @@ main.tv-board::before {
   line-height: 1.2;
 }
 
+.tv-exchange-side .tv-panel {
+  padding: clamp(0.28rem, 0.4vw, 0.5rem) clamp(0.4rem, 0.55vw, 0.65rem);
+}
+
+.tv-exchange-side .tv-panel-heading {
+  margin-bottom: 0.2em;
+  padding-bottom: 0.15em;
+}
+
 .tv-movers ul {
-  margin-top: 0.45em;
+  margin-top: 0.2em;
 }
 
 .tv-movers li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.6em;
-  padding: 0.4em 0;
+  gap: 0.5em;
+  padding: 0.1em 0;
   border-bottom: 1px solid var(--tv-line);
+  font-size: 0.85em;
 }
 
 .tv-activity p {
-  margin-top: 0.4em;
+  margin-top: 0.1em;
   color: var(--tv-gold);
+  font-size: 0.86em;
+}
+
+.tv-optional-events {
+  width: 100%;
+}
+
+.tv-exchange-side .optional-event-board {
+  padding: 0.35rem 0.5rem;
+}
+
+.tv-exchange-side .optional-event-board h2 {
+  font-size: 0.95rem;
+}
+
+.tv-exchange-side .optional-event-card {
+  padding: 0.35rem 0.45rem;
+  font-size: 0.85em;
+}
+
+.tv-exchange-side .optional-event-list {
+  gap: 0.3rem;
 }
 
 .tv-news.tv-ticker {
@@ -607,8 +670,8 @@ main.tv-board::before {
   align-items: center;
   column-gap: 1em;
   row-gap: 0.45em;
-  min-height: 3.2rem;
-  padding: 0.55em 0.95em;
+  min-height: 2.5rem;
+  padding: 0.32em 0.75em;
   border: 1px solid var(--tv-line);
   border-top: 2px solid var(--tv-gold);
   border-radius: 0.65rem;
@@ -620,7 +683,7 @@ main.tv-board::before {
 .tv-ticker h2 {
   color: var(--tv-gold);
   font-family: system-ui, sans-serif;
-  font-size: clamp(0.95rem, 1.1vw, 1.35rem);
+  font-size: clamp(0.82rem, 0.95vw, 1.15rem);
   font-weight: 750;
   letter-spacing: 0.14em;
   line-height: 1.1;
@@ -660,8 +723,8 @@ main.tv-board::before {
   align-items: center;
   gap: 0.5em;
   color: var(--tv-text);
-  font-size: clamp(0.98rem, 1.2vw, 1.5rem);
-  line-height: 1.25;
+  font-size: clamp(0.88rem, 1.05vw, 1.28rem);
+  line-height: 1.2;
   white-space: nowrap;
 }
 
@@ -703,9 +766,9 @@ main.tv-board::before {
 
 .tv-ticker-list {
   display: grid;
-  gap: 0.35em;
+  gap: 0.3em;
   min-width: 0;
-  max-height: min(5.5rem, 18vh);
+  max-height: min(4.8rem, 16vh);
   padding-right: 0.35em;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1022,7 +1085,7 @@ main.tv-board::before {
     forced-color-adjust: none;
   }
 
-  .tv-quote-table canvas {
+  .tv-history-chart {
     color: CanvasText;
   }
 }

@@ -37,12 +37,19 @@ names for key controls, QR alternative text, a board-to-player-and-back round
 trip that keeps the active board party and 44px navigation touch targets at
 phone widths, session isolation, wrong-party rejection, recovery, explicit
 refresh and a 10-second page-navigation smoke limit. A dedicated TV scenario
-checks the ticker and screen-reader status region, 44px controls, keyboard
-toggling and TV-device persistence of sound and motion preferences, a fresh
-browser honouring reduced motion, full-screen enter/exit when supported, and
-readable TV hierarchy/overflow at 1920×1080, 1280×720 and 320px widths with
-motion off. Assertions wait for application state; they do not use fixed delays
-as proof of correctness.
+checks the ticker and screen-reader status region, 44px controls, absence of
+sound/motion toggle buttons from the main TV header, a fresh browser honouring
+OS reduced motion, reconnecting status visibility, full-screen enter/exit when
+supported, and readable TV hierarchy/overflow at 1920×1080, 1280×720 and 320px
+widths with motion off. A ten-participant scenario seeds realistic rising,
+falling and flat histories with long names and populated news, verifies the
+guarded ten-player demo seed, asserts all ten quote rows and ten standings fit
+at 1920×1080 and 1366×768 without scrolling, clipping or overlap, verifies
+temporary reporter overlays do not displace rows, checks realtime chart/quote
+updates after settlement plus reload, and checks player and host views
+(including market lists and ten-company activity placement selection) at phone
+width. Assertions wait for application state; they do not use fixed delays as
+proof of correctness.
 
 ```sh
 npm ci
@@ -180,19 +187,21 @@ The test owns and removes its temporary database directory.
     text. On the TV, confirm the market state, quotes, standings and ticker
     remain clear from across the room without clipped UI at 1080p and 720p,
     that the ticker moves and result/quote changes animate briefly, and that the
-    live standings and news remain correct while an animation runs. Toggle
-    **"Ljud av/på"** and **"Rörelse av/på"** with keyboard/remote controls,
-    reload the TV browser and confirm both choices persist on that device.
-    Confirm sound starts off in a fresh browser with subtle original cues only
-    (no music or external media), that a persisted sound setting waits for the
-    first click or key press on a fresh reload as browser audio policy allows,
-    that reduced-motion settings start motion off, that
-    **"Helskärm"/"Avsluta helskärm"** enters and exits
-    full screen, and that the board stays fully readable and current with motion
-    and sound both disabled. Verify Swedish control labels, `aria-pressed`
-    state, visible focus, screen-reader status updates, sufficient contrast and
-    meaningful chart/QR alternative text. The automated test is a smoke check,
-    not a full WCAG audit.
+    live standings and news remain correct while an animation runs. Confirm the
+    main TV header has no **"Ljud på/av"** or **"Rörelse på/av"** buttons and
+    that no audio starts automatically. Confirm the OS/browser
+    `prefers-reduced-motion` setting turns motion off and that the board stays
+    fully readable and current with reduced motion, that
+    **"Helskärm"/"Avsluta helskärm"** enters and exits full screen, that the
+    header keeps direct/reconnecting/disconnected status visible, and that all
+    ten company rows and ten standings fit without scrolling, clipping or
+    overlap at the target TV resolution (1920×1080 and 1366×768). Confirm each
+    company history chart shows the initial baseline, step changes from real
+    committed points, a marked last price and direction, stays flat for
+    unchanged quotes, and updates after settlement without a page reload. Verify
+    Swedish control labels, visible focus, screen-reader status updates,
+    sufficient contrast and meaningful chart/QR alternative text. The automated
+    test is a smoke check, not a full WCAG audit.
 14. Record the browser/device, app commit, rehearsal date, failures and follow-up
     actions. Do not mark the release ready while a P0 acceptance check fails.
 
@@ -232,8 +241,9 @@ navigation still points at the new party.
 - [ ] Automatic activity halts, manual-hold preservation, final-closure protection and TV/player status verified in rehearsal.
 - [ ] Ranked 1st–10th results, applicable-rank limits, ties, explicit last-place choice and public placement/impact display verified in rehearsal.
 - [ ] Optional Spotify Jam invitation add/replace/hide/show/remove, no TV panel or music QR and player link verified; game unaffected when hidden or Spotify unavailable.
-- [ ] TV ticker, result animations, sound/motion controls persisted on the TV, full-screen handling, reduced-motion default, screen-reader labels/status and contrast verified at 1080p with motion and sound disabled.
+- [ ] TV ten-company/ten-investor layout, history charts, ticker, result animations, full-screen handling, OS reduced-motion behavior, no TV sound/motion controls, screen-reader labels/status and contrast verified at 1080p and 1366×768 with motion reduced.
 
-For a manual seeded lobby, follow the guarded `seed-demo.mjs` command in the
-README. It creates a new party and three fictional participants and does not
-delete or modify existing parties.
+For a manual seeded lobby, follow the guarded `seed-demo.mjs` (three players) or
+`seed-demo-ten.mjs` (ten players with rising, falling and flat histories and
+populated game news) commands in the README. Both create a new party and do
+not delete or modify existing parties.
