@@ -1,0 +1,44 @@
+.player-alerts {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 2;
+  box-sizing: border-box;
+  width: min(100%, 34rem);
+  max-height: 25vh;
+  max-height: 25dvh;
+  overflow: auto;
+  border: 1px solid #e3c88a;
+  border-radius: 0.6rem;
+  padding: 0.75rem 1rem;
+  background: #182232;
+  box-shadow: 0 0.25rem 1rem #0008;
+}
+
+.player-alerts h2 {
+  margin: 0 0 0.3rem;
+  color: #e3c88a;
+  font-size: 1rem;
+}
+
+.player-alerts p {
+  margin: 0.2rem 0;
+  overflow-wrap: anywhere;
+}
+
+.player-alerts-state {
+  font-weight: 700;
+}
+
+.player-alerts button {
+  margin-top: 0.3rem;
+}
+
+.player-alerts button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+.player-view :is(a, button, input, select, summary, textarea) {
+  scroll-margin-top: calc(25vh + 1rem);
+  scroll-margin-top: calc(25dvh + 1rem);
+}

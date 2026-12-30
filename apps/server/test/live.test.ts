@@ -580,6 +580,189 @@ describe("live party synchronization", () => {
     expect((await playerSnapshot(third)).portfolio.netValue).toBe("1004000");
   });
 
+  it("publishes persisted first-place winners on game news with ties and empty no-first results", async () => {
+    const { first, second, third, hostPost, publicSnapshot, playerSnapshot } =
+      await setup();
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "winner-open",
+    });
+    const tiedGame = (
+      await hostPost("/games", {
+        name: "Tredje ronden",
+        idempotencyKey: "winner-tied-game",
+      })
+    ).json<{ id: string }>();
+    await hostPost("/market/status", {
+      state: "halted",
+      reason: "Tredje ronden börjar",
+      idempotencyKey: "winner-halt",
+    });
+    const beforeTied = await publicSnapshot();
+    const tiedSettlement = (
+      await hostPost(`/games/${tiedGame.id}/settle`, {
+        outcomes: [
+          { companyId: first.player.company.id, outcome: "first" },
+          { companyId: second.player.company.id, outcome: "first" },
+          { companyId: third.player.company.id, outcome: "second" },
+        ],
+        expectedRevision: beforeTied.party.revision,
+        idempotencyKey: "winner-tied-settle",
+      })
+    ).json<{ id: string }>();
+
+    const noFirstGame = (
+      await hostPost("/games", {
+        name: "Fjärde ronden",
+        idempotencyKey: "winner-no-first-game",
+      })
+    ).json<{ id: string }>();
+    const beforeNoFirst = await publicSnapshot();
+    const noFirstSettlement = (
+      await hostPost(`/games/${noFirstGame.id}/settle`, {
+        outcomes: [{ companyId: third.player.company.id, outcome: "second" }],
+        expectedRevision: beforeNoFirst.party.revision,
+        idempotencyKey: "winner-no-first-settle",
+      })
+    ).json<{ id: string }>();
+
+    const snapshot = await publicSnapshot();
+    const tiedNews = snapshot.news.find(({ id }) => id === tiedSettlement.id);
+    expect(tiedNews?.winnerCompanyIds).toEqual([
+      first.player.company.id,
+      second.player.company.id,
+    ]);
+    expect(
+      snapshot.news.find(({ id }) => id === noFirstSettlement.id)
+        ?.winnerCompanyIds,
+    ).toEqual([]);
+    expect(
+      snapshot.news.find(({ kind }) => kind === "status"),
+    ).not.toHaveProperty("winnerCompanyIds");
+
+    const player = await playerSnapshot(third);
+    expect(
+      player.news.find(({ id }) => id === tiedSettlement.id)?.winnerCompanyIds,
+    ).toEqual(tiedNews?.winnerCompanyIds);
+    expect(
+      player.news.find(({ id }) => id === noFirstSettlement.id)
+        ?.winnerCompanyIds,
+    ).toEqual([]);
+
+    const publicResponse = await app.inject(
+      `${endpoint}/${first.party.id}/snapshot/public`,
+    );
+    expect(publicResponse.body).not.toContain(first.player.id);
+    expect(publicResponse.body).not.toContain(second.player.id);
+    expect(publicResponse.body).not.toContain(third.player.id);
+  });
+
+  it("keeps game winners party-scoped and leaves mission and status news private", async () => {
+    const {
+      host,
+      first,
+      second,
+      partyPath,
+      hostPost,
+      publicSnapshot,
+      playerSnapshot,
+    } = await setup();
+    await hostPost("/market/status", {
+      state: "open",
+      idempotencyKey: "privacy-open",
+    });
+    const game = (
+      await hostPost("/games", {
+        name: "Pappersjakten",
+        idempotencyKey: "privacy-game",
+      })
+    ).json<{ id: string }>();
+    await hostPost("/market/status", {
+      state: "halted",
+      reason: "Pappersjakten börjar",
+      idempotencyKey: "privacy-halt",
+    });
+    const beforeGame = await publicSnapshot();
+    const settlement = (
+      await hostPost(`/games/${game.id}/settle`, {
+        outcomes: [{ companyId: first.player.company.id, outcome: "first" }],
+        expectedRevision: beforeGame.party.revision,
+        idempotencyKey: "privacy-settle",
+      })
+    ).json<{ id: string }>();
+
+    const otherHost = await createParty("Främmande börsen");
+    const otherPlayer = await joinParty(otherHost, "Stormen", "Storm AB");
+    const now = new Date().toISOString();
+    database
+      .prepare(
+        `INSERT INTO games (party_id, id, name, state, created_at, settled_at)
+         VALUES (?, ?, ?, 'settled', ?, ?)`,
+      )
+      .run(otherHost.party.id, game.id, "Annan aktivitet", now, now);
+    database
+      .prepare(
+        `INSERT INTO game_results (party_id, game_id, company_id, outcome)
+         VALUES (?, ?, ?, 'first')`,
+      )
+      .run(otherHost.party.id, game.id, otherPlayer.player.company.id);
+
+    const missionId = "privacy-secret-mission";
+    const missionContent = "Hitta den hemliga pappersstjärnan";
+    database
+      .prepare(
+        `INSERT INTO missions (
+          party_id, id, participant_id, template_id, content, state,
+          assigned_at, claimed_at, reviewed_at
+        ) VALUES (?, ?, ?, ?, ?, 'approved', ?, ?, ?)`,
+      )
+      .run(
+        host.party.id,
+        missionId,
+        first.player.id,
+        "pappersstjärna",
+        missionContent,
+        now,
+        now,
+        now,
+      );
+    applyQuoteEvent(database, host.party.id, {
+      kind: "mission",
+      sourceId: missionId,
+      reason: missionContent,
+      idempotencyKey: "privacy-mission",
+      changes: [{ companyId: second.player.company.id, impactBps: 1_500 }],
+    });
+
+    const snapshot = await publicSnapshot();
+    const gameNews = snapshot.news.find(({ id }) => id === settlement.id);
+    expect(gameNews?.winnerCompanyIds).toEqual([first.player.company.id]);
+    expect(gameNews?.winnerCompanyIds).not.toContain(
+      otherPlayer.player.company.id,
+    );
+    for (const news of snapshot.news.filter(({ kind }) => kind !== "game")) {
+      expect(news).not.toHaveProperty("winnerCompanyIds");
+    }
+
+    const publicResponse = await app.inject(`${partyPath}/snapshot/public`);
+    for (const privateValue of [
+      missionId,
+      missionContent,
+      otherPlayer.player.company.id,
+      otherPlayer.player.id,
+      first.player.id,
+      second.player.id,
+    ]) {
+      expect(publicResponse.body).not.toContain(privateValue);
+    }
+
+    const player = await playerSnapshot(second);
+    expect(
+      player.news.find(({ id }) => id === settlement.id)?.winnerCompanyIds,
+    ).toEqual([first.player.company.id]);
+    expect(JSON.stringify(player)).not.toContain(missionContent);
+  });
+
   it("keeps live snapshots scoped to the viewer and party", async () => {
     const { host, first, second, partyPath } = await setup();
     const otherHost = await createParty("Främmande börsen");

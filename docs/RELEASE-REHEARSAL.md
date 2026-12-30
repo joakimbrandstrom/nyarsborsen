@@ -49,13 +49,16 @@ The test owns and removes its temporary database directory.
    described above.
 3. Open trading. Buy and sell a small number of shares. Confirm the virtual
    cash, holdings and quote history update, then halt trading and confirm a
-   player cannot trade while halted.
+   player cannot trade while halted. Confirm the player view displays the
+   market-state update and has no ordinary "Byt sällskap" button.
 4. Announce a physical game, check that the result form shows each configured
    result percentage with an example price effect and explains that custom
    percentages ignore difficulty, choose a difficulty (normal is preselected;
    easy, normal or hard) for preset results or enter an exact custom percentage,
-   preview the price changes, and settle. Confirm the host, players and TV show
-   the resulting market state.
+   preview the price changes, and settle. Confirm the player view displays the
+   new activity and the explicitly recorded first-place winner or tied winners,
+   and that the host, players and TV show the resulting market state. These
+   alerts are in-app only, not background phone notifications.
 5. Reopen trading. Assign a voluntary mission, claim it, and approve it from
    the host. Confirm the text stays private to that player and the host unless
    the host explicitly reveals it.

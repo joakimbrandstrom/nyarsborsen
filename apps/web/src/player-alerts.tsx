@@ -1,0 +1,71 @@
+import {
+  companyCeoName,
+  type MarketNews,
+  type PlayerSnapshot,
+} from "@nyarsborsen/shared/live";
+import { useState } from "react";
+import "./player-alerts.css";
+
+export function PlayerAlerts({
+  snapshot,
+  marketLabel,
+}: {
+  snapshot: PlayerSnapshot;
+  marketLabel: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const activeGames = snapshot.announcedGames.slice(-3).reverse();
+  const news = snapshot.news.slice(0, 3);
+  const latestGame = activeGames[0];
+  const latestNews = news[0];
+  const showLatestGame =
+    latestGame && (!latestNews || latestGame.createdAt >= latestNews.createdAt);
+
+  function newsText(item: MarketNews): string {
+    const winners =
+      item.kind === "game"
+        ? (item.winnerCompanyIds ?? []).flatMap((id) => {
+            const company = snapshot.party.companies.find(
+              (entry) => entry.id === id,
+            );
+            return company ? [companyCeoName(company)] : [];
+          })
+        : [];
+    return winners.length > 0
+      ? `${item.reason} · Vinnare: ${winners.join(", ")}`
+      : item.reason;
+  }
+
+  return (
+    <section className="player-alerts" aria-label="Börshändelser">
+      <h2>Börshändelser</h2>
+      <div role="status">
+        <p className="player-alerts-state">{marketLabel}</p>
+        {showLatestGame ? (
+          <p>Aktivitet: {latestGame.name}</p>
+        ) : (
+          latestNews && <p>{newsText(latestNews)}</p>
+        )}
+      </div>
+      {(activeGames.length > 0 || news.length > 0) && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Dölj fler händelser" : "Visa fler händelser"}
+        </button>
+      )}
+      {expanded && (
+        <div className="player-alerts-history">
+          {activeGames.map((game) => (
+            <p key={game.id}>Aktivitet: {game.name}</p>
+          ))}
+          {news.map((item) => (
+            <p key={item.id}>{newsText(item)}</p>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

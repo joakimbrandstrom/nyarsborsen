@@ -149,6 +149,12 @@ projection includes the party's review queue. Public news reports only generic
 mission price changes. An explicit host reveal of an approved or exposed task
 publishes the company ID and task text in a separate snapshot field.
 
+Players see an in-app live region with the current market state, announced
+activities and recent public events while the page is open. Settled game
+news identifies explicitly recorded first-place companies, including ties;
+it does not infer a winner from a price movement. On a local network, the
+display requires neither browser push services nor internet access.
+
 ## Live updates
 
 The one-origin server exposes a revision-only Server-Sent Events stream. It

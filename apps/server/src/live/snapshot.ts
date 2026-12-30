@@ -20,11 +20,13 @@ import { createStandingsReader } from "../trading/standings.js";
 const newsLimit = 50;
 const historyLimit = 60;
 
-type NewsRow = Omit<MarketNews, "changes"> & {
+type NewsRow = Omit<MarketNews, "changes" | "winnerCompanyIds"> & {
   companyId: string | null;
   beforeQuote: number | null;
   quote: number | null;
 };
+
+type WinnerRow = { eventId: string; companyId: string };
 
 type HistoryPoint = MarketHistory["points"][number];
 type HistoryRow = HistoryPoint & { companyId: string };
@@ -50,6 +52,20 @@ export function createSnapshotReader(
     LEFT JOIN price_points AS point
       ON point.party_id = event.party_id AND point.event_id = event.id
     ORDER BY event.revision DESC, point.rowid
+  `);
+  const winnerRows = db.prepare(`
+    SELECT event.id AS eventId, result.company_id AS companyId
+    FROM (
+      SELECT party_id, id, revision, game_id
+      FROM market_events
+      WHERE party_id = ? AND kind = 'game' AND game_id IS NOT NULL
+      ORDER BY revision DESC LIMIT ?
+    ) AS event
+    JOIN game_results AS result
+      ON result.party_id = event.party_id
+      AND result.game_id = event.game_id
+      AND result.outcome = 'first'
+    ORDER BY event.revision DESC, result.rowid
   `);
 
   const historyRows = db.prepare(`
@@ -94,6 +110,19 @@ export function createSnapshotReader(
         item.changes.push({ companyId, beforeQuote, quote });
       }
       news.set(id, item);
+    }
+
+    const gameNews = [...news.values()].filter(({ kind }) => kind === "game");
+    if (gameNews.length > 0) {
+      const winners = new Map<string, string[]>();
+      for (const row of winnerRows.all(partyId, newsLimit) as WinnerRow[]) {
+        const ids = winners.get(row.eventId) ?? [];
+        ids.push(row.companyId);
+        winners.set(row.eventId, ids);
+      }
+      for (const item of gameNews) {
+        item.winnerCompanyIds = winners.get(item.id) ?? [];
+      }
     }
     return [...news.values()];
   }
