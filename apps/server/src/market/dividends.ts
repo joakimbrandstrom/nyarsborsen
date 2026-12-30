@@ -11,18 +11,25 @@ import { transaction } from "../db/database.js";
 import { createRepository, type PartyRecord } from "../db/repository.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields } from "../lobby/validation.js";
-import { requireReferenceId } from "./command-helpers.js";
 import { requireMarketKey } from "./status.js";
 import { readMarketRules } from "./rules.js";
 
 const maxAmount = BigInt(Number.MAX_SAFE_INTEGER);
 
 function requireCompanyId(value: unknown): string {
-  return requireReferenceId(
-    value,
-    "invalid_dividend",
-    "Välj ett bolag för utdelningen.",
-  );
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.length > 128 ||
+    /[\p{Cc}\p{Bidi_Control}]/u.test(value)
+  ) {
+    throw new LobbyError(
+      400,
+      "invalid_dividend",
+      "Välj ett bolag för utdelningen.",
+    );
+  }
+  return value;
 }
 
 function requireAmountPerShare(value: unknown): number {
