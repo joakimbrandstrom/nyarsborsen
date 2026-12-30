@@ -1,5 +1,6 @@
 import type {
   CompanyTradeTotals,
+  GameResultOutcome,
   HostSnapshot,
   MarketHistory,
   MarketNews,
@@ -29,7 +30,7 @@ const historyLimit = 60;
 
 type NewsRow = Omit<
   MarketNews,
-  "changes" | "winnerCompanyIds" | "optionalEventId"
+  "changes" | "winnerCompanyIds" | "placements" | "optionalEventId"
 > & {
   companyId: string | null;
   beforeQuote: number | null;
@@ -38,6 +39,15 @@ type NewsRow = Omit<
 };
 
 type WinnerRow = { eventId: string; companyId: string };
+type PlacementRow = {
+  eventId: string;
+  companyId: string;
+  outcome: GameResultOutcome;
+  impactBps: number | null;
+  lastPlace: number;
+  lastPlaceChoice: "rank" | "penalty" | null;
+};
+type HostPlacementRow = Omit<PlacementRow, "eventId"> & { gameId: string };
 
 type HistoryPoint = MarketHistory["points"][number];
 type HistoryRow = HistoryPoint & { companyId: string };
@@ -80,6 +90,27 @@ export function createSnapshotReader(
       AND result.game_id = event.game_id
       AND result.outcome = 'first'
     ORDER BY event.revision DESC, result.rowid
+  `);
+  const placementRows = db.prepare(`
+    SELECT event.id AS eventId, result.company_id AS companyId, result.outcome,
+      result.impact_bps AS impactBps, result.last_place AS lastPlace,
+      result.last_place_choice AS lastPlaceChoice
+    FROM (
+      SELECT party_id, id, revision, game_id
+      FROM market_events
+      WHERE party_id = ? AND kind = 'game' AND game_id IS NOT NULL
+      ORDER BY revision DESC LIMIT ?
+    ) AS event
+    JOIN game_results AS result
+      ON result.party_id = event.party_id
+      AND result.game_id = event.game_id
+    ORDER BY event.revision DESC, result.rowid
+  `);
+  const hostPlacementRows = db.prepare(`
+    SELECT game_id AS gameId, company_id AS companyId, outcome,
+      impact_bps AS impactBps, last_place AS lastPlace,
+      last_place_choice AS lastPlaceChoice
+    FROM game_results WHERE party_id = ? ORDER BY rowid
   `);
 
   const dividendNewsRows = db.prepare(`
@@ -151,6 +182,16 @@ export function createSnapshotReader(
     return news;
   }
 
+  function gamePlacements(rows: readonly PlacementRow[]) {
+    return rows.map((row) => ({
+      companyId: row.companyId,
+      outcome: row.outcome,
+      impactBps: row.impactBps,
+      lastPlace: row.lastPlace === 1,
+      lastPlaceChoice: row.lastPlaceChoice,
+    }));
+  }
+
   function attachGameWinners(items: MarketNews[], partyId: string): void {
     const gameNews = items.filter(({ kind }) => kind === "game");
     if (gameNews.length === 0) return;
@@ -160,9 +201,30 @@ export function createSnapshotReader(
       ids.push(row.companyId);
       winners.set(row.eventId, ids);
     }
+    const placements = new Map<string, PlacementRow[]>();
+    for (const row of placementRows.all(partyId, newsLimit) as PlacementRow[]) {
+      const rows = placements.get(row.eventId) ?? [];
+      rows.push(row);
+      placements.set(row.eventId, rows);
+    }
     for (const item of gameNews) {
       item.winnerCompanyIds = winners.get(item.id) ?? [];
+      item.placements = gamePlacements(placements.get(item.id) ?? []);
     }
+  }
+
+  function readHostGames(games: GameRecord[], partyId: string) {
+    const byGame = new Map<string, PlacementRow[]>();
+    for (const row of hostPlacementRows.all(partyId) as HostPlacementRow[]) {
+      const rows = byGame.get(row.gameId) ?? [];
+      rows.push({ ...row, eventId: row.gameId });
+      byGame.set(row.gameId, rows);
+    }
+
+    return games.map((game) => ({
+      ...game,
+      placements: gamePlacements(byGame.get(game.id) ?? []),
+    }));
   }
 
   function readNews(partyId: string): MarketNews[] {
@@ -284,7 +346,7 @@ export function createSnapshotReader(
         participants,
         settings,
         template,
-        games,
+        games: readHostGames(games, partyId),
         dividends: readHostDividends(db, partyId),
         missions: missionReader.host(partyId),
         optionalEvents: optionalEventReader.host(partyId),

@@ -9,6 +9,8 @@ import {
   availableRankingOutcomes,
   DEFAULT_HOST_ACTIVITY_DIFFICULTY,
   formatActivityPercent,
+  formatGamePlacement,
+  formatGamePlacements,
 } from "../src/activity-results.js";
 
 describe("activity result ranking reference", () => {
@@ -21,15 +23,47 @@ describe("activity result ranking reference", () => {
     expect(availableRankingOutcomes(DEFAULT_MARKET_RULES)).toEqual([
       "first",
       "second",
+      "third",
+      "fourth",
+      "fifth",
+      "sixth",
+      "seventh",
+      "eighth",
+      "ninth",
+      "tenth",
       "personal_record",
       "duel",
     ]);
-    const easy = activityRankingExamples(DEFAULT_MARKET_RULES, "easy");
+    expect(availableRankingOutcomes(DEFAULT_MARKET_RULES, 3)).toEqual([
+      "first",
+      "second",
+      "third",
+      "personal_record",
+      "duel",
+    ]);
+    const easy = activityRankingExamples(DEFAULT_MARKET_RULES, "easy", 3);
     expect(easy[0]).toEqual({
       outcome: "first",
       configuredImpactBps: 2_000,
       effectiveImpactBps: 500,
       example: { beforeQuote: 10_000, afterQuote: 10_500 },
+    });
+    expect(easy.find(({ outcome }) => outcome === "third")).toEqual({
+      outcome: "third",
+      configuredImpactBps: 800,
+      effectiveImpactBps: 200,
+      example: { beforeQuote: 10_000, afterQuote: 10_200 },
+    });
+    const tenth = activityRankingExamples(
+      DEFAULT_MARKET_RULES,
+      "normal",
+      10,
+    ).find(({ outcome }) => outcome === "tenth");
+    expect(tenth).toEqual({
+      outcome: "tenth",
+      configuredImpactBps: 0,
+      effectiveImpactBps: 0,
+      example: { beforeQuote: 10_000, afterQuote: 10_000 },
     });
     expect(formatActivityPercent(2_000)).toBe("+20,00 %");
     expect(formatActivityPercent(-1_000)).toBe("−10,00 %");
@@ -94,5 +128,43 @@ describe("activity result ranking reference", () => {
       expect(Number.isSafeInteger(row.effectiveImpactBps)).toBe(true);
       expect(formatActivityPercent(row.effectiveImpactBps)).not.toMatch(/\./);
     }
+  });
+  it("formats recorded placements including penalty and legacy null impacts", () => {
+    const placements = [
+      {
+        companyId: "flinga",
+        outcome: "third" as const,
+        impactBps: -500,
+        lastPlace: true,
+        lastPlaceChoice: "penalty" as const,
+      },
+      {
+        companyId: "midnatt",
+        outcome: "second" as const,
+        impactBps: null,
+        lastPlace: false,
+        lastPlaceChoice: null,
+      },
+      {
+        companyId: "missing",
+        outcome: "fourth" as const,
+        impactBps: 400,
+        lastPlace: false,
+        lastPlaceChoice: null,
+      },
+    ];
+    expect(formatGamePlacement(placements[0]!)).toBe(
+      "Tredjeplats (sistaplatsavdrag) −5,00 %",
+    );
+    expect(formatGamePlacement(placements[1]!)).toBe("Andraplats");
+    expect(
+      formatGamePlacements(placements, [
+        { id: "flinga", name: "Flinga AB", ceoName: "Snöflingan" },
+        { id: "midnatt", name: "Midnatt AB" },
+      ]),
+    ).toEqual([
+      "Flinga AB (Vd: Snöflingan): Tredjeplats (sistaplatsavdrag) −5,00 %",
+      "Midnatt AB (Vd: Midnatt AB): Andraplats",
+    ]);
   });
 });

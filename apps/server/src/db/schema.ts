@@ -881,4 +881,38 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 13,
+    sql: `
+      CREATE TABLE game_results_v13 (
+        party_id TEXT NOT NULL,
+        game_id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN (
+          'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh',
+          'eighth', 'ninth', 'tenth', 'last', 'personal_record', 'duel', 'custom'
+        )),
+        impact_bps INTEGER
+          CHECK (impact_bps IS NULL OR impact_bps BETWEEN -10000 AND 10000),
+        last_place INTEGER NOT NULL DEFAULT 0 CHECK (last_place IN (0, 1)),
+        last_place_choice TEXT
+          CHECK (last_place_choice IS NULL OR last_place_choice IN ('rank', 'penalty')),
+        PRIMARY KEY (party_id, game_id, company_id),
+        FOREIGN KEY (party_id, game_id) REFERENCES games(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, company_id) REFERENCES companies(party_id, id) ON DELETE CASCADE,
+        CHECK ((last_place = 1) = (last_place_choice IS NOT NULL))
+      ) STRICT;
+
+      INSERT INTO game_results_v13 (
+        rowid, party_id, game_id, company_id, outcome, impact_bps,
+        last_place, last_place_choice
+      )
+      SELECT rowid, party_id, game_id, company_id, outcome, NULL, 0, NULL
+      FROM game_results ORDER BY rowid;
+
+      DROP TABLE game_results;
+      ALTER TABLE game_results_v13 RENAME TO game_results;
+      CREATE INDEX game_results_company ON game_results(party_id, company_id);
+    `,
+  },
 ] as const;

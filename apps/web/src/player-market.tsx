@@ -6,6 +6,7 @@ import type {
   TradeSide,
 } from "@nyarsborsen/shared/trading";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { formatGamePlacements } from "./activity-results.js";
 import type { LivePhase } from "./live.js";
 import {
   formatVirtualMoney,
@@ -519,14 +520,25 @@ export function PlayerMarket({
         <section className="player-panel" aria-labelledby="player-news-heading">
           <h2 id="player-news-heading">Börsnyheter</h2>
           <ul className="player-lines">
-            {news.slice(0, 5).map((article) => (
-              <li key={article.id}>
-                <span>{article.reason}</span>
-                <time dateTime={article.createdAt}>
-                  {timeFormat.format(new Date(article.createdAt))}
-                </time>
-              </li>
-            ))}
+            {news.slice(0, 5).map((article) => {
+              const placements =
+                article.kind === "game" && article.placements
+                  ? formatGamePlacements(article.placements, party.companies)
+                  : [];
+              return (
+                <li key={article.id}>
+                  <span>
+                    {article.reason}
+                    {placements.length > 0
+                      ? ` · Resultat: ${placements.join("; ")}`
+                      : ""}
+                  </span>
+                  <time dateTime={article.createdAt}>
+                    {timeFormat.format(new Date(article.createdAt))}
+                  </time>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

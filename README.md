@@ -127,6 +127,18 @@ party or game data. Writes, previews and imports require an authenticated host
 session, and `HOST_SECRET` is required to create parties and host sessions; the
 library is writable only by the trusted party host.
 
+## Ranked activity results
+
+Activity results can record explicit placements from 1st through 10th with
+configurable impacts per rank, ties and an optional separate last-place
+penalty. New-party defaults are 1st +20%, 2nd +10%, 3rd +8%, 4th +6%, 5th +5%,
+6th +4%, 7th +3%, 8th +2%, 9th +1% and 10th 0%; they are editable before the
+market opens and locked afterwards. Only applicable placements for the roster
+need to be recorded, last place is never inferred from 10th place and never
+stacks with a rank impact, and existing parties without rank-specific rules
+keep them neutral at 0% unless configured or entered as a custom percentage.
+Historical results and already-locked rules are not changed.
+
 ## Optional market events
 
 Optional market events are disabled by default and can be enabled per party in

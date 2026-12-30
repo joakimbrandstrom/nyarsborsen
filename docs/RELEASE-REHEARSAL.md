@@ -67,11 +67,19 @@ The test owns and removes its temporary database directory.
    Confirm the result form shows each configured result percentage with an
    example price effect and explains that custom percentages ignore difficulty,
    choose a difficulty (normal is preselected; easy, normal or hard) for preset
-   results or enter an exact custom percentage, preview the price changes, and
-   settle. Confirm preview and settlement keep trading halted, the player view
-   displays the new activity and explicitly recorded first-place winner or tied
-   winners, and the host, players and TV show the resulting market state. These
-   alerts are in-app only, not background phone notifications.
+   results or enter an exact custom percentage, and record explicit placements
+   only for applicable ranks (for example 1st through 3rd with three players,
+   10th only when the roster has at least ten participants). Preview the result
+   and confirm it shows the selected placement, company and CEO, base impact,
+   scaled effect and old/new stock quote. Confirm ties share a placement,
+   duplicate company assignments are rejected, a 10th-place result is not
+   treated as last place, and when a company is both placed and marked last the
+   host explicitly chooses either the placement impact or the last-place penalty
+   without stacking. Settle and confirm preview and settlement keep trading
+   halted, the public activity news and player/TV views display the recorded
+   placements and impacts including first-place winners or tied winners, and the
+   host, players and TV show the resulting market state. These alerts are
+   in-app only, not background phone notifications.
 5. Try a manual reopen while the activity is still active and confirm it is
    rejected with a clear Swedish explanation. Close the settled activity and
    confirm trading reopens automatically only because it was open before the
@@ -152,6 +160,7 @@ navigation still points at the new party.
 - [ ] Backup and restore tested using a copy; original party data left intact.
 - [ ] No unresolved P0 issues or private mission text exposed without approval.
 - [ ] Automatic activity halts, manual-hold preservation, final-closure protection and TV/player status verified in rehearsal.
+- [ ] Ranked 1st–10th results, applicable-rank limits, ties, explicit last-place choice and public placement/impact display verified in rehearsal.
 
 For a manual seeded lobby, follow the guarded `seed-demo.mjs` command in the
 README. It creates a new party and three fictional participants and does not

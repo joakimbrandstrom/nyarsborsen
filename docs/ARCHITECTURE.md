@@ -58,19 +58,43 @@ Host commands open or halt the market and record a public reason. Activities
 can be announced before settlement. Starting an activity atomically enforces
 the activity halt, so result preview, confirmation and settlement are allowed
 while the market is effectively halted without a separate host pause.
-Result outcomes are explicitly
-selected per company, so sharing a rank applies the same configured impact to
-each tied company. A result preview reads the current quotes and revision.
-Confirmation requires that revision, and records the settlement, outcomes,
-quote changes and history together under a single writer transaction while
-the market is halted. Corrections can reference a prior market event and follow
+Result outcomes are explicitly selected per company, with placements from 1st
+through 10th plus personal record, duel, custom and the legacy last-place
+penalty. Sharing a rank applies the same configured impact to each tied
+company. Duplicate company assignments and placements beyond the party's
+participant count are rejected, while partial rankings and ties are accepted
+without inferring unrecorded outcomes. A result preview reads the current
+quotes and revision and returns each selected outcome, base impact, scaled
+effective impact, last-place choice and old/new quote. Confirmation requires
+that revision, and records the settlement, outcomes, effective impacts, quote
+changes and history together under a single writer transaction while the
+market is halted. Corrections can reference a prior market event and follow
 the same preview and confirmation protocol. The market can reopen after settlement.
+
+Schema migration 13 rebuilds `game_results` to allow `third` through `tenth`
+and stores each new row's effective `impact_bps`, `last_place` flag and
+`last_place_choice` (`rank` or `penalty`) while preserving historical rows with
+null impact metadata. The default rule set includes configurable rank impacts
+(1st +20%, 2nd +10%, 3rd +8%, 4th +6%, 5th +5%, 6th +4%, 7th +3%, 8th +2%,
+9th +1%, 10th 0%) for new parties. Party rules saved before these keys existed
+are still accepted: legacy seven-key impact objects fill new rank keys with a
+neutral 0% so locked rules and existing parties are not silently changed. A
+party created without a template now stores its explicit default rules JSON;
+stored `{}` legacy parties resolve to neutral rank defaults. Historical
+`first`, `second` and `last` results remain unchanged.
+
+The optional last-place penalty remains based on the actual result and is not
+synonymous with 10th place. When a ranked company is also marked last, the
+caller must explicitly choose either the placement impact or the last-place
+penalty; the server rejects an omitted choice with `last_place_choice_required`
+and never stacks both effects. Legacy `outcome: "last"` requests keep their
+existing behavior.
 
 The host result screen preselects normal for new activity results and states
 that custom percentages ignore difficulty. Activity difficulty applies only at
-preview and settlement time: easy scales preset outcomes (first, second, an
-enabled last-place penalty, personal record and duel) by 0.25, normal by 0.5 and
-hard by 1. Manually entered custom percentages are exact and receive no scale.
+preview and settlement time: easy scales preset outcomes (1st–10th, an enabled
+last-place penalty, personal record and duel) by 0.25, normal by 0.5 and hard
+by 1. Manually entered custom percentages are exact and receive no scale.
 Scaled preset impacts are rounded to the nearest whole basis point, half away
 from zero, before the existing exact integer quote calculation and half-up
 minor-unit rounding. Preview, settlement and the immutable event audit use that
@@ -81,7 +105,8 @@ difficulty, outcomes and rounded impacts. A caller that omits difficulty keeps
 the previous 1x behavior and legacy request shape for compatibility, including
 replaying previously settled requests; omission is interpreted as hard/1×.
 Previously committed results, price points and game result rows are not migrated
-or recalculated.
+or recalculated. Public game news includes the committed placements and
+effective impacts alongside the backwards-compatible first-place winner list.
 
 ## Trading and portfolios
 
@@ -411,7 +436,8 @@ returns the same successor party with a freshly issued host session for that
 successor, so a lost response or server restart cannot create a duplicate
 game. Reusing the key with different input or using a different key after a
 successor exists is rejected with a conflict. Migration 11 adds the activity
-lifecycle fields from issue #60, and migration 12 adds this restart-link table.
+lifecycle fields from issue #60, migration 12 adds this restart-link table, and
+migration 13 extends ranked activity results through 10th place.
 
 A requested `shareNextGame` flag (or the host-only
 `POST /api/parties/:partyId/next-game-link` command) controls whether the

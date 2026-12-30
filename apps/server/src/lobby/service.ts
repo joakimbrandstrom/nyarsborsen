@@ -9,6 +9,7 @@ import type {
   PublicParty,
 } from "@nyarsborsen/shared/lobby";
 import {
+  DEFAULT_MARKET_RULES,
   validateMarketRules,
   validatePartySettings,
   type MarketRules,
@@ -248,7 +249,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
         const now = new Date().toISOString();
         const rulesJson = template
           ? JSON.stringify(template.marketRules)
-          : "{}";
+          : JSON.stringify(validateMarketRules(DEFAULT_MARKET_RULES));
         const settingsJson = template
           ? JSON.stringify(template.settings)
           : "{}";
