@@ -568,7 +568,7 @@ export function HostLobby() {
               </small>
             </label>
             <label>
-              Mall (valfri)
+              Mall (valfri){" "}
               <select name="template" defaultValue="">
                 <option value="">Ingen mall</option>
                 {templates.map((template) => (

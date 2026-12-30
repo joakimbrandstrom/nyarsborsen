@@ -2,7 +2,6 @@ import {
   MARKET_IMPACT_KEYS,
   OPTIONAL_EVENT_SETTING_KEYS,
   OPTIONAL_EVENT_SETTING_LABELS,
-  type MarketImpact,
   type MarketRules,
   type MissionPackInput,
   type MissionPackVersion,
@@ -16,6 +15,7 @@ import {
   settingsPackChoices,
   toggleSettingsPackSelection,
 } from "./content-selection.js";
+import { impactLabels, minorUnits as units } from "./market-format.js";
 import "./host-content.css";
 
 type ContentRequest = <Result>(
@@ -32,23 +32,8 @@ interface HostContentProps {
   refresh: () => void;
 }
 
-type MissionDraft = { id: string; content: string };
+type MissionDraft = { rowId: string; id: string; content: string };
 type PackDraft = { packId: string; name: string; missions: MissionDraft[] };
-
-const impactLabels: Record<MarketImpact, string> = {
-  first: "Förstaplats",
-  second: "Andraplats",
-  last: "Sistaplats",
-  personal_record: "Personligt rekord",
-  duel: "Duellvinst",
-  mission_approved: "Godkänt uppdrag",
-  mission_exposed: "Avslöjat uppdrag",
-};
-
-const units = new Intl.NumberFormat("sv-SE", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function readRules(form: FormData): MarketRules {
   const minor = (name: string) => Math.round(Number(form.get(name)) * 100);
@@ -78,7 +63,7 @@ function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
     <>
       <div className="host-grid">
         <label>
-          Mallens startkurs (virtuella SEK)
+          Mallens startkurs (virtuella SEK){" "}
           <input
             name="templateInitialQuote"
             type="number"
@@ -89,7 +74,7 @@ function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
           />
         </label>
         <label>
-          Mallens startkassa (virtuella SEK)
+          Mallens startkassa (virtuella SEK){" "}
           <input
             name="templateInitialCash"
             type="number"
@@ -100,7 +85,7 @@ function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
           />
         </label>
         <label>
-          Mallens kursgolv (virtuella SEK)
+          Mallens kursgolv (virtuella SEK){" "}
           <input
             name="templateFloor"
             type="number"
@@ -189,9 +174,7 @@ function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
 
 function TemplatePreview({
   template,
-}: {
-  template: PartyTemplateInput | PartyTemplateVersion;
-}) {
+}: Readonly<{ template: PartyTemplateInput | PartyTemplateVersion }>) {
   return (
     <div className="host-confirm">
       <h3>Förhandsgranskning av mall</h3>
@@ -224,9 +207,9 @@ function TemplatePreview({
       </ul>
       <p>
         Valfria evenemang:{" "}
-        {OPTIONAL_EVENT_SETTING_KEYS.filter(
+        {OPTIONAL_EVENT_SETTING_KEYS.some(
           (key) => template.marketRules.optionalEvents[key],
-        ).length > 0
+        )
           ? OPTIONAL_EVENT_SETTING_KEYS.filter(
               (key) => template.marketRules.optionalEvents[key],
             )
@@ -258,7 +241,7 @@ export function HostContent({
   request,
   contentRequest,
   refresh,
-}: HostContentProps) {
+}: Readonly<HostContentProps>) {
   const { party } = snapshot;
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -268,7 +251,7 @@ export function HostContent({
   const [packDraft, setPackDraft] = useState<PackDraft>({
     packId: "",
     name: "",
-    missions: [{ id: "", content: "" }],
+    missions: [{ rowId: crypto.randomUUID(), id: "", content: "" }],
   });
   const [packPreview, setPackPreview] = useState<MissionPackInput>();
   const [templatePreview, setTemplatePreview] = useState<
@@ -394,7 +377,10 @@ export function HostContent({
     setPackDraft({
       packId: pack.packId,
       name: pack.name,
-      missions: pack.missions.map((mission) => ({ ...mission })),
+      missions: pack.missions.map((mission) => ({
+        ...mission,
+        rowId: crypto.randomUUID(),
+      })),
     });
     setPackPreview(undefined);
   }
@@ -570,7 +556,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Paketets namn
+            Paketets namn{" "}
             <input
               value={packDraft.name}
               onChange={(event) =>
@@ -586,7 +572,7 @@ export function HostContent({
           <fieldset>
             <legend>Uppdrag</legend>
             {packDraft.missions.map((mission, index) => (
-              <div className="host-mission-edit" key={index}>
+              <div className="host-mission-edit" key={mission.rowId}>
                 <label>
                   Id{" "}
                   <input
@@ -606,7 +592,7 @@ export function HostContent({
                   />
                 </label>
                 <label>
-                  Text
+                  Text{" "}
                   <input
                     value={mission.content}
                     onChange={(event) =>
@@ -645,7 +631,10 @@ export function HostContent({
               onClick={() =>
                 setPackDraft((current) => ({
                   ...current,
-                  missions: [...current.missions, { id: "", content: "" }],
+                  missions: [
+                    ...current.missions,
+                    { rowId: crypto.randomUUID(), id: "", content: "" },
+                  ],
                 }))
               }
             >
@@ -801,7 +790,7 @@ export function HostContent({
             />
           </label>
           <label>
-            Beskrivning
+            Beskrivning{" "}
             <input
               value={templateMeta.description}
               onChange={(event) =>
@@ -884,7 +873,7 @@ export function HostContent({
             </select>
           </label>
           <label>
-            JSON-fil
+            JSON-fil{" "}
             <input
               type="file"
               accept="application/json,.json"

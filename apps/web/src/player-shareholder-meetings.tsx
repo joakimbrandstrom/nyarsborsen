@@ -5,19 +5,14 @@ import {
   type ShareholderMeetingChoice,
 } from "@nyarsborsen/shared";
 import type { PlayerSnapshot } from "@nyarsborsen/shared/live";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { commandKey, useCommand } from "./use-command.js";
 import "./shareholder-meetings.css";
 
 type PlayerMeetingRequest = <Result>(
   path: string,
   payload: unknown,
 ) => Promise<Result>;
-
-function commandKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
 
 function MeetingResultText({
   meeting,
@@ -54,9 +49,10 @@ function PlayerMeetingCard({
   request: PlayerMeetingRequest;
   refresh: () => void;
 }>) {
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
+  const { busy, feedback, setFeedback, runAction } = useCommand({
+    enabled,
+    refresh,
+  });
   const [pendingVote, setPendingVote] = useState<{
     choice: ShareholderMeetingChoice;
     key: string;
@@ -64,29 +60,6 @@ function PlayerMeetingCard({
   const [localVote, setLocalVote] = useState<ShareholderMeetingChoice>();
   const [confirmDecline, setConfirmDecline] = useState(false);
   const [declineKey, setDeclineKey] = useState<string>();
-
-  async function runAction(action: () => Promise<void>, success: string) {
-    if (!enabled || running.current) return;
-    running.current = true;
-    setBusy(true);
-    setFeedback(undefined);
-    try {
-      await action();
-      setFeedback({ text: success, error: false });
-      refresh();
-    } catch (error) {
-      setFeedback({
-        text:
-          error instanceof Error
-            ? error.message
-            : "Åtgärden kunde inte genomföras.",
-        error: true,
-      });
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
 
   function submitVote(choice: ShareholderMeetingChoice) {
     if (meeting.state !== "open" || !meeting.eligible) return;
@@ -189,9 +162,10 @@ function PlayerMeetingCard({
 
       {meeting.state === "open" && meeting.eligible && !meeting.isOwner && (
         <>
-          {ownChoice ? (
+          {ownChoice && (
             <p>Din röst: {shareholderMeetingChoiceLabel(ownChoice)} (privat)</p>
-          ) : pendingVote && feedback?.error ? (
+          )}
+          {!ownChoice && pendingVote && feedback?.error && (
             <div className="shareholder-meeting-choices">
               <button
                 type="button"
@@ -214,7 +188,8 @@ function PlayerMeetingCard({
                 Avbryt
               </button>
             </div>
-          ) : (
+          )}
+          {!ownChoice && !(pendingVote && feedback?.error) && (
             <div className="shareholder-meeting-choices">
               {(["yes", "no", "abstain"] as const).map((choice) => (
                 <button

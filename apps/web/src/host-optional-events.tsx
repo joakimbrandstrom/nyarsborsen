@@ -7,7 +7,7 @@ import {
   type OptionalEventType,
 } from "@nyarsborsen/shared";
 import type { HostSnapshot } from "@nyarsborsen/shared/live";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   formatCountdown,
   optionalEventStateLabel,
@@ -15,6 +15,10 @@ import {
   remainingSeconds,
 } from "./optional-event-utils.js";
 import { formString } from "./form-value.js";
+import { minorUnits as units } from "./market-format.js";
+import { HostConfirm } from "./host-confirm.js";
+import { commandKey, useCommand } from "./use-command.js";
+import { useNow } from "./use-now.js";
 import "./host-optional-events.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -25,31 +29,10 @@ type Outcome = {
   impactBps?: number;
 };
 
-const units = new Intl.NumberFormat("sv-SE", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 const percent = new Intl.NumberFormat("sv-SE", {
   maximumFractionDigits: 2,
   signDisplay: "exceptZero",
 });
-
-function commandKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
-}
 
 interface OptionalEventProps {
   snapshot: HostSnapshot;
@@ -66,9 +49,11 @@ function OptionalEventCard({
   refresh,
 }: Readonly<OptionalEventProps & { event: HostOptionalEvent }>) {
   const { party } = snapshot;
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
+  const { busy, feedback, setFeedback, runAction } = useCommand({
+    enabled,
+    refresh,
+    refreshOnError: true,
+  });
   const [pendingFinal, setPendingFinal] = useState<{
     action: "cancel" | "skip";
     expectedRevision: number;
@@ -90,41 +75,17 @@ function OptionalEventCard({
   const closed = party.state === "closed" || party.state === "archived";
   const companyName = (companyId: string) =>
     party.companies.find(({ id }) => id === companyId)?.name ?? "Bolag";
-  const companyIds =
-    event.type === "press_conference"
-      ? event.companyId
-        ? [event.companyId]
-        : []
-      : event.companyIds;
+  let companyIds: string[];
+  if (event.type === "press_conference") {
+    companyIds = event.companyId ? [event.companyId] : [];
+  } else {
+    companyIds = event.companyIds;
+  }
   const isScored = event.type === "duel" || event.type === "alliance";
   const seconds =
     event.type === "press_conference"
       ? remainingSeconds(event.endsAt, now)
       : null;
-
-  async function runAction(action: () => Promise<void>, success: string) {
-    if (!enabled || running.current) return;
-    running.current = true;
-    setBusy(true);
-    setFeedback(undefined);
-    try {
-      await action();
-      setFeedback({ text: success, error: false });
-      refresh();
-    } catch (error) {
-      setFeedback({
-        text:
-          error instanceof Error
-            ? error.message
-            : "Åtgärden kunde inte genomföras.",
-        error: true,
-      });
-      refresh();
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
 
   function stageOutcomePreview(submitEvent: FormEvent<HTMLFormElement>) {
     submitEvent.preventDefault();
@@ -201,8 +162,9 @@ function OptionalEventCard({
     }, "Resultatet fastställdes.");
   }
 
-  const staleFinal =
-    pendingFinal && pendingFinal.expectedRevision !== party.revision;
+  const staleFinal = Boolean(
+    pendingFinal && pendingFinal.expectedRevision !== party.revision,
+  );
   const staleSettle =
     pendingSettle && pendingSettle.expectedRevision !== party.revision;
 
@@ -420,9 +382,9 @@ function OptionalEventCard({
         <div className="host-confirm">
           <p>Evenemanget markeras som avslutat. Inga kurser ändras.</p>
           {staleSettle && (
-            <p role="status">
+            <output>
               Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
-            </p>
+            </output>
           )}
           <div className="lobby-actions">
             <button
@@ -444,36 +406,23 @@ function OptionalEventCard({
       )}
 
       {pendingFinal && (
-        <div className="host-confirm">
-          <p>
-            {pendingFinal.action === "skip"
+        <HostConfirm
+          message={
+            pendingFinal.action === "skip"
               ? "Evenemanget hoppas över utan kursändring."
-              : "Evenemanget avbryts utan kursändring."}
-          </p>
-          {staleFinal && (
-            <output>
-              Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
-            </output>
-          )}
-          <div className="lobby-actions">
-            <button
-              type="button"
-              disabled={!enabled || busy || staleFinal}
-              onClick={() => confirmFinalize(pendingFinal)}
-            >
-              {pendingFinal.action === "skip"
-                ? "Bekräfta överhoppning"
-                : "Bekräfta avbrott"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setPendingFinal(undefined)}
-            >
-              Avbryt
-            </button>
-          </div>
-        </div>
+              : "Evenemanget avbryts utan kursändring."
+          }
+          confirmLabel={
+            pendingFinal.action === "skip"
+              ? "Bekräfta överhoppning"
+              : "Bekräfta avbrott"
+          }
+          stale={staleFinal}
+          disabled={!enabled}
+          busy={busy}
+          onConfirm={() => confirmFinalize(pendingFinal)}
+          onCancel={() => setPendingFinal(undefined)}
+        />
       )}
 
       {feedback &&
@@ -587,7 +536,7 @@ export function HostOptionalEvents({
       {enabledTypes.length > 0 && activeType && !closed && (
         <form className="lobby-form" onSubmit={launch} key={activeType}>
           <label>
-            Evenemangstyp
+            Evenemangstyp{" "}
             <select
               value={activeType}
               onChange={(change) =>
@@ -620,7 +569,7 @@ export function HostOptionalEvents({
                 </select>
               </label>
               <label>
-                Aktivitetskategori
+                Aktivitetskategori{" "}
                 <select name="category" required>
                   {ACTIVITY_CATEGORIES.map((category) => (
                     <option key={category.id} value={category.id}>
@@ -638,7 +587,7 @@ export function HostOptionalEvents({
           {activeType === "press_conference" && (
             <>
               <label>
-                Bolag
+                Bolag{" "}
                 <select name="companyId" required>
                   {party.companies.map((company) => (
                     <option key={company.id} value={company.id}>
@@ -663,8 +612,7 @@ export function HostOptionalEvents({
                 </label>
               ))}
               <label>
-                Eget namn (valfritt)
-                <input name="title" maxLength={140} />
+                Eget namn (valfritt) <input name="title" maxLength={140} />
               </label>
               <p className="host-hint">
                 Frivilligt evenemang. Resultatet förhandsgranskas och kräver

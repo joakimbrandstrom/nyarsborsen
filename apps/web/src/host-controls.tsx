@@ -3,7 +3,6 @@ import {
   OPTIONAL_EVENT_SETTING_KEYS,
   OPTIONAL_EVENT_SETTING_LABELS,
   type ActivityDifficulty,
-  type MarketImpact,
   type MarketRules,
 } from "@nyarsborsen/shared";
 import type {
@@ -35,6 +34,13 @@ import {
 import { HostOptionalEvents } from "./host-optional-events.js";
 import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
 import { formString } from "./form-value.js";
+import { commandKey } from "./use-command.js";
+import {
+  eventTime,
+  formatMinor,
+  impactLabels,
+  minorUnits as units,
+} from "./market-format.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -43,39 +49,6 @@ type Pending<T> = { input: T; preview: Preview; idempotencyKey: string };
 type Outcome =
   "first" | "second" | "last" | "personal_record" | "duel" | "custom";
 type GameOutcome = { companyId: string; outcome: Outcome; impactBps?: number };
-
-const impactLabels: Record<MarketImpact, string> = {
-  first: "Förstaplats",
-  second: "Andraplats",
-  last: "Sistaplats",
-  personal_record: "Personligt rekord",
-  duel: "Duellvinst",
-  mission_approved: "Godkänt uppdrag",
-  mission_exposed: "Avslöjat uppdrag",
-};
-
-const units = new Intl.NumberFormat("sv-SE", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const wholeNumber = new Intl.NumberFormat("sv-SE");
-
-function formatMinor(value: number | string | bigint): string {
-  const amount = BigInt(value);
-  const negative = amount < 0n;
-  const absolute = negative ? -amount : amount;
-  return `${negative ? "−" : ""}${wholeNumber.format(absolute / 100n)},${String(absolute % 100n).padStart(2, "0")}`;
-}
-const eventTime = new Intl.DateTimeFormat("sv-SE", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function commandKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
 
 function useHostCommand() {
   const running = useRef(false);
@@ -615,7 +588,7 @@ function GameResults({
             Välj resultat per bolag. Flera bolag kan dela en placering.
           </legend>
           <label>
-            Svårighetsgrad
+            Svårighetsgrad{" "}
             <select
               name="difficulty"
               value={difficulty}
@@ -827,7 +800,7 @@ function DividendControl({
   request,
   refresh,
   enabled,
-}: HostControlProps) {
+}: Readonly<HostControlProps>) {
   const { party, dividends } = snapshot;
   const { busy, run, feedback } = useHostCommand();
   const [draft, setDraft] = useState<DividendDraft>();
@@ -899,7 +872,7 @@ function DividendControl({
       {active && (
         <form className="lobby-form" onSubmit={preview}>
           <label>
-            Bolag
+            Bolag{" "}
             <select name="companyId" required defaultValue="">
               <option value="">Välj bolag</option>
               {party.companies.map((company) => (
@@ -910,7 +883,7 @@ function DividendControl({
             </select>
           </label>
           <label>
-            Utdelning per aktie (virtuella SEK)
+            Utdelning per aktie (virtuella SEK){" "}
             <input
               name="amountPerShare"
               type="text"

@@ -267,21 +267,6 @@ export function createShareholderMeetingReader(db: DatabaseSync) {
     };
   }
 
-  function parsePlayerVote(row: {
-    choice: string;
-    createdAt: string;
-    revision: number;
-  }): ShareholderMeetingVote {
-    if (!isShareholderMeetingChoice(row.choice)) {
-      throw new Error("Invalid stored shareholder meeting vote");
-    }
-    return {
-      choice: row.choice,
-      createdAt: row.createdAt,
-      revision: row.revision,
-    };
-  }
-
   function hostOne(partyId: string, meetingId: string): HostShareholderMeeting {
     const row = meetingById.get(partyId, meetingId) as MeetingRow | undefined;
     if (!row) {
@@ -518,6 +503,24 @@ function isMatchingFinalizedReplay(
   return true;
 }
 
+function requireFinalizeReplay(
+  meeting: MeetingRow,
+  action: "closed" | "cancelled",
+  key: string,
+  requestJson: string,
+): boolean {
+  if (meeting.state === "open") return false;
+  if (isMatchingFinalizedReplay(meeting, action, key, requestJson)) return true;
+  if (meeting.state === "closed") {
+    throw new LobbyError(
+      409,
+      "meeting_already_closed",
+      "Omröstningen är redan avslutad.",
+    );
+  }
+  throw new LobbyError(409, "meeting_not_open", "Omröstningen är inte öppen.");
+}
+
 function summarizeVotes(
   db: DatabaseSync,
   partyId: string,
@@ -591,6 +594,21 @@ function finalizeOpenMeeting(
     params.revision,
     params.partyId,
   );
+}
+
+function parsePlayerVote(row: {
+  choice: string;
+  createdAt: string;
+  revision: number;
+}): ShareholderMeetingVote {
+  if (!isShareholderMeetingChoice(row.choice)) {
+    throw new Error("Invalid stored shareholder meeting vote");
+  }
+  return {
+    choice: row.choice,
+    createdAt: row.createdAt,
+    revision: row.revision,
+  };
 }
 
 export function createShareholderMeetings(db: DatabaseSync) {
@@ -926,52 +944,13 @@ export function createShareholderMeetings(db: DatabaseSync) {
       return transaction(db, () => {
         const party = getParty(partyId);
         const meeting = getMeetingRow(partyId, meetingId);
-        if (meeting.state !== "open") {
-          if (meeting.finalizeKey === key) {
-            if (
-              meeting.finalizeAction !== "closed" ||
-              meeting.finalizeRequestJson !== requestJson
-            ) {
-              throw new LobbyError(
-                409,
-                "request_conflict",
-                "Bekräftelsekoden har redan använts.",
-              );
-            }
-            return reader.hostOne(partyId, meetingId);
-          }
-          if (meeting.state === "closed") {
-            throw new LobbyError(
-              409,
-              "meeting_already_closed",
-              "Omröstningen är redan avslutad.",
-            );
-          }
-          throw new LobbyError(
-            409,
-            "meeting_not_open",
-            "Omröstningen är inte öppen.",
-          );
+        if (requireFinalizeReplay(meeting, "closed", key, requestJson)) {
+          return reader.hostOne(partyId, meetingId);
         }
 
         requireEnabled(party);
-        if (party.state === "archived") {
-          throw new LobbyError(
-            409,
-            "party_archived",
-            "Arkiverade sällskap kan inte ändras.",
-          );
-        }
-        if (
-          typeof expectedRevision === "number" &&
-          party.revision !== expectedRevision
-        ) {
-          throw new LobbyError(
-            409,
-            "revision_conflict",
-            "Börsläget har ändrats. Försök igen.",
-          );
-        }
+        requireNotArchived(party);
+        requireMatchingRevision(party, expectedRevision);
         const result = summarizeVotes(
           db,
           partyId,
@@ -987,35 +966,17 @@ export function createShareholderMeetings(db: DatabaseSync) {
             `Röstningen i ${meeting.companyName} är avslutad: ${yes} ja, ${no} nej, ${abstain} avstår.`,
             240,
           );
-        const updated = db
-          .prepare(
-            `UPDATE shareholder_meetings SET
-               state = 'closed', finalized_at = ?, finalized_revision = ?,
-               finalize_action = 'closed', finalize_reason = ?,
-               finalize_key = ?, finalize_request_json = ?, result_json = ?
-             WHERE party_id = ? AND id = ? AND state = 'open'`,
-          )
-          .run(
-            finalizedAt,
-            revision,
-            reason,
-            key,
-            requestJson,
-            JSON.stringify(result),
-            partyId,
-            meetingId,
-          );
-        if (updated.changes !== 1) {
-          throw new LobbyError(
-            409,
-            "meeting_not_open",
-            "Omröstningen är inte öppen.",
-          );
-        }
-        db.prepare("UPDATE parties SET revision = ? WHERE id = ?").run(
-          revision,
+        finalizeOpenMeeting(db, {
           partyId,
-        );
+          meetingId,
+          state: "closed",
+          finalizedAt,
+          revision,
+          reason,
+          key,
+          requestJson,
+          resultJson: JSON.stringify(result),
+        });
         return reader.hostOne(partyId, meetingId);
       });
     },
@@ -1037,85 +998,29 @@ export function createShareholderMeetings(db: DatabaseSync) {
       return transaction(db, () => {
         const party = getParty(partyId);
         const meeting = getMeetingRow(partyId, meetingId);
-        if (meeting.state !== "open") {
-          if (meeting.finalizeKey === key) {
-            if (
-              meeting.finalizeAction !== "cancelled" ||
-              meeting.finalizeRequestJson !== requestJson
-            ) {
-              throw new LobbyError(
-                409,
-                "request_conflict",
-                "Bekräftelsekoden har redan använts.",
-              );
-            }
-            return reader.hostOne(partyId, meetingId);
-          }
-          if (meeting.state === "closed") {
-            throw new LobbyError(
-              409,
-              "meeting_already_closed",
-              "Omröstningen är redan avslutad.",
-            );
-          }
-          throw new LobbyError(
-            409,
-            "meeting_not_open",
-            "Omröstningen är inte öppen.",
-          );
+        if (requireFinalizeReplay(meeting, "cancelled", key, requestJson)) {
+          return reader.hostOne(partyId, meetingId);
         }
 
         requireEnabled(party);
-        if (party.state === "archived") {
-          throw new LobbyError(
-            409,
-            "party_archived",
-            "Arkiverade sällskap kan inte ändras.",
-          );
-        }
-        if (
-          typeof expectedRevision === "number" &&
-          party.revision !== expectedRevision
-        ) {
-          throw new LobbyError(
-            409,
-            "revision_conflict",
-            "Börsläget har ändrats. Försök igen.",
-          );
-        }
+        requireNotArchived(party);
+        requireMatchingRevision(party, expectedRevision);
         const revision = party.revision + 1;
         const finalizedAt = new Date().toISOString();
         const reason =
           requestedReason ??
           clip(`Aktieägarstämman för ${meeting.companyName} avbröts.`, 240);
-        const updated = db
-          .prepare(
-            `UPDATE shareholder_meetings SET
-               state = 'cancelled', finalized_at = ?, finalized_revision = ?,
-               finalize_action = 'cancelled', finalize_reason = ?,
-               finalize_key = ?, finalize_request_json = ?
-             WHERE party_id = ? AND id = ? AND state = 'open'`,
-          )
-          .run(
-            finalizedAt,
-            revision,
-            reason,
-            key,
-            requestJson,
-            partyId,
-            meetingId,
-          );
-        if (updated.changes !== 1) {
-          throw new LobbyError(
-            409,
-            "meeting_not_open",
-            "Omröstningen är inte öppen.",
-          );
-        }
-        db.prepare("UPDATE parties SET revision = ? WHERE id = ?").run(
-          revision,
+        finalizeOpenMeeting(db, {
           partyId,
-        );
+          meetingId,
+          state: "cancelled",
+          finalizedAt,
+          revision,
+          reason,
+          key,
+          requestJson,
+          resultJson: null,
+        });
         return reader.hostOne(partyId, meetingId);
       });
     },

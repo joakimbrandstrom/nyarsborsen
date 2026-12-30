@@ -6,15 +6,11 @@ import {
 import type { HostSnapshot } from "@nyarsborsen/shared/live";
 import { useRef, useState, type FormEvent } from "react";
 import { formString } from "./form-value.js";
+import { HostConfirm } from "./host-confirm.js";
+import { commandKey, useCommand } from "./use-command.js";
 import "./shareholder-meetings.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
-
-function commandKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
 
 interface HostMeetingProps {
   snapshot: HostSnapshot;
@@ -31,38 +27,16 @@ function HostMeetingCard({
   refresh,
 }: Readonly<HostMeetingProps & { meeting: HostShareholderMeeting }>) {
   const { party } = snapshot;
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
+  const { busy, feedback, runAction } = useCommand({
+    enabled,
+    refresh,
+  });
   const [pendingFinal, setPendingFinal] = useState<{
     action: "close" | "cancel";
     expectedRevision: number;
     key: string;
   }>();
   const [outcomeKey, setOutcomeKey] = useState<string>();
-
-  async function runAction(action: () => Promise<void>, success: string) {
-    if (!enabled || running.current) return;
-    running.current = true;
-    setBusy(true);
-    setFeedback(undefined);
-    try {
-      await action();
-      setFeedback({ text: success, error: false });
-      refresh();
-    } catch (error) {
-      setFeedback({
-        text:
-          error instanceof Error
-            ? error.message
-            : "Åtgärden kunde inte genomföras.",
-        error: true,
-      });
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
 
   function confirmFinalize(selection: NonNullable<typeof pendingFinal>) {
     void runAction(
@@ -84,7 +58,7 @@ function HostMeetingCard({
 
   function recordOutcome(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const note = String(new FormData(event.currentTarget).get("note") ?? "");
+    const note = formString(new FormData(event.currentTarget), "note");
     const key = outcomeKey ?? commandKey();
     setOutcomeKey(key);
     void runAction(async () => {
@@ -96,8 +70,9 @@ function HostMeetingCard({
     }, "Utfallet registrerades separat utan kursändring.");
   }
 
-  const staleFinal =
-    pendingFinal && pendingFinal.expectedRevision !== party.revision;
+  const staleFinal = Boolean(
+    pendingFinal && pendingFinal.expectedRevision !== party.revision,
+  );
   const mutableParty = party.state !== "archived";
 
   return (
@@ -167,36 +142,23 @@ function HostMeetingCard({
       )}
 
       {pendingFinal && (
-        <div className="host-confirm">
-          <p>
-            {pendingFinal.action === "close"
+        <HostConfirm
+          message={
+            pendingFinal.action === "close"
               ? "Röstningen avslutas och endast den sammanräknade röstfördelningen blir offentlig. Inga kurser ändras."
-              : "Stämman avbryts utan att några röster eller kurser offentliggörs."}
-          </p>
-          {staleFinal && (
-            <output>
-              Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
-            </output>
-          )}
-          <div className="lobby-actions">
-            <button
-              type="button"
-              disabled={!enabled || busy || staleFinal}
-              onClick={() => confirmFinalize(pendingFinal)}
-            >
-              {pendingFinal.action === "close"
-                ? "Bekräfta avslut"
-                : "Bekräfta avbrott"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setPendingFinal(undefined)}
-            >
-              Avbryt
-            </button>
-          </div>
-        </div>
+              : "Stämman avbryts utan att några röster eller kurser offentliggörs."
+          }
+          confirmLabel={
+            pendingFinal.action === "close"
+              ? "Bekräfta avslut"
+              : "Bekräfta avbrott"
+          }
+          stale={staleFinal}
+          disabled={!enabled}
+          busy={busy}
+          onConfirm={() => confirmFinalize(pendingFinal)}
+          onCancel={() => setPendingFinal(undefined)}
+        />
       )}
 
       {meeting.state === "closed" && meeting.result && (
@@ -335,7 +297,7 @@ export function HostShareholderMeetings({
       {activeMarket && (
         <form className="lobby-form" onSubmit={launch}>
           <label>
-            Bolag
+            Bolag{" "}
             <select name="companyId" required defaultValue="">
               <option value="">Välj bolag</option>
               {party.companies.map((company) => (
@@ -346,7 +308,7 @@ export function HostShareholderMeetings({
             </select>
           </label>
           <label>
-            Säker utmaningsmall
+            Säker utmaningsmall{" "}
             <select name="challengeTemplateId" required defaultValue="">
               <option value="">Välj utmaning</option>
               {SHAREHOLDER_MEETING_CHALLENGE_TEMPLATES.map((template) => (

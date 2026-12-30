@@ -3,24 +3,13 @@ import {
   type InsiderTip,
   type PublicOptionalEvent,
 } from "@nyarsborsen/shared";
-import { useEffect, useState } from "react";
 import {
   formatCountdown,
   optionalEventTypeLabel,
   remainingSeconds,
 } from "./optional-event-utils.js";
+import { useNow } from "./use-now.js";
 import "./optional-event-board.css";
-
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
-}
 
 export function PublicOptionalEvents({
   events,
