@@ -8,7 +8,7 @@ main.tv-board {
   --tv-up: #74dfb5;
   --tv-down: #ff9f97;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr auto auto;
   gap: clamp(0.9rem, 1.5vw, 2rem);
   box-sizing: border-box;
   min-height: 100svh;
@@ -700,5 +700,65 @@ main.tv-board {
 @media (prefers-reduced-motion: reduce) {
   .tv-award {
     animation: none;
+  }
+}
+
+.tv-music-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(1rem, 2vw, 2.4rem);
+  padding: clamp(0.9rem, 1.5vw, 1.7rem) clamp(1rem, 2vw, 2.2rem);
+  border: 2px solid #1db954;
+  border-left-width: 0.55rem;
+  border-radius: 0.65rem;
+  background: linear-gradient(120deg, #10251d, #131d2a 62%);
+}
+
+.tv-music-eyebrow {
+  color: #5fe3a1;
+  font-size: 0.82em;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.tv-board .tv-music-copy h2 {
+  margin-top: 0.15em;
+  color: #eafff2;
+}
+
+.tv-music-copy p {
+  margin-top: 0.4em;
+  overflow-wrap: anywhere;
+}
+
+.tv-music-note {
+  color: var(--tv-muted);
+  font-size: 0.86em;
+}
+
+.tv-music-qr {
+  display: block;
+  width: clamp(10rem, 15vw, 15rem);
+  height: auto;
+  padding: 0.3rem;
+  border-radius: 0.35rem;
+  background: #fff;
+}
+
+.tv-music-fallback {
+  display: block;
+  max-width: 20rem;
+  color: var(--tv-muted);
+}
+
+@media (max-width: 580px) {
+  .tv-music-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tv-music-qr {
+    width: min(60vw, 12rem);
   }
 }

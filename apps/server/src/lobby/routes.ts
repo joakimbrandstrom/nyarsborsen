@@ -11,6 +11,7 @@ import { registerSnapshotRoutes } from "../live/snapshot-routes.js";
 import { createSnapshotReader } from "../live/snapshot.js";
 import { registerMarketRoutes } from "../market/routes.js";
 import { registerMissionRoutes } from "../missions/routes.js";
+import { readVisiblePartyMusic, updatePartyMusic } from "../music/store.js";
 import type { ReporterRuntimeConfig } from "../reporter/config.js";
 import { registerReporterRoutes } from "../reporter/routes.js";
 import { createReporterService } from "../reporter/service.js";
@@ -211,6 +212,38 @@ export function registerLobbyRoutes(
       session,
     );
   });
+
+  app.post<{ Params: PartyParams }>("/:partyId/music", (request) => {
+    const { partyId } = request.params;
+    requireRoleSession(scope(partyId), request.headers.authorization, "host");
+    updatePartyMusic(db, partyId, request.body);
+    const scoped = scope(partyId);
+    return lobby.projectHost(lobby.requireParty(scoped.getParty()), scoped);
+  });
+
+  app.get<{ Params: PartyParams }>(
+    "/:partyId/music-qr",
+    async (request, reply) => {
+      const scoped = scope(request.params.partyId);
+      lobby.requireParty(scoped.getParty());
+      const music = readVisiblePartyMusic(db, request.params.partyId);
+      if (!music) {
+        throw new LobbyError(
+          404,
+          "music_unavailable",
+          "Ingen Spotify Jam-länk visas just nu.",
+        );
+      }
+      const image = await toBuffer(music.invitationUrl, {
+        width: 384,
+        margin: 4,
+        errorCorrectionLevel: "M",
+      });
+      reply.header("Cache-Control", "no-store");
+      reply.type("image/png");
+      return image;
+    },
+  );
 
   app.post<{ Params: PartyParams }>("/:partyId/restart", (request) => {
     const { partyId } = request.params;

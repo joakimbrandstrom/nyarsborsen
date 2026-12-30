@@ -31,6 +31,7 @@ import {
 import { readEffectiveMarketState } from "../market/market-state.js";
 import { readMarketRules } from "../market/rules.js";
 import { requireMarketKey } from "../market/status.js";
+import { readHostPartyMusic, readVisiblePartyMusic } from "../music/store.js";
 import { LobbyError } from "./errors.js";
 import { issueSession } from "./session.js";
 import {
@@ -79,6 +80,145 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
         );
       }
     }
+  }
+
+  function resolveRestartNameAndBaseUrl(
+    values: Record<string, unknown>,
+    source: PartyRecord,
+  ) {
+    const name =
+      values.name === undefined
+        ? source.name
+        : requireName(values.name, 80, "Sällskapets namn");
+    const requestedPublicBaseUrl =
+      values.publicBaseUrl === undefined || values.publicBaseUrl === ""
+        ? null
+        : requirePublicBaseUrl(values.publicBaseUrl);
+    const publicBaseUrl =
+      requestedPublicBaseUrl ?? source.publicBaseUrl ?? fallbackBaseUrl;
+    return { name, requestedPublicBaseUrl, publicBaseUrl };
+  }
+
+  function resolveRestartRulesAndSettings(
+    values: Record<string, unknown>,
+    source: PartyRecord,
+  ) {
+    const hasTemplate =
+      values.templateId !== undefined || values.templateVersion !== undefined;
+    let rules: MarketRules;
+    let settings: PartySettings;
+    let templateRef: { templateId: string; version: number } | null = null;
+    if (hasTemplate) {
+      const template = requireTemplateVersion(
+        db,
+        values.templateId,
+        values.templateVersion,
+      );
+      rules = template.marketRules;
+      settings = template.settings;
+      templateRef = {
+        templateId: template.templateId,
+        version: template.version,
+      };
+    } else {
+      rules = readMarketRules(source.rulesJson);
+      settings = readPartySettings(source.settingsJson);
+      if (source.templateId && source.templateVersion) {
+        templateRef = {
+          templateId: source.templateId,
+          version: source.templateVersion,
+        };
+      }
+    }
+    if (values.marketRules !== undefined) {
+      try {
+        rules = validateMarketRules(values.marketRules);
+      } catch {
+        throw new LobbyError(
+          400,
+          "invalid_rules",
+          "Kontrollera startbelopp, kursgolv och att ändringarna ligger inom de valda gränserna.",
+        );
+      }
+      templateRef = null;
+    }
+    if (values.settings !== undefined) {
+      try {
+        settings = validatePartySettings(values.settings);
+      } catch {
+        throw new LobbyError(
+          400,
+          "invalid_settings",
+          "Kontrollera valda uppdragspaket.",
+        );
+      }
+      templateRef = null;
+    }
+    requireAvailableMissionPacks(settings);
+    return { rules, settings, templateRef };
+  }
+
+  function resolveExistingRestart(
+    existing: NonNullable<ReturnType<typeof readRestartRow>>,
+    key: string,
+    requestJson: string,
+    sourcePartyId: string,
+  ) {
+    if (existing.idempotencyKey !== key) {
+      throw new LobbyError(
+        409,
+        "restart_already_started",
+        "Ett nytt spel har redan startats från det här sällskapet.",
+      );
+    }
+    if (existing.requestJson !== requestJson) {
+      throw new LobbyError(
+        409,
+        "request_conflict",
+        "Bekräftelsekoden har redan använts.",
+      );
+    }
+    const nextScoped = repository.forParty(existing.nextPartyId);
+    const nextParty = requireParty(nextScoped.getParty());
+    const token = issueSession(
+      db,
+      nextParty.id,
+      "host",
+      null,
+      new Date().toISOString(),
+    );
+    return {
+      ...projectHost(nextParty, nextScoped),
+      token,
+      previousPartyId: sourcePartyId,
+    };
+  }
+
+  function requireRestartableParty(
+    source: PartyRecord,
+    expectedRevision: number,
+  ): void {
+    if (source.state !== "closed" && source.state !== "archived") {
+      throw new LobbyError(
+        409,
+        "restart_unavailable",
+        "Stäng börsen permanent innan du startar ett nytt spel.",
+      );
+    }
+    if (source.revision !== expectedRevision) {
+      throw new LobbyError(
+        409,
+        "stale_market_revision",
+        "Börsläget har ändrats. Kontrollera läget innan du startar ett nytt spel.",
+      );
+    }
+  }
+
+  function uniqueJoinCode(): string {
+    let joinCode = createJoinCode();
+    while (repository.findPartyByJoinCode(joinCode))
+      joinCode = createJoinCode();
+    return joinCode;
   }
 
   function readRestartRow(sourcePartyId: string) {
@@ -168,6 +308,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
           quoteRevision,
         })),
       marketStatus,
+      music: readVisiblePartyMusic(db, party.id),
     };
   }
 
@@ -191,6 +332,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
             }
           : null,
       nextGame: projectNextGame(party.id, true),
+      music: readHostPartyMusic(db, party.id),
     };
   }
 
@@ -416,72 +558,12 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
       return transaction(db, () => {
         const scoped = repository.forParty(sourcePartyId);
         const source = requireParty(scoped.getParty());
-
-        const name =
-          values.name === undefined
-            ? source.name
-            : requireName(values.name, 80, "Sällskapets namn");
-        const requestedPublicBaseUrl =
-          values.publicBaseUrl === undefined || values.publicBaseUrl === ""
-            ? null
-            : requirePublicBaseUrl(values.publicBaseUrl);
-        const publicBaseUrl =
-          requestedPublicBaseUrl ?? source.publicBaseUrl ?? fallbackBaseUrl;
-
-        const hasTemplate =
-          values.templateId !== undefined ||
-          values.templateVersion !== undefined;
-        let rules: MarketRules;
-        let settings: PartySettings;
-        let templateRef: { templateId: string; version: number } | null = null;
-        if (hasTemplate) {
-          const template = requireTemplateVersion(
-            db,
-            values.templateId,
-            values.templateVersion,
-          );
-          rules = template.marketRules;
-          settings = template.settings;
-          templateRef = {
-            templateId: template.templateId,
-            version: template.version,
-          };
-        } else {
-          rules = readMarketRules(source.rulesJson);
-          settings = readPartySettings(source.settingsJson);
-          if (source.templateId && source.templateVersion) {
-            templateRef = {
-              templateId: source.templateId,
-              version: source.templateVersion,
-            };
-          }
-        }
-        if (values.marketRules !== undefined) {
-          try {
-            rules = validateMarketRules(values.marketRules);
-          } catch {
-            throw new LobbyError(
-              400,
-              "invalid_rules",
-              "Kontrollera startbelopp, kursgolv och att ändringarna ligger inom de valda gränserna.",
-            );
-          }
-          templateRef = null;
-        }
-        if (values.settings !== undefined) {
-          try {
-            settings = validatePartySettings(values.settings);
-          } catch {
-            throw new LobbyError(
-              400,
-              "invalid_settings",
-              "Kontrollera valda uppdragspaket.",
-            );
-          }
-          templateRef = null;
-        }
-        requireAvailableMissionPacks(settings);
-
+        const { name, requestedPublicBaseUrl, publicBaseUrl } =
+          resolveRestartNameAndBaseUrl(values, source);
+        const { rules, settings, templateRef } = resolveRestartRulesAndSettings(
+          values,
+          source,
+        );
         const requestJson = JSON.stringify({
           expectedRevision,
           name,
@@ -494,58 +576,17 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
         });
         const existing = readRestartRow(sourcePartyId);
         if (existing) {
-          if (
-            existing.idempotencyKey === key &&
-            existing.requestJson === requestJson
-          ) {
-            const nextScoped = repository.forParty(existing.nextPartyId);
-            const nextParty = requireParty(nextScoped.getParty());
-            const token = issueSession(
-              db,
-              nextParty.id,
-              "host",
-              null,
-              new Date().toISOString(),
-            );
-            return {
-              ...projectHost(nextParty, nextScoped),
-              token,
-              previousPartyId: sourcePartyId,
-            };
-          }
-          if (existing.idempotencyKey === key) {
-            throw new LobbyError(
-              409,
-              "request_conflict",
-              "Bekräftelsekoden har redan använts.",
-            );
-          }
-          throw new LobbyError(
-            409,
-            "restart_already_started",
-            "Ett nytt spel har redan startats från det här sällskapet.",
+          return resolveExistingRestart(
+            existing,
+            key,
+            requestJson,
+            sourcePartyId,
           );
         }
 
-        if (source.state !== "closed" && source.state !== "archived") {
-          throw new LobbyError(
-            409,
-            "restart_unavailable",
-            "Stäng börsen permanent innan du startar ett nytt spel.",
-          );
-        }
-        if (source.revision !== expectedRevision) {
-          throw new LobbyError(
-            409,
-            "stale_market_revision",
-            "Börsläget har ändrats. Kontrollera läget innan du startar ett nytt spel.",
-          );
-        }
+        requireRestartableParty(source, expectedRevision);
 
-        let joinCode = createJoinCode();
-        while (repository.findPartyByJoinCode(joinCode))
-          joinCode = createJoinCode();
-
+        const joinCode = uniqueJoinCode();
         const id = randomUUID();
         const now = new Date().toISOString();
         db.prepare(

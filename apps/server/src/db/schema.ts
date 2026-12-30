@@ -915,4 +915,17 @@ export const migrations = [
       CREATE INDEX game_results_company ON game_results(party_id, company_id);
     `,
   },
+  {
+    version: 14,
+    sql: `
+      CREATE TABLE party_music (
+        party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+        invitation_url TEXT
+          CHECK (invitation_url IS NULL OR length(invitation_url) BETWEEN 1 AND 2048),
+        panel_enabled INTEGER NOT NULL DEFAULT 0 CHECK (panel_enabled IN (0, 1)),
+        updated_at TEXT NOT NULL,
+        CHECK (panel_enabled = 0 OR invitation_url IS NOT NULL)
+      ) STRICT;
+    `,
+  },
 ] as const;

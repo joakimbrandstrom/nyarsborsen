@@ -8,6 +8,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { HostContent } from "./host-content.js";
 import { HostControls } from "./host-controls.js";
 import { HostMissions } from "./host-missions.js";
+import { HostMusic } from "./host-music.js";
 import {
   forgetSavedSession,
   readSession,
@@ -509,6 +510,15 @@ export function HostLobby() {
           />
         )}
         {live.snapshot && session && (
+          <HostMusic
+            key={`host-music:${session.partyId}`}
+            snapshot={live.snapshot}
+            enabled={live.phase === "connected"}
+            refresh={live.refresh}
+            request={forSession(session)}
+          />
+        )}
+        {live.snapshot && session && (
           <HostContent
             key={`host-content:${session.partyId}`}
             snapshot={live.snapshot}
@@ -691,6 +701,9 @@ export function PlayerLobby() {
   }
 
   if (data && session) {
+    const playerMusic = live.snapshot
+      ? live.snapshot.party.music
+      : data.party.music;
     return (
       <div className="lobby-stack player-view">
         {live.snapshot?.nextGame && (
@@ -727,6 +740,24 @@ export function PlayerLobby() {
             refresh={live.refresh}
             request={forSession(session)}
           />
+        )}
+        {playerMusic && (
+          <section className="lobby-panel player-music-panel">
+            <h2>Spotify Jam</h2>
+            <p>Delta i kvällens gemensamma musik.</p>
+            <a
+              className="music-join-link"
+              href={playerMusic.invitationUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Gå med i Spotify Jam
+            </a>
+            <p>
+              Länken öppnar Spotify. Logga in hos Spotify vid behov; du behöver
+              inget Spotify-konto i Nyårsbörsen.
+            </p>
+          </section>
         )}
         <section className="lobby-panel">
           <h2>{data.party.name}</h2>

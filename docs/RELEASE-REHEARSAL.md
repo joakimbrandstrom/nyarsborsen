@@ -28,7 +28,10 @@ awards, host reporter controls with the dismissible reduced-motion TV overlay
 in no-LLM mode, and server restart recovery. A dedicated scenario also exercises
 close -> start new game -> adjust rules -> join the next game from the old
 views -> open -> server restart while checking that both games and their saved
-sessions remain separate. The suite also checks mobile/TV horizontal overflow,
+sessions remain separate. A focused music scenario verifies host-only Spotify
+Jam configuration, live TV/player updates, QR labeling visually distinct from
+the lobby QR, hide/show/remove behavior, mobile link attributes and rejection
+of non-Spotify links. The suite also checks mobile/TV horizontal overflow,
 accessible
 names for key controls, QR alternative text, a board-to-player-and-back round
 trip that keeps the active board party and 44px navigation touch targets at
@@ -115,7 +118,9 @@ The test owns and removes its temporary database directory.
    the same display and company names), adjust the new rules/settings in the
    lobby before opening if desired, and open the new market. Confirm old
    sessions still open the old closed game, new sessions target only the new
-   game, and old join links cannot join the closed game.
+   game, and old join links cannot join the closed game. If the old game had a
+   Spotify Jam link, confirm the successor party starts without it because
+   music settings are per-party and are not copied on restart.
 10. Restart the server again and confirm both the closed game and the new game
     remain reachable with separate saved sessions, that the host can still
     reach the new lobby, and that the old TV/player next-game link visibility
@@ -149,11 +154,26 @@ The test owns and removes its temporary database directory.
     public committed facts (including public news reasons) are sent, and
     numeric grounding is a global fact-set check rather than per-company
     attribution.
-12. Check the host and player views at phone width and the TV view at the
+12. Optionally rehearse the Spotify Jam panel. In the host view, add a valid
+    `https://open.spotify.com/...` invitation copied from Spotify's native Jam
+    flow (for the live party, the host needs Spotify Premium and in-person
+    guests need the normal Spotify app/account and network access), then
+    confirm the TV shows **"Gå med i Spotify Jam"** with a QR visually distinct
+    from the lobby/join QR and that the player view link opens the same native
+    invitation in the normal Spotify app flow without logging in to Spotify
+    inside Nyårsbörsen. Replace, hide, show and remove the invitation and
+    confirm TV/player views update live and a hidden/removed link disappears.
+    Confirm a non-Spotify URL (for example `https://example.com/x`) is rejected
+    without changing state, and confirm the game and trading continue unchanged
+    while the panel is hidden or Spotify is unavailable. For Spotify's own
+    now-playing view, tile the native Spotify desktop window beside the browser
+    on the TV; Nyårsbörsen does not fetch metadata or control playback.
+
+13. Check the host and player views at phone width and the TV view at the
     display's actual resolution. Use keyboard-only navigation, verify visible
     focus, readable zoomed text, labeled controls and meaningful QR alternative
     text. The automated test is a smoke check, not a full WCAG audit.
-13. Record the browser/device, app commit, rehearsal date, failures and follow-up
+14. Record the browser/device, app commit, rehearsal date, failures and follow-up
     actions. Do not mark the release ready while a P0 acceptance check fails.
 
 Note: the TV board's "Värd" link opens the host view directly by design. Host
@@ -191,6 +211,7 @@ navigation still points at the new party.
 - [ ] No unresolved P0 issues or private mission text exposed without approval.
 - [ ] Automatic activity halts, manual-hold preservation, final-closure protection and TV/player status verified in rehearsal.
 - [ ] Ranked 1st–10th results, applicable-rank limits, ties, explicit last-place choice and public placement/impact display verified in rehearsal.
+- [ ] Optional Spotify Jam panel add/replace/hide/show/remove, distinct music QR and player link verified; game unaffected when hidden or Spotify unavailable.
 
 For a manual seeded lobby, follow the guarded `seed-demo.mjs` command in the
 README. It creates a new party and three fictional participants and does not

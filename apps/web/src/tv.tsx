@@ -10,6 +10,7 @@ import type {
 import { useEffect, useRef, useState } from "react";
 import { formatGamePlacements } from "./activity-results.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
+import { MusicPanel } from "./music-panel.js";
 import { PublicOptionalEvents } from "./optional-event-board.js";
 import { partyParamFrom } from "./party-param.js";
 import { ReporterOverlay } from "./reporter-overlay.js";
@@ -560,10 +561,10 @@ function AwardCard({
 function Retrospective({
   news,
   companies,
-}: {
+}: Readonly<{
   news: MarketNews[];
   companies: PublicParty["companies"];
-}) {
+}>) {
   const pageSize = 4;
   const pageCount = Math.max(1, Math.ceil(news.length / pageSize));
   const { page, step } = useRotation(pageCount);
@@ -767,6 +768,7 @@ export function TvDashboard() {
           <p className="tv-empty">Hämtar sällskapet…</p>
         )}
       </div>
+      {party && <MusicPanel partyId={party.id} music={party.music} />}
       {snapshot?.reporter.active && (
         <ReporterOverlay
           key={snapshot.reporter.active.id}

@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
+  expectNoHorizontalOverflow,
   getHostSecret,
+  newViewportContext,
   openPage,
   restartTestServer,
   startTestServer,
@@ -15,14 +17,6 @@ test.afterAll(async () => {
   await stopTestServer();
 });
 
-async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const dimensions = await page.evaluate(() => ({
-    clientWidth: document.documentElement.clientWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-  }));
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
-}
-
 test("start a new game after close, join from the old view, open it, and keep both games separate after restart", async ({
   browser,
 }) => {
@@ -30,15 +24,9 @@ test("start a new game after close, join from the old view, open it, and keep bo
   const oldName = "Första repetitionsbörsen";
   const newName = "Andra repetitionsbörsen";
   const hostSecret = getHostSecret();
-  const hostContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
-  const tvContext = await browser.newContext({
-    viewport: { width: 1280, height: 720 },
-  });
-  const playerContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
+  const hostContext = await newViewportContext(browser, 390, 844);
+  const tvContext = await newViewportContext(browser, 1280, 720);
+  const playerContext = await newViewportContext(browser, 390, 844);
   let hostPage = await hostContext.newPage();
   let tvPage = await tvContext.newPage();
   let playerPage = await playerContext.newPage();

@@ -142,6 +142,26 @@ confirmation; the host retains the party-switch control.
    may reuse their display and company names if they choose; old join links and
    sessions cannot access or mutate the new game.
 
+## Optional music panel
+
+The TV exchange view can show an optional party music panel with a scannable
+QR code labeled **"Gå med i Spotify Jam"**, visually distinct from the
+Nyårsbörsen lobby/join QR code. The host can paste, replace, hide, show and
+remove an invitation created by Spotify's native Jam feature, and the mobile
+player view can expose the same link to open Spotify's normal invitation flow
+without requiring a Spotify login inside Nyårsbörsen. Only the party host can
+configure it, links must be HTTPS on the explicit supported Spotify host
+allowlist (`open.spotify.com`), and the server never fetches or redirects
+through the link. The invitation is stored per party, omitted from public
+views while hidden or removed, and never copied to a new game or a successor
+party created after market close. The feature is
+optional and independent of the market lifecycle: it never affects share
+prices, rankings or the ability to play, and the game works unchanged when no
+link is configured, the panel is hidden or Spotify is unavailable. Spotify's
+native now-playing view can be tiled alongside the browser on the TV as a
+manual display choice; Nyårsbörsen does not retrieve Spotify metadata, stream
+audio, control playback or use undocumented APIs.
+
 ## Mission examples
 - Get three people to join a voluntary toast (any drink or none).
 - Get somebody to say a harmless target word.
