@@ -112,7 +112,8 @@ effective impacts alongside the backwards-compatible first-place winner list.
 
 Schema migration 14 adds a `party_music` table keyed by party, storing an
 optional invitation URL and a panel visibility flag. The row is independent of
-market state and is not copied when a host starts a new game. Host-only
+market state and is not copied when a host starts a new game or creates a
+successor party through the restart flow. Host-only
 `POST /api/parties/:partyId/music` adds, replaces, hides, shows or removes the
 invitation; configuration changes advance the party revision so live TV and
 player snapshots update. The public party projection and player snapshot

@@ -561,10 +561,10 @@ function AwardCard({
 function Retrospective({
   news,
   companies,
-}: {
+}: Readonly<{
   news: MarketNews[];
   companies: PublicParty["companies"];
-}) {
+}>) {
   const pageSize = 4;
   const pageCount = Math.max(1, Math.ceil(news.length / pageSize));
   const { page, step } = useRotation(pageCount);

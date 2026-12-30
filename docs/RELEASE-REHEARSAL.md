@@ -118,7 +118,9 @@ The test owns and removes its temporary database directory.
    the same display and company names), adjust the new rules/settings in the
    lobby before opening if desired, and open the new market. Confirm old
    sessions still open the old closed game, new sessions target only the new
-   game, and old join links cannot join the closed game.
+   game, and old join links cannot join the closed game. If the old game had a
+   Spotify Jam link, confirm the successor party starts without it because
+   music settings are per-party and are not copied on restart.
 10. Restart the server again and confirm both the closed game and the new game
     remain reachable with separate saved sessions, that the host can still
     reach the new lobby, and that the old TV/player next-game link visibility

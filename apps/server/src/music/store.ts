@@ -9,6 +9,20 @@ import { LobbyError } from "../lobby/errors.js";
 export const MUSIC_INVITATION_HOSTS = ["open.spotify.com"] as const;
 const MAX_MUSIC_INVITATION_URL_LENGTH = 2048;
 
+function isSupportedMusicHost(host: string): boolean {
+  return (MUSIC_INVITATION_HOSTS as readonly string[]).includes(
+    host.toLowerCase(),
+  );
+}
+
+function invalidMusicInput(): LobbyError {
+  return new LobbyError(
+    400,
+    "invalid_music",
+    "Kontrollera Spotify Jam-inställningarna.",
+  );
+}
+
 function invalidMusicUrl(): LobbyError {
   return new LobbyError(
     400,
@@ -34,23 +48,18 @@ export function validateSpotifyJamUrl(value: unknown): string {
     authority.length === 0 ||
     authority.includes("@") ||
     authority.includes(":") ||
-    !(MUSIC_INVITATION_HOSTS as readonly string[]).includes(
-      authority.toLowerCase(),
-    )
+    !isSupportedMusicHost(authority)
   ) {
     throw invalidMusicUrl();
   }
 
   const url = URL.parse(raw);
   if (
-    !url ||
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.port ||
-    !(MUSIC_INVITATION_HOSTS as readonly string[]).includes(
-      url.hostname.toLowerCase(),
-    ) ||
+    url?.protocol !== "https:" ||
+    Boolean(url.username) ||
+    Boolean(url.password) ||
+    Boolean(url.port) ||
+    !isSupportedMusicHost(url.hostname) ||
     url.pathname === "" ||
     url.pathname === "/"
   ) {
@@ -107,33 +116,23 @@ export function updatePartyMusic(
   input: unknown,
 ): HostPartyMusic {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw new LobbyError(
-      400,
-      "invalid_music",
-      "Kontrollera Spotify Jam-inställningarna.",
-    );
+    throw invalidMusicInput();
   }
   const values = input as Record<string, unknown>;
   if (values.enabled === undefined && values.invitationUrl === undefined) {
-    throw new LobbyError(
-      400,
-      "invalid_music",
-      "Kontrollera Spotify Jam-inställningarna.",
-    );
+    throw invalidMusicInput();
   }
   if (values.enabled !== undefined && typeof values.enabled !== "boolean") {
-    throw new LobbyError(
-      400,
-      "invalid_music",
-      "Kontrollera Spotify Jam-inställningarna.",
-    );
+    throw invalidMusicInput();
   }
-  const requestedUrl =
-    values.invitationUrl === undefined
-      ? undefined
-      : values.invitationUrl === null
-        ? null
-        : validateSpotifyJamUrl(values.invitationUrl);
+  let requestedUrl: string | null | undefined;
+  if (values.invitationUrl === undefined) {
+    requestedUrl = undefined;
+  } else if (values.invitationUrl === null) {
+    requestedUrl = null;
+  } else {
+    requestedUrl = validateSpotifyJamUrl(values.invitationUrl);
+  }
 
   return transaction(db, () => {
     const current = readHostPartyMusic(db, partyId);

@@ -10,17 +10,23 @@ import { MusicPanel } from "../src/music-panel.js";
 
 const invitationUrl =
   "https://open.spotify.com/socialsession/0123456789abcdef?si=fixture";
+const replacementUrl =
+  "https://open.spotify.com/socialsession/fedcba9876543210";
 
 describe("Spotify Jam TV panel", () => {
   it("builds labeled QR props distinct from the Nyårsbörsen join QR", () => {
     expect(musicPanelModel("party/one", null)).toBeNull();
     expect(musicPanelModel("party/one", { invitationUrl: " " })).toBeNull();
-    expect(musicPanelModel("party/one", { invitationUrl })).toEqual({
+    const model = musicPanelModel("party/one", { invitationUrl });
+    expect(model).toEqual({
       title: MUSIC_JOIN_LABEL,
-      qrSrc: "/api/parties/party%2Fone/music-qr",
+      qrSrc: `/api/parties/party%2Fone/music-qr?u=${encodeURIComponent(invitationUrl)}`,
       qrAlt: MUSIC_QR_ALT,
       invitationUrl,
     });
+    expect(
+      musicPanelModel("party/one", { invitationUrl: replacementUrl })?.qrSrc,
+    ).not.toBe(model?.qrSrc);
   });
 
   it("renders a scannable QR image labeled for joining Spotify Jam", () => {
@@ -31,7 +37,9 @@ describe("Spotify Jam TV panel", () => {
       }),
     );
     expect(html).toContain("Gå med i Spotify Jam");
-    expect(html).toContain(`src="/api/parties/party%2Fone/music-qr"`);
+    expect(html).toContain(
+      `src="/api/parties/party%2Fone/music-qr?u=${encodeURIComponent(invitationUrl)}"`,
+    );
     expect(html).toContain(`alt="${MUSIC_QR_ALT}"`);
     expect(html).toContain('width="240"');
     expect(html).toContain('height="240"');

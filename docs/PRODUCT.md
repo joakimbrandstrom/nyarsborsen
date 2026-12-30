@@ -153,7 +153,8 @@ without requiring a Spotify login inside Nyårsbörsen. Only the party host can
 configure it, links must be HTTPS on the explicit supported Spotify host
 allowlist (`open.spotify.com`), and the server never fetches or redirects
 through the link. The invitation is stored per party, omitted from public
-views while hidden or removed, and never copied to a new game. The feature is
+views while hidden or removed, and never copied to a new game or a successor
+party created after market close. The feature is
 optional and independent of the market lifecycle: it never affects share
 prices, rankings or the ability to play, and the game works unchanged when no
 link is configured, the panel is hidden or Spotify is unavailable. Spotify's

@@ -302,7 +302,8 @@ Manual Jam setup:
    a Spotify login and has no playback, audio-streaming or now-playing control.
 
 The invitation is stored per party and is only configurable with the party's
-host session. It is not copied to a new game. While the panel is hidden, the
+host session. It is not copied to a new game or to a successor party created
+with "Starta nytt spel" after closing the market. While the panel is hidden, the
 public TV/player views and music QR endpoint do not expose it; removing the
 link deletes the stored row. The server accepts only HTTPS links on the
 explicit host allowlist `open.spotify.com`, with a non-root path and no

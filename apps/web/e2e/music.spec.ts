@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
+  expectNoHorizontalOverflow,
   getHostSecret,
+  newViewportContext,
   openPage,
   startTestServer,
   stopTestServer,
@@ -17,27 +19,13 @@ test.afterAll(async () => {
   await stopTestServer();
 });
 
-async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const dimensions = await page.evaluate(() => ({
-    clientWidth: document.documentElement.clientWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-  }));
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
-}
-
 test("host configures, hides, replaces and removes a Spotify Jam panel on TV and player views", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
-  const hostContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
-  const tvContext = await browser.newContext({
-    viewport: { width: 1280, height: 720 },
-  });
-  const playerContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
+  const hostContext = await newViewportContext(browser, 390, 844);
+  const tvContext = await newViewportContext(browser, 1280, 720);
+  const playerContext = await newViewportContext(browser, 390, 844);
   const hostPage = await hostContext.newPage();
   const tvPage = await tvContext.newPage();
   const playerPage = await playerContext.newPage();
@@ -95,11 +83,12 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
       await expect(
         tvPage.getByRole("heading", { name: "Gå med i Spotify Jam" }),
       ).toBeVisible();
-      await expect(
-        tvPage.getByRole("img", {
-          name: "QR-kod för att gå med i Spotify Jam",
-        }),
-      ).toBeVisible();
+      const musicQr = tvPage.getByRole("img", {
+        name: "QR-kod för att gå med i Spotify Jam",
+      });
+      await expect(musicQr).toBeVisible();
+      const firstQrSrc = await musicQr.getAttribute("src");
+      expect(firstQrSrc).toContain(`/music-qr?u=${encodeURIComponent(jamUrl)}`);
       await expect(
         tvPage.getByRole("img", {
           name: "Skanna QR-koden för att gå med i sällskapet",
@@ -126,9 +115,43 @@ test("host configures, hides, replaces and removes a Spotify Jam panel on TV and
         replacement,
       );
       await expect(playerLink).toHaveAttribute("href", replacement);
+      await expect(musicQr).not.toHaveAttribute("src", firstQrSrc ?? "");
+      const replacedQrSrc = await musicQr.getAttribute("src");
+      expect(replacedQrSrc).toContain(
+        `/music-qr?u=${encodeURIComponent(replacement)}`,
+      );
       await expectNoHorizontalOverflow(hostPage);
       await expectNoHorizontalOverflow(tvPage);
       await expectNoHorizontalOverflow(playerPage);
+    });
+
+    await test.step("show a fallback when the QR fails and retry after re-showing", async () => {
+      const failedUrl = "https://open.spotify.com/socialsession/failed-qr";
+      await tvPage.route("**/music-qr*", (route) => route.abort());
+      await hostPage.getByLabel("Ersätt Spotify Jam-länk").fill(failedUrl);
+      await hostPage.getByRole("button", { name: "Byt länk och visa" }).click();
+      await expect(
+        tvPage.getByText(
+          "QR-koden kunde inte visas. Öppna Spotify Jam-länken från spelarvyn i stället.",
+        ),
+      ).toBeVisible();
+      await expect(
+        tvPage.getByRole("img", {
+          name: "QR-kod för att gå med i Spotify Jam",
+        }),
+      ).toHaveCount(0);
+
+      await tvPage.unroute("**/music-qr*");
+      await hostPage.getByRole("button", { name: "Dölj panelen" }).click();
+      await expect(hostPage.locator(".host-music-status")).toContainText(
+        "Panelen är dold.",
+      );
+      await hostPage.getByRole("button", { name: "Visa panelen" }).click();
+      await expect(
+        tvPage.getByRole("img", {
+          name: "QR-kod för att gå med i Spotify Jam",
+        }),
+      ).toBeVisible();
     });
 
     await test.step("hide, show and remove the panel", async () => {

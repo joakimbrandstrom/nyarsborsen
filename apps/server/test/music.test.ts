@@ -4,6 +4,7 @@ import type {
   PublicSnapshot,
 } from "@nyarsborsen/shared/live";
 import type { LobbyHost, LobbyPlayer } from "@nyarsborsen/shared/lobby";
+import { toBuffer } from "qrcode";
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { openDatabase } from "../src/db/database.js";
@@ -32,61 +33,53 @@ describe("party Spotify Jam panel", () => {
     await app.close();
   });
 
-  async function createParty(name = "Vinterbörsen") {
-    const response = await app.inject({
+  const post = (path: string, payload: object, token?: string) =>
+    app.inject({
       method: "POST",
-      url: endpoint,
-      payload: { name, hostSecret },
+      url: `${endpoint}${path}`,
+      headers: auth(token),
+      payload,
     });
+  const get = (path: string, token?: string) =>
+    app.inject({ url: `${endpoint}${path}`, headers: auth(token) });
+
+  async function createParty(name = "Vinterbörsen") {
+    const response = await post("", { name, hostSecret });
     expect(response.statusCode).toBe(201);
     return response.json<Host>();
   }
 
   async function joinParty(host: Host, name = "Snöflingan") {
-    const response = await app.inject({
-      method: "POST",
-      url: `${endpoint}/join`,
-      payload: {
-        joinCode: host.party.joinCode,
-        name,
-        companyName: `${name} AB`,
-      },
+    const response = await post("/join", {
+      joinCode: host.party.joinCode,
+      name,
+      companyName: `${name} AB`,
     });
     expect(response.statusCode).toBe(201);
     return response.json<Player>();
   }
 
   function configure(host: Host, payload: unknown) {
-    return app.inject({
-      method: "POST",
-      url: `${endpoint}/${host.party.id}/music`,
-      headers: auth(host.token),
-      payload: payload as object,
-    });
+    return post(`/${host.party.id}/music`, payload as object, host.token);
   }
 
   async function publicSnapshot(host: Host) {
-    const response = await app.inject(
-      `${endpoint}/${host.party.id}/snapshot/public`,
-    );
+    const response = await get(`/${host.party.id}/snapshot/public`);
     expect(response.statusCode).toBe(200);
     return response.json<PublicSnapshot>();
   }
 
   async function hostSnapshot(host: Host) {
-    const response = await app.inject({
-      url: `${endpoint}/${host.party.id}/snapshot/host`,
-      headers: auth(host.token),
-    });
+    const response = await get(`/${host.party.id}/snapshot/host`, host.token);
     expect(response.statusCode).toBe(200);
     return response.json<HostSnapshot>();
   }
 
   async function playerSnapshot(host: Host, player: Player) {
-    const response = await app.inject({
-      url: `${endpoint}/${host.party.id}/snapshot/player`,
-      headers: auth(player.token),
-    });
+    const response = await get(
+      `/${host.party.id}/snapshot/player`,
+      player.token,
+    );
     expect(response.statusCode).toBe(200);
     return response.json<PlayerSnapshot>();
   }
@@ -124,12 +117,28 @@ describe("party Spotify Jam panel", () => {
     const qr = await app.inject(`${base}/music-qr`);
     expect(qr.statusCode).toBe(200);
     expect(qr.headers["content-type"]).toBe("image/png");
+    expect(qr.headers["cache-control"]).toBe("no-store");
     expect([...qr.rawPayload.subarray(0, 8)]).toEqual([
       137, 80, 78, 71, 13, 10, 26, 10,
     ]);
+    const expectedQr = await toBuffer(jamUrl, {
+      width: 384,
+      margin: 4,
+      errorCorrectionLevel: "M",
+    });
+    expect(Buffer.compare(qr.rawPayload, expectedQr)).toBe(0);
+    const versioned = await app.inject(
+      `${base}/music-qr?u=${encodeURIComponent(jamUrl)}`,
+    );
+    expect(versioned.statusCode).toBe(200);
+    expect(versioned.headers["cache-control"]).toBe("no-store");
+    expect(Buffer.compare(qr.rawPayload, versioned.rawPayload)).toBe(0);
     const joinQr = await app.inject(`${base}/join-qr`);
     expect(joinQr.statusCode).toBe(200);
     expect(Buffer.compare(qr.rawPayload, joinQr.rawPayload)).not.toBe(0);
+    expect(
+      (await app.inject(`${endpoint}/unknown-party/music-qr`)).statusCode,
+    ).toBe(404);
 
     const replaced = await configure(host, {
       invitationUrl: replacementJamUrl,

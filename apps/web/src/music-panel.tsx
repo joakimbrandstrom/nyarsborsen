@@ -1,5 +1,5 @@
 import type { PublicPartyMusic } from "@nyarsborsen/shared/lobby";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { musicPanelModel } from "./music-panel-data.js";
 
 export function MusicPanel({
@@ -7,8 +7,12 @@ export function MusicPanel({
   music,
 }: Readonly<{ partyId: string; music: PublicPartyMusic | null }>) {
   const model = musicPanelModel(partyId, music);
-  const [qrFailed, setQrFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  useEffect(() => {
+    setFailedUrl(undefined);
+  }, [music]);
   if (!model) return null;
+  const qrFailed = failedUrl === model.invitationUrl;
 
   return (
     <section className="tv-music-panel" aria-labelledby="tv-music-heading">
@@ -24,10 +28,10 @@ export function MusicPanel({
         </p>
       </div>
       {qrFailed ? (
-        <p className="tv-music-fallback" role="status">
+        <output className="tv-music-fallback">
           QR-koden kunde inte visas. Öppna Spotify Jam-länken från spelarvyn i
           stället.
-        </p>
+        </output>
       ) : (
         <img
           className="tv-music-qr"
@@ -35,7 +39,7 @@ export function MusicPanel({
           alt={model.qrAlt}
           width={240}
           height={240}
-          onError={() => setQrFailed(true)}
+          onError={() => setFailedUrl(model.invitationUrl)}
         />
       )}
     </section>

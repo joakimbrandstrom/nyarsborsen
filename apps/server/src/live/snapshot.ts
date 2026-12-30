@@ -71,6 +71,16 @@ const emptyHostReporter: HostReporterState = {
   nextScheduledAt: null,
 };
 
+function gamePlacements(rows: readonly PlacementRow[]) {
+  return rows.map((row) => ({
+    companyId: row.companyId,
+    outcome: row.outcome,
+    impactBps: row.impactBps,
+    lastPlace: row.lastPlace === 1,
+    lastPlaceChoice: row.lastPlaceChoice,
+  }));
+}
+
 export function createSnapshotReader(
   db: DatabaseSync,
   lobby: ReturnType<typeof createLobby>,
@@ -200,16 +210,6 @@ export function createSnapshotReader(
       }
     }
     return news;
-  }
-
-  function gamePlacements(rows: readonly PlacementRow[]) {
-    return rows.map((row) => ({
-      companyId: row.companyId,
-      outcome: row.outcome,
-      impactBps: row.impactBps,
-      lastPlace: row.lastPlace === 1,
-      lastPlaceChoice: row.lastPlaceChoice,
-    }));
   }
 
   function attachGameWinners(items: MarketNews[], partyId: string): void {

@@ -748,6 +748,7 @@ main.tv-board {
 }
 
 .tv-music-fallback {
+  display: block;
   max-width: 20rem;
   color: var(--tv-muted);
 }

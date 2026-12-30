@@ -17,7 +17,7 @@ export function musicPanelModel(
   if (!music?.invitationUrl?.trim()) return null;
   return {
     title: MUSIC_JOIN_LABEL,
-    qrSrc: `/api/parties/${encodeURIComponent(partyId)}/music-qr`,
+    qrSrc: `/api/parties/${encodeURIComponent(partyId)}/music-qr?u=${encodeURIComponent(music.invitationUrl)}`,
     qrAlt: MUSIC_QR_ALT,
     invitationUrl: music.invitationUrl,
   };

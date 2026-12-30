@@ -239,6 +239,7 @@ export function registerLobbyRoutes(
         margin: 4,
         errorCorrectionLevel: "M",
       });
+      reply.header("Cache-Control", "no-store");
       reply.type("image/png");
       return image;
     },

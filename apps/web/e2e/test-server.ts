@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 
 const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -176,4 +176,20 @@ export async function openPage(page: Page, path: string): Promise<void> {
   });
   expect(response?.ok()).toBe(true);
   expect(Date.now() - startedAt).toBeLessThan(10_000);
+}
+
+export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const dimensions = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+}
+
+export function newViewportContext(
+  browser: Browser,
+  width: number,
+  height: number,
+) {
+  return browser.newContext({ viewport: { width, height } });
 }
