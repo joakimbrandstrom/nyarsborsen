@@ -33,6 +33,8 @@ import {
   rankStandings,
   sparkline,
   standingInvestorName,
+  tickerDurationSeconds,
+  tickerGroupRepeatCount,
   tvLiveAnnouncement,
   tvMoney,
   type AwardWinner,
@@ -44,7 +46,7 @@ import {
   readTvPreferences,
   toggleTvPreference,
   tvPreferenceLabels,
-  writeTvPreferences,
+  writeTvPreference,
   type TvPreferences,
 } from "./tv-preferences.js";
 import {
@@ -96,7 +98,7 @@ function useTvPreferences() {
   function toggle(key: keyof TvPreferences): TvPreferences {
     const next = toggleTvPreference(preferences, key);
     setPreferences(next);
-    writeTvPreferences(undefined, next);
+    writeTvPreference(undefined, key, next[key]);
     return next;
   }
 
@@ -118,17 +120,19 @@ const quotesPerPage = 6;
 const rotateMs = 12000;
 
 function useRotation(pageCount: number) {
-  const motion = useTvMotion();
   const [page, setPage] = useState(0);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    if (pageCount <= 1 || paused || !motion) return;
+    // Page rotation is a discrete content change, not motion: it keeps
+    // working with reduced motion so every company and award page stays
+    // reachable on an unattended TV. CSS makes those page flips instant.
+    if (pageCount <= 1 || paused) return;
     const timer = window.setInterval(() => {
       setPage((current) => (current + 1) % pageCount);
     }, rotateMs);
     return () => window.clearInterval(timer);
-  }, [pageCount, paused, motion]);
+  }, [pageCount, paused]);
 
   return {
     page: page % pageCount,
@@ -385,15 +389,49 @@ function Sparkline({
   companyName: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [forcedColors, setForcedColors] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(forced-colors: active)").matches,
+  );
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const media = window.matchMedia("(forced-colors: active)");
+    const update = () => setForcedColors(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     const element = canvas.current;
     const context = element?.getContext("2d");
     if (!element || !context) return;
+    const styles = getComputedStyle(element);
+    const forced =
+      forcedColors ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(forced-colors: active)").matches);
+    context.strokeStyle = forced
+      ? styles.color || "CanvasText"
+      : styles
+          .getPropertyValue(
+            direction > 0
+              ? "--tv-up"
+              : direction < 0
+                ? "--tv-down"
+                : "--tv-gold",
+          )
+          .trim() ||
+        (direction > 0 ? "#65d6ad" : direction < 0 ? "#ff9a91" : "#b99d66");
     const { width, height } = element;
     context.clearRect(0, 0, width, height);
-    context.strokeStyle =
-      direction > 0 ? "#65d6ad" : direction < 0 ? "#ff9a91" : "#b99d66";
     context.lineWidth = 3;
     context.lineCap = "round";
     context.lineJoin = "round";
@@ -408,7 +446,7 @@ function Sparkline({
       else context.lineTo(x, y);
     }
     context.stroke();
-  }, [points, quote, direction]);
+  }, [points, quote, direction, forcedColors]);
 
   const countLabel =
     points.length === 1
@@ -443,6 +481,46 @@ function Move({ before, after }: { before: number; after: number }) {
       aria-label={`${label} ${directionWord(direction)}`}
     >
       {label}
+    </span>
+  );
+}
+
+function AnimatedValue({
+  identity,
+  value,
+  className,
+}: {
+  identity: string;
+  value: string;
+  className: string;
+}) {
+  const element = useRef<HTMLSpanElement>(null);
+  const previous = useRef<{ identity: string; value: string } | null>(null);
+
+  useEffect(() => {
+    const prior = previous.current;
+    previous.current = { identity, value };
+    const node = element.current;
+    if (
+      !node ||
+      !prior ||
+      prior.identity !== identity ||
+      prior.value === value
+    ) {
+      return;
+    }
+    node.classList.remove("tv-value-changed");
+    void node.offsetWidth;
+    node.classList.add("tv-value-changed");
+    const timer = window.setTimeout(() => {
+      node.classList.remove("tv-value-changed");
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [identity, value]);
+
+  return (
+    <span ref={element} className={className}>
+      {value}
     </span>
   );
 }
@@ -498,12 +576,11 @@ function QuoteBoard({
                   </span>
                 </th>
                 <td>
-                  <span
+                  <AnimatedValue
+                    identity={company.id}
                     className="tv-quote-value"
-                    key={`${company.id}-${company.quoteRevision}-${company.quote}`}
-                  >
-                    {tvMoney(company.quote)}
-                  </span>
+                    value={tvMoney(company.quote)}
+                  />
                 </td>
                 <td>
                   <Move before={company.initialQuote} after={company.quote} />
@@ -590,12 +667,11 @@ function StandingsBoard({
                     <span className="tv-ranking-company">{companyName}</span>
                   )}
                 </span>
-                <span
+                <AnimatedValue
+                  identity={companyId}
                   className="tv-ranking-value"
-                  key={`${companyId}-${netValue}`}
-                >
-                  {tvMoney(netValue)}
-                </span>
+                  value={tvMoney(netValue)}
+                />
               </li>
             );
           })}
@@ -815,11 +891,18 @@ function FinalCeremony({
   );
 }
 
-function TickerItem({ entry }: { entry: TickerEntry }) {
+function TickerItem({
+  entry,
+  ariaHidden = false,
+}: {
+  entry: TickerEntry;
+  ariaHidden?: boolean;
+}) {
   return (
     <span
       className="tv-ticker-item"
       data-result={entry.result ? "true" : undefined}
+      aria-hidden={ariaHidden ? "true" : undefined}
     >
       <time dateTime={entry.createdAt}>
         {newsTime.format(new Date(entry.createdAt))}
@@ -869,7 +952,7 @@ function NewsTicker({
     return (
       <section className="tv-news tv-ticker" aria-label="Börsnytt">
         <h2>Börsnytt</h2>
-        <ul className="tv-ticker-list" role="list">
+        <ul className="tv-ticker-list" role="list" tabIndex={0}>
           {entries.map((entry) => (
             <li key={entry.id}>
               <TickerItem entry={entry} />
@@ -880,28 +963,29 @@ function NewsTicker({
     );
   }
 
+  const repeatCount = tickerGroupRepeatCount(entries);
   const style = {
-    "--tv-ticker-duration": `${Math.max(24, entries.length * 9)}s`,
+    "--tv-ticker-duration": `${tickerDurationSeconds(entries, repeatCount)}s`,
   } as CSSProperties;
+  const renderGroup = (group: "primary" | "duplicate") =>
+    Array.from({ length: repeatCount }).flatMap((_, iteration) =>
+      entries.map((entry) => (
+        <TickerItem
+          key={`${group}-${iteration}-${entry.id}`}
+          entry={entry}
+          ariaHidden={group === "primary" && iteration > 0}
+        />
+      )),
+    );
 
   return (
-    <section
-      className="tv-news tv-ticker"
-      aria-label="Börsnytt"
-      key={entries[0]?.id}
-    >
+    <section className="tv-news tv-ticker" aria-label="Börsnytt">
       <h2>Börsnytt</h2>
       <div className="tv-ticker-viewport">
         <div className="tv-ticker-track" style={style}>
-          <div className="tv-ticker-group">
-            {entries.map((entry) => (
-              <TickerItem key={entry.id} entry={entry} />
-            ))}
-          </div>
+          <div className="tv-ticker-group">{renderGroup("primary")}</div>
           <div className="tv-ticker-group" aria-hidden="true">
-            {entries.map((entry) => (
-              <TickerItem key={`duplicate-${entry.id}`} entry={entry} />
-            ))}
+            {renderGroup("duplicate")}
           </div>
         </div>
       </div>

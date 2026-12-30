@@ -184,8 +184,10 @@ The test owns and removes its temporary database directory.
     **"Ljud av/på"** and **"Rörelse av/på"** with keyboard/remote controls,
     reload the TV browser and confirm both choices persist on that device.
     Confirm sound starts off in a fresh browser with subtle original cues only
-    (no music or external media), that reduced-motion settings start motion
-    off, that **"Helskärm"/"Avsluta helskärm"** enters and exits
+    (no music or external media), that a persisted sound setting waits for the
+    first click or key press on a fresh reload as browser audio policy allows,
+    that reduced-motion settings start motion off, that
+    **"Helskärm"/"Avsluta helskärm"** enters and exits
     full screen, and that the board stays fully readable and current with motion
     and sound both disabled. Verify Swedish control labels, `aria-pressed`
     state, visible focus, screen-reader status updates, sufficient contrast and

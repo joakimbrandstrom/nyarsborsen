@@ -6,6 +6,7 @@ import {
   toggleTvPreference,
   TV_PREFERENCES_KEY,
   tvPreferenceLabels,
+  writeTvPreference,
   writeTvPreferences,
   type PreferenceStorage,
 } from "../src/tv-preferences.js";
@@ -93,6 +94,37 @@ describe("TV presentation preferences", () => {
     expect(readStoredTvMotion(storage)).toBeUndefined();
   });
 
+  it("persists only the toggled key so sound does not freeze the OS motion default", () => {
+    const storage = new MemoryStorage();
+    const toggledSound = toggleTvPreference(
+      { sound: false, motion: true },
+      "sound",
+    );
+    expect(writeTvPreference(storage, "sound", toggledSound.sound)).toBe(true);
+    expect(storage.getItem(TV_PREFERENCES_KEY)).toBe('{"sound":true}');
+    expect(readStoredTvMotion(storage)).toBeUndefined();
+    expect(readTvPreferences(storage, true)).toEqual({
+      sound: true,
+      motion: false,
+    });
+
+    expect(writeTvPreference(storage, "motion", false)).toBe(true);
+    expect(storage.getItem(TV_PREFERENCES_KEY)).toBe(
+      '{"sound":true,"motion":false}',
+    );
+    // Changing sound again preserves the explicit motion choice.
+    expect(writeTvPreference(storage, "sound", false)).toBe(true);
+    expect(readStoredTvMotion(storage)).toBe(false);
+    expect(readTvPreferences(storage, false)).toEqual({
+      sound: false,
+      motion: false,
+    });
+
+    storage.setItem(TV_PREFERENCES_KEY, "corrupt");
+    expect(writeTvPreference(storage, "motion", true)).toBe(true);
+    expect(storage.getItem(TV_PREFERENCES_KEY)).toBe('{"motion":true}');
+  });
+
   it("stays usable when local storage is blocked", () => {
     expect(readTvPreferences(unavailableStorage, true)).toEqual({
       sound: false,
@@ -102,6 +134,7 @@ describe("TV presentation preferences", () => {
     expect(
       writeTvPreferences(unavailableStorage, { sound: true, motion: false }),
     ).toBe(false);
+    expect(writeTvPreference(unavailableStorage, "sound", true)).toBe(false);
   });
 
   it("toggles a single preference and labels controls in Swedish", () => {

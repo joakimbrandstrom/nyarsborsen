@@ -141,8 +141,11 @@ export function soundCueForChange(
       case "halted":
         return "halt";
       case "closed":
-      case "archived":
         return "close";
+      case "archived":
+        // Archiving a closed exchange is only a state-label change, not
+        // another market close, so it must not repeat the close cue.
+        return previous.marketState === "closed" ? null : "close";
       default:
         return "news";
     }

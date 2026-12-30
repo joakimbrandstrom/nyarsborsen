@@ -109,6 +109,35 @@ export function buildTickerEntries(
   });
 }
 
+export function tickerGroupTextLength(entries: readonly TickerEntry[]): number {
+  return entries.reduce(
+    (total, entry) =>
+      total +
+      entry.reason.length +
+      entry.placements.reduce((sum, placement) => sum + placement.length, 0) +
+      (entry.change
+        ? entry.change.companyName.length + entry.change.label.length
+        : 0) +
+      10,
+    0,
+  );
+}
+
+export function tickerGroupRepeatCount(
+  entries: readonly TickerEntry[],
+): number {
+  const length = tickerGroupTextLength(entries);
+  return Math.max(1, Math.ceil(320 / Math.max(40, length)));
+}
+
+export function tickerDurationSeconds(
+  entries: readonly TickerEntry[],
+  repeatCount: number,
+): number {
+  const characters = tickerGroupTextLength(entries) * repeatCount;
+  return Math.max(20, Math.min(150, Math.round(characters / 14)));
+}
+
 export interface TvAnnouncementInput {
   marketLabel: string;
   activeActivityName?: string;

@@ -203,6 +203,18 @@ describe("TV sound cues", () => {
         ),
       ),
     ).toBe("award");
+    expect(
+      soundCueForChange(
+        soundSignature(snapshot({ state: "closed", latestNews: news("n1") })),
+        soundSignature(snapshot({ state: "archived", latestNews: news("n1") })),
+      ),
+    ).toBeNull();
+    expect(
+      soundCueForChange(
+        soundSignature(snapshot({ state: "open", latestNews: news("n1") })),
+        soundSignature(snapshot({ state: "archived", latestNews: news("n1") })),
+      ),
+    ).toBe("close");
   });
 
   it("stays silent until a user gesture unlocks the audio context", async () => {

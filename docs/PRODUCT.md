@@ -274,8 +274,10 @@ synthesized sound cues (off by default) and motion (following the device's
 reduced-motion preference until changed), persisted locally on the TV device
 without server state. No background music or external media is required, and
 the board remains fully readable and operable with motion and sound disabled.
-A screen-reader status region announces market and public result updates, and
-full-screen mode has clear enter/exit handling. The TV board carries a small
+Browser audio policy may require one click or key press on the TV before sound
+can play after a reload. A screen-reader status region announces market and
+public result updates, and full-screen mode has clear enter/exit handling. The
+TV board carries a small
 accessible Swedish navigation to the player and host views that keeps the
 active party, so a round trip from the board returns to the same board.
 Browsers keep one saved session per party and role, so switching parties never

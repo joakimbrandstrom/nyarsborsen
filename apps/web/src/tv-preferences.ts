@@ -99,6 +99,38 @@ export function writeTvPreferences(
   }
 }
 
+// Persist only the control the party changed. In particular, toggling sound
+// must not freeze the operating system's current motion default into storage.
+export function writeTvPreference(
+  storage: PreferenceStorage | undefined,
+  key: keyof TvPreferences,
+  value: boolean,
+): boolean {
+  const resolved = resolveStorage(storage);
+  if (!resolved) return false;
+  try {
+    let existing: Record<string, unknown> = {};
+    const raw = resolved.getItem(TV_PREFERENCES_KEY);
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          existing = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Replace corrupt storage with just the preference being changed.
+      }
+    }
+    resolved.setItem(
+      TV_PREFERENCES_KEY,
+      JSON.stringify({ ...existing, [key]: value }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function toggleTvPreference(
   preferences: TvPreferences,
   key: keyof TvPreferences,

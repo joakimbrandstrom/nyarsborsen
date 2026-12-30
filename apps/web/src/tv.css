@@ -481,6 +481,10 @@ main.tv-board::before {
 .tv-quote-value,
 .tv-ranking-value {
   display: inline-block;
+  color: var(--tv-text);
+}
+
+.tv-value-changed {
   animation: tv-value-pop 620ms ease-out both;
 }
 
@@ -489,6 +493,7 @@ main.tv-board::before {
   max-width: 84%;
   width: 9.5rem;
   height: auto;
+  color: var(--tv-text);
   vertical-align: middle;
 }
 
@@ -626,6 +631,7 @@ main.tv-board::before {
 .tv-ticker-viewport {
   min-width: 0;
   overflow: hidden;
+  container-type: inline-size;
 }
 
 .tv-ticker-track {
@@ -643,6 +649,8 @@ main.tv-board::before {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
+  min-width: 100%;
+  min-width: 100cqw;
   gap: clamp(0.9rem, 1.8vw, 2.4rem);
   padding-right: clamp(0.9rem, 1.8vw, 2.4rem);
 }
@@ -695,9 +703,20 @@ main.tv-board::before {
 
 .tv-ticker-list {
   display: grid;
-  gap: 0.4em;
+  gap: 0.35em;
   min-width: 0;
+  max-height: min(5.5rem, 18vh);
+  padding-right: 0.35em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
+  scrollbar-color: var(--tv-line) transparent;
+  scrollbar-width: thin;
+}
+
+.tv-ticker-list:focus-visible {
+  outline: 2px solid var(--tv-gold);
+  outline-offset: 2px;
 }
 
 .tv-ticker-list li {
@@ -708,7 +727,8 @@ main.tv-board::before {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.35em 0.55em;
+  gap: 0.3em 0.5em;
+  font-size: clamp(0.88rem, 1.02vw, 1.22rem);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1000,6 +1020,10 @@ main.tv-board::before {
 
   .tv-status p::before {
     forced-color-adjust: none;
+  }
+
+  .tv-quote-table canvas {
+    color: CanvasText;
   }
 }
 

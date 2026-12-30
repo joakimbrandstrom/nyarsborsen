@@ -11,6 +11,9 @@ import {
   rankStandings,
   sparkline,
   standingInvestorName,
+  tickerDurationSeconds,
+  tickerGroupRepeatCount,
+  tickerGroupTextLength,
   tvLiveAnnouncement,
   tvMoney,
 } from "../src/tv-data.js";
@@ -232,6 +235,24 @@ describe("TV market formatting", () => {
     expect(built[1]?.change).toBeUndefined();
     expect(buildTickerEntries(entries, companies, 1)).toHaveLength(1);
     expect(buildTickerEntries(entries, companies, 0)).toEqual([]);
+
+    expect(tickerGroupTextLength(built)).toBeGreaterThan(
+      built[0]!.placements[0]!.length,
+    );
+    expect(tickerGroupRepeatCount([built[1]!])).toBeGreaterThan(1);
+    const wideResult = {
+      ...built[0]!,
+      placements: Array.from(
+        { length: 10 },
+        (_, index) =>
+          `Bolag ${index + 1} (Vd: Deltagare ${index + 1}): Förstaplats +20,00 %`,
+      ),
+    };
+    expect(tickerGroupRepeatCount([wideResult])).toBe(1);
+    const shortDuration = tickerDurationSeconds([built[1]!], 8);
+    const wideDuration = tickerDurationSeconds([wideResult], 1);
+    expect(shortDuration).toBeGreaterThanOrEqual(20);
+    expect(wideDuration).toBeGreaterThan(shortDuration);
 
     expect(moveDirection(10000, 12000)).toBe("up");
     expect(moveDirection(10000, 9500)).toBe("down");
