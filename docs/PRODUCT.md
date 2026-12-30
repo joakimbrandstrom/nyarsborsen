@@ -16,15 +16,15 @@ using a separate role/session, if desired; admin powers never grant trading
 advantages.
 
 The player view shows in-app updates for the market state, announced activities
-and recent public events, including the host-recorded first-place winner or
-shared winners of settled activities. While an activity is active, the TV and
-player views immediately show the Swedish status "Handel pausad – aktivitet
-pågår" together with the public activity name where available, and buy/sell
-controls are disabled with clear feedback until the halt is released. Updates
-are visible while the app is open; they are not background push notifications.
-The ordinary player view does not offer a one-tap party switch. A player can
-reset an unavailable session after confirmation; the host retains the
-party-switch control.
+and recent public events, including the explicitly recorded placements,
+shared ties and stock-price impacts of settled activities. While an activity
+is active, the TV and player views immediately show the Swedish status
+"Handel pausad – aktivitet pågår" together with the public activity name where
+available, and buy/sell controls are disabled with clear feedback until the
+halt is released. Updates are visible while the app is open; they are not
+background push notifications. The ordinary player view does not offer a
+one-tap party switch. A player can reset an unavailable session after
+confirmation; the host retains the party-switch control.
 
 ## Default rules (configurable before market opening)
 - Each participant is the CEO of one company, initialized at 100.00 virtual
@@ -39,21 +39,36 @@ party-switch control.
   first version; execute at the current official quote. Trades do not affect
   that quote. No player-to-player order matching in the MVP.
 - Share prices rise or fall only from approved performance events and explicit
-  game mechanics. Suggested defaults: first place +20%, second +10%, last
-  -10%, approved secret mission +15%, exposed mission -5%, personal record
-  +10%, duel victory +5%. Last-place penalties are optional; ties are handled
-  explicitly by the host rather than inferred. Each activity has a host-selected
-  difficulty that scales preset result effects: easy ×0.25, normal ×0.5 and hard
-  ×1. The host result screen preselects normal for new results, while API callers
-  that omit difficulty keep the legacy hard/1× behavior for compatibility. This
-  includes an enabled last-place penalty. Scaled preset impacts are rounded to
-  the nearest whole basis point, half away from zero; preview, settlement and
-  the immutable audit record all use that same integer impact. Manually entered
+  game mechanics. Activities can record explicit placements from 1st through
+  10th; suggested new-party defaults are 1st +20%, 2nd +10%, 3rd +8%, 4th +6%,
+  5th +5%, 6th +4%, 7th +3%, 8th +2%, 9th +1% and 10th 0%. These percentages
+  are configurable before the market opens, not fixed business rules. Only
+  placements that actually apply need to be recorded, do not require ten
+  participants and never infer unrecorded outcomes. With fewer participants
+  only applicable ranks can be selected. Ties are explicit and may share a
+  placement. Other suggested defaults are an optional last-place penalty
+  −10%, approved secret mission +15%, exposed mission −5%, personal record
+  +10% and duel victory +5%. Last place follows the actual activity result and
+  is not synonymous with 10th place. The last-place penalty is optional and
+  never silently stacks with a rank impact; when both apply, the host explicitly
+  chooses which impact applies in the preview, while legacy last-place results
+  keep their existing behavior. Existing parties without rank-specific rules
+  treat 1st–10th as neutral 0% by default or use the existing explicit custom
+  percentage workflow; locked rules and historical settlements are not changed.
+  Each activity has a host-selected difficulty that scales preset result
+  effects, including ranked placements and an enabled last-place penalty:
+  easy ×0.25, normal ×0.5 and hard ×1. The host result screen preselects normal
+  for new results, while API callers that omit difficulty keep the legacy
+  hard/1× behavior for compatibility. Scaled preset impacts are rounded to the
+  nearest whole basis point, half away from zero; preview, settlement and the
+  immutable audit record all use that same integer impact. Manually entered
   custom percentages remain exact and are not scaled, and the host result form
   states explicitly that custom percentages ignore difficulty. There is no
   automatic stacking: the host previews every effective effect before confirming
-  the settlement, and the result form shows each configured percentage with an
-  example of its price effect.
+  the settlement, showing the selected placement, company and CEO, base impact,
+  scaled effect and old/new stock quote. The result form shows each configured
+  percentage with an example of its price effect, and after confirmation the
+  public activity news shows the recorded placements and impacts.
 - Calculate percentage changes sequentially on current price, using integer
   minor currency units, round half-up to the nearest minor unit. Default
   positive price floor is 1.00 virtual SEK. Event bounds and rules are
@@ -99,9 +114,12 @@ party-switch control.
    unique within a session. Host can lock the roster and open the market.
 3. Guests invest in others between activities. The host can prepare an
    upcoming activity while trading remains open, then start it to atomically
-   halt trading. The host records results, chooses the activity difficulty on
-   the fly, previews the scaled effects and confirms all changes atomically
-   while trading remains halted throughout. After confirming the results the
+   halt trading. The host records explicit placements from 1st to 10th for the
+   applicable participants, chooses the activity difficulty on the fly,
+   previews the selected placements, companies/CEOs, base impacts, scaled
+   effects and old/new quotes, and confirms all changes atomically while
+   trading remains halted throughout. After confirming the results the
+   public activity news lists the recorded placements and impacts, and the
    host closes the activity (or cancels it explicitly) to release the activity
    halt and reopen trading only if it was open before the activity and no
    manual halt remains. Committed results keep the effects that were settled.

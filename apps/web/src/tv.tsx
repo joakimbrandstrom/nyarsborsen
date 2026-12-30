@@ -8,6 +8,7 @@ import type {
   Standing,
 } from "@nyarsborsen/shared/live";
 import { useEffect, useRef, useState } from "react";
+import { formatGamePlacements } from "./activity-results.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import { PublicOptionalEvents } from "./optional-event-board.js";
 import { partyParamFrom } from "./party-param.js";
@@ -555,7 +556,13 @@ function AwardCard({
   );
 }
 
-function Retrospective({ news }: { news: MarketNews[] }) {
+function Retrospective({
+  news,
+  companies,
+}: {
+  news: MarketNews[];
+  companies: PublicParty["companies"];
+}) {
   const pageSize = 4;
   const pageCount = Math.max(1, Math.ceil(news.length / pageSize));
   const { page, step } = useRotation(pageCount);
@@ -565,14 +572,25 @@ function Retrospective({ news }: { news: MarketNews[] }) {
     <section className="tv-panel tv-retrospective">
       <h2>Kvällens börshändelser</h2>
       <ol role="list">
-        {items.map((item) => (
-          <li key={item.id}>
-            <time dateTime={item.createdAt}>
-              {newsTime.format(new Date(item.createdAt))}
-            </time>
-            <span>{item.reason}</span>
-          </li>
-        ))}
+        {items.map((item) => {
+          const placements =
+            item.kind === "game" && item.placements
+              ? formatGamePlacements(item.placements, companies)
+              : [];
+          return (
+            <li key={item.id}>
+              <time dateTime={item.createdAt}>
+                {newsTime.format(new Date(item.createdAt))}
+              </time>
+              <span>
+                {item.reason}
+                {placements.length > 0
+                  ? ` · Resultat: ${placements.join("; ")}`
+                  : ""}
+              </span>
+            </li>
+          );
+        })}
       </ol>
       <Pager page={page} pageCount={pageCount} step={step} />
     </section>
@@ -627,7 +645,7 @@ function FinalCeremony({
       </section>
       <div className="tv-final">
         <StandingsBoard standings={standings} final pageSize={4} />
-        <Retrospective news={news} />
+        <Retrospective news={news} companies={companies} />
       </div>
     </div>
   );
@@ -645,6 +663,10 @@ function NewsTicker({
   const item = items[page];
   const change = item?.changes[0];
   const company = change && companies.find(({ id }) => id === change.companyId);
+  const placements =
+    item?.kind === "game" && item.placements
+      ? formatGamePlacements(item.placements, companies)
+      : [];
 
   return (
     <section className="tv-news" aria-label="Börsnytt">
@@ -655,6 +677,11 @@ function NewsTicker({
             {newsTime.format(new Date(item.createdAt))}
           </time>
           <p>{item.reason}</p>
+          {placements.length > 0 && (
+            <p className="tv-news-placements">
+              Resultat: {placements.join("; ")}
+            </p>
+          )}
           {company && change && (
             <span className="tv-news-quote">
               {company.name}{" "}

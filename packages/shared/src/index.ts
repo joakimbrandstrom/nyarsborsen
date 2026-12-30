@@ -7,17 +7,20 @@ export interface HealthResponse {
 export {
   ACTIVITY_DIFFICULTIES,
   ACTIVITY_DIFFICULTY_SCALES,
+  ACTIVITY_RANK_IMPACT_KEYS,
   activityDifficultyScale,
   calculateQuote,
   calculateQuoteForDifficulty,
   DEFAULT_ACTIVITY_DIFFICULTY,
   DEFAULT_MARKET_RULES,
   isActivityDifficulty,
+  LEGACY_DEFAULT_MARKET_RULES,
   scaledImpactBps,
   MARKET_IMPACT_KEYS,
   MAX_QUOTE,
   validateMarketRules,
   type ActivityDifficulty,
+  type ActivityRankImpact,
   type ImpactScale,
   type MarketImpact,
   type MarketRules,
@@ -86,6 +89,12 @@ export {
   investorAwardNames,
   standingInvestorName,
   storedDisplayName,
+} from "./live.js";
+
+export type {
+  GamePlacement,
+  GameResultOutcome,
+  LastPlaceChoice,
 } from "./live.js";
 
 export type {

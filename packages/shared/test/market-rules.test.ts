@@ -23,6 +23,14 @@ describe("market rules", () => {
       impacts: {
         first: 2_000,
         second: 1_000,
+        third: 800,
+        fourth: 600,
+        fifth: 500,
+        sixth: 400,
+        seventh: 300,
+        eighth: 200,
+        ninth: 100,
+        tenth: 0,
         last: -1_000,
         personal_record: 1_000,
         duel: 500,
@@ -144,14 +152,42 @@ describe("market rules", () => {
       floor: 70,
       minImpactBps: -10_000,
       lastPlacePenalty: true,
-      impacts: { ...DEFAULT_MARKET_RULES.impacts, last: -2_000 },
+      impacts: { ...DEFAULT_MARKET_RULES.impacts, last: -2_000, third: 1_234 },
     });
 
     expect(rules.floor).toBe(70);
     expect(rules.lastPlacePenalty).toBe(true);
     expect(rules.impacts.last).toBe(-2_000);
+    expect(rules.impacts.third).toBe(1_234);
     rules.impacts.last = 0;
     expect(DEFAULT_MARKET_RULES.impacts.last).toBe(-1_000);
+  });
+
+  it("fills neutral rank defaults for legacy impact objects without changing their values", () => {
+    const legacyImpacts = {
+      first: 2_500,
+      second: 1_100,
+      last: -2_000,
+      personal_record: 900,
+      duel: 400,
+      mission_approved: 1_300,
+      mission_exposed: -600,
+    };
+    const rules = validateMarketRules({
+      ...DEFAULT_MARKET_RULES,
+      impacts: legacyImpacts,
+    });
+    expect(rules.impacts).toEqual({
+      ...legacyImpacts,
+      third: 0,
+      fourth: 0,
+      fifth: 0,
+      sixth: 0,
+      seventh: 0,
+      eighth: 0,
+      ninth: 0,
+      tenth: 0,
+    });
   });
 
   it.each(

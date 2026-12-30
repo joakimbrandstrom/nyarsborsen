@@ -34,6 +34,33 @@ export interface RevisionNotice {
   revision: number;
 }
 
+export type GameResultOutcome =
+  | "first"
+  | "second"
+  | "third"
+  | "fourth"
+  | "fifth"
+  | "sixth"
+  | "seventh"
+  | "eighth"
+  | "ninth"
+  | "tenth"
+  | "last"
+  | "personal_record"
+  | "duel"
+  | "custom";
+
+export type LastPlaceChoice = "rank" | "penalty";
+
+export interface GamePlacement {
+  companyId: string;
+  outcome: GameResultOutcome;
+  /** Effective integer basis-point impact, or null for results saved before v13. */
+  impactBps: number | null;
+  lastPlace: boolean;
+  lastPlaceChoice: LastPlaceChoice | null;
+}
+
 export interface MarketNews {
   id: string;
   revision: number;
@@ -49,6 +76,8 @@ export interface MarketNews {
   createdAt: string;
   /** For game news, persisted first-place company IDs; empty when none was recorded. */
   winnerCompanyIds?: string[];
+  /** For game news, all explicitly recorded placements and effective impacts. */
+  placements?: GamePlacement[];
   /** For optional event news, the related optional event ID. */
   optionalEventId?: string;
   changes: { companyId: string; beforeQuote: number; quote: number }[];
@@ -182,6 +211,8 @@ export interface GameSummary {
   settledAt: string | null;
   closedAt: string | null;
   cancelledAt: string | null;
+  /** Host projections include the committed placements for settled activities. */
+  placements?: GamePlacement[];
 }
 
 export interface PublicSnapshot {

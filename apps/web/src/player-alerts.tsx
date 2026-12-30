@@ -4,6 +4,7 @@ import {
   type PlayerSnapshot,
 } from "@nyarsborsen/shared/live";
 import { useState } from "react";
+import { formatGamePlacements } from "./activity-results.js";
 import "./player-alerts.css";
 
 export function PlayerAlerts({
@@ -38,9 +39,17 @@ export function PlayerAlerts({
             return company ? [companyCeoName(company)] : [];
           })
         : [];
-    return winners.length > 0
-      ? `${item.reason} · Vinnare: ${winners.join(", ")}`
-      : item.reason;
+    const base =
+      winners.length > 0
+        ? `${item.reason} · Vinnare: ${winners.join(", ")}`
+        : item.reason;
+    const placements =
+      item.kind === "game" && item.placements
+        ? formatGamePlacements(item.placements, snapshot.party.companies)
+        : [];
+    return placements.length > 0
+      ? `${base} · Resultat: ${placements.join("; ")}`
+      : base;
   }
 
   return (

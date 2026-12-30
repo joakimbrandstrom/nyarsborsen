@@ -1,8 +1,10 @@
 import {
+  ACTIVITY_RANK_IMPACT_KEYS,
   DEFAULT_ACTIVITY_DIFFICULTY,
   isActivityDifficulty,
   scaledImpactBps,
   type ActivityDifficulty,
+  type GameResultOutcome,
   type MarketRules,
 } from "@nyarsborsen/shared";
 import { randomUUID } from "node:crypto";
@@ -20,17 +22,25 @@ import {
 import { readActiveActivity, readPartyMarketState } from "./market-state.js";
 import { readMarketRules } from "./rules.js";
 
+const rankOutcomes = ACTIVITY_RANK_IMPACT_KEYS;
+type RankOutcome = (typeof rankOutcomes)[number];
+type LastPlaceChoice = "rank" | "penalty";
+
 const rankedOutcomes = [
-  "first",
-  "second",
+  ...rankOutcomes,
   "last",
   "duel",
   "personal_record",
 ] as const;
-type RankedOutcome = (typeof rankedOutcomes)[number];
 
 type Outcome = { companyId: string } & (
-  { outcome: RankedOutcome } | { outcome: "custom"; impactBps: number }
+  | {
+      outcome: RankOutcome;
+      lastPlace?: boolean;
+      lastPlaceChoice?: LastPlaceChoice;
+    }
+  | { outcome: "last" | "duel" | "personal_record" }
+  | { outcome: "custom"; impactBps: number }
 );
 
 export type GameActivityState =
@@ -142,37 +152,68 @@ function requireRevision(value: unknown): number {
   return value;
 }
 
+function invalidOutcome(
+  message = "Välj ett giltigt resultat för varje bolag.",
+) {
+  return new LobbyError(400, "invalid_outcomes", message);
+}
+
+function parseLastPlaceChoice(value: unknown): LastPlaceChoice | undefined {
+  if (value === undefined) return undefined;
+  if (value === "rank" || value === "penalty") return value;
+  throw invalidOutcome("Välj påverkan för sistaplatsen.");
+}
+
 function requireOutcomes(value: unknown): Outcome[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new LobbyError(400, "invalid_outcomes", "Ange minst ett resultat.");
   }
   const outcomes = Array.from(value, (item): Outcome => {
-    const { companyId, outcome, impactBps } = requireFields(item);
+    const { companyId, outcome, impactBps, lastPlace, lastPlaceChoice } =
+      requireFields(item);
     if (
       typeof companyId !== "string" ||
       !companyId.trim() ||
       companyId.length > 128
     ) {
-      throw new LobbyError(
-        400,
-        "invalid_outcomes",
-        "Välj bolag för varje resultat.",
-      );
+      throw invalidOutcome("Välj bolag för varje resultat.");
     }
-    if (
-      outcome === "custom" &&
-      typeof impactBps === "number" &&
-      Number.isSafeInteger(impactBps)
-    ) {
+    if (outcome === "custom") {
+      if (
+        typeof impactBps !== "number" ||
+        !Number.isSafeInteger(impactBps) ||
+        lastPlace !== undefined ||
+        lastPlaceChoice !== undefined
+      ) {
+        throw invalidOutcome();
+      }
       return { companyId, outcome, impactBps };
     }
-    const rank = rankedOutcomes.find((candidate) => candidate === outcome);
-    if (rank && impactBps === undefined) return { companyId, outcome: rank };
-    throw new LobbyError(
-      400,
-      "invalid_outcomes",
-      "Välj ett giltigt resultat för varje bolag.",
-    );
+    const rank = rankOutcomes.find((candidate) => candidate === outcome);
+    if (rank) {
+      if (impactBps !== undefined) throw invalidOutcome();
+      if (lastPlace !== undefined && typeof lastPlace !== "boolean") {
+        throw invalidOutcome();
+      }
+      const choice = parseLastPlaceChoice(lastPlaceChoice);
+      if (!lastPlace && choice !== undefined) throw invalidOutcome();
+      return lastPlace
+        ? {
+            companyId,
+            outcome: rank,
+            lastPlace: true,
+            ...(choice === undefined ? {} : { lastPlaceChoice: choice }),
+          }
+        : { companyId, outcome: rank };
+    }
+    const other = rankedOutcomes.find((candidate) => candidate === outcome);
+    if (other && impactBps === undefined) {
+      if (lastPlace !== undefined || lastPlaceChoice !== undefined) {
+        throw invalidOutcome();
+      }
+      return { companyId, outcome: other };
+    }
+    throw invalidOutcome();
   });
   if (
     new Set(outcomes.map(({ companyId }) => companyId)).size !== outcomes.length
@@ -188,18 +229,29 @@ function requireOutcomes(value: unknown): Outcome[] {
 
 type ResolvedImpact = {
   companyId: string;
-  outcome: Outcome["outcome"];
+  outcome: GameResultOutcome;
+  baseImpactBps: number;
   impactBps: number;
+  lastPlace: boolean;
+  lastPlaceChoice: LastPlaceChoice | null;
 };
 
 function impactWithinBounds(impactBps: number, rules: MarketRules): boolean {
   return impactBps >= rules.minImpactBps && impactBps <= rules.maxImpactBps;
 }
 
+function countCompanies(db: DatabaseSync, partyId: string): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS total FROM companies WHERE party_id = ?")
+    .get(partyId) as { total: number };
+  return row.total;
+}
+
 function quoteImpacts(
   rules: MarketRules,
   outcomes: readonly Outcome[],
-  difficulty?: ActivityDifficulty,
+  difficulty: ActivityDifficulty | undefined,
+  companyCount: number,
 ): ResolvedImpact[] {
   const resolvedDifficulty = difficulty ?? DEFAULT_ACTIVITY_DIFFICULTY;
   return outcomes.map((entry) => {
@@ -210,7 +262,6 @@ function quoteImpacts(
         "Sistaplatsavdrag är avstängt för sällskapet.",
       );
     }
-
     if (entry.outcome === "custom") {
       if (!impactWithinBounds(entry.impactBps, rules)) {
         throw new LobbyError(
@@ -222,14 +273,45 @@ function quoteImpacts(
       return {
         companyId: entry.companyId,
         outcome: entry.outcome,
+        baseImpactBps: entry.impactBps,
         impactBps: entry.impactBps,
+        lastPlace: false,
+        lastPlaceChoice: null,
       };
     }
 
-    const configuredImpactBps = rules.impacts[entry.outcome];
-    const impactBps = scaledImpactBps(configuredImpactBps, resolvedDifficulty);
+    const rankIndex = rankOutcomes.indexOf(entry.outcome as RankOutcome);
+    if (rankIndex >= 0 && rankIndex + 1 > companyCount) {
+      throw invalidOutcome(
+        "Placeringen kan inte överstiga antalet deltagare i sällskapet.",
+      );
+    }
+    const lastPlace =
+      "lastPlace" in entry && entry.lastPlace === true ? true : false;
+    const lastPlaceChoice =
+      "lastPlaceChoice" in entry ? entry.lastPlaceChoice : undefined;
+    if (lastPlace) {
+      if (!rules.lastPlacePenalty) {
+        throw new LobbyError(
+          400,
+          "last_place_disabled",
+          "Sistaplatsavdrag är avstängt för sällskapet.",
+        );
+      }
+      if (!lastPlaceChoice) {
+        throw new LobbyError(
+          400,
+          "last_place_choice_required",
+          "Välj om placeringens kursverkan eller sistaplatsavdraget ska gälla.",
+        );
+      }
+    }
+    const wasLastPlacePenalty = lastPlace && lastPlaceChoice === "penalty";
+    const impactKey = wasLastPlacePenalty ? "last" : entry.outcome;
+    const baseImpactBps = rules.impacts[impactKey];
+    const impactBps = scaledImpactBps(baseImpactBps, resolvedDifficulty);
     if (
-      !impactWithinBounds(configuredImpactBps, rules) ||
+      !impactWithinBounds(baseImpactBps, rules) ||
       !impactWithinBounds(impactBps, rules)
     ) {
       throw new LobbyError(
@@ -241,7 +323,10 @@ function quoteImpacts(
     return {
       companyId: entry.companyId,
       outcome: entry.outcome,
+      baseImpactBps,
       impactBps,
+      lastPlace,
+      lastPlaceChoice: lastPlace ? (lastPlaceChoice ?? null) : null,
     };
   });
 }
@@ -277,7 +362,7 @@ function requireGameRetry(
   partyId: string,
   gameId: string,
   key: string,
-  outcomes: readonly Outcome[],
+  impacts: readonly ResolvedImpact[],
 ): void {
   const previous = db
     .prepare(
@@ -295,17 +380,30 @@ function requireGameRetry(
 
   const stored = db
     .prepare(
-      "SELECT company_id AS companyId, outcome FROM game_results WHERE party_id = ? AND game_id = ?",
+      `SELECT company_id AS companyId, outcome, impact_bps AS impactBps,
+         last_place AS lastPlace, last_place_choice AS lastPlaceChoice
+       FROM game_results WHERE party_id = ? AND game_id = ?`,
     )
-    .all(partyId, gameId);
-  const storedOutcomes = new Map(
-    stored.map(({ companyId, outcome }) => [companyId, outcome]),
-  );
+    .all(partyId, gameId) as {
+    companyId: string;
+    outcome: string;
+    impactBps: number | null;
+    lastPlace: number;
+    lastPlaceChoice: string | null;
+  }[];
+  const storedOutcomes = new Map(stored.map((row) => [row.companyId, row]));
   if (
-    stored.length !== outcomes.length ||
-    outcomes.some(
-      ({ companyId, outcome }) => storedOutcomes.get(companyId) !== outcome,
-    )
+    stored.length !== impacts.length ||
+    impacts.some((impact) => {
+      const row = storedOutcomes.get(impact.companyId);
+      return (
+        !row ||
+        row.outcome !== impact.outcome ||
+        row.lastPlace !== (impact.lastPlace ? 1 : 0) ||
+        row.lastPlaceChoice !== impact.lastPlaceChoice ||
+        (row.impactBps !== null && row.impactBps !== impact.impactBps)
+      );
+    })
   ) {
     throw new LobbyError(
       409,
@@ -705,6 +803,7 @@ export function previewGame(
     readMarketRules(party.rulesJson),
     outcomes,
     difficulty,
+    countCompanies(db, partyId),
   );
   const impactByCompany = new Map(
     impacts.map((impact) => [impact.companyId, impact]),
@@ -736,18 +835,17 @@ export function settleGame(
     const game = getGame(db, partyId, gameId);
     const party = getParty(db, partyId);
     const replay = game.state === "settled";
+    const rules = readMarketRules(party.rulesJson);
+    const companyCount = countCompanies(db, partyId);
     if (replay) {
-      requireGameRetry(db, partyId, gameId, idempotencyKey, outcomes);
+      const impacts = quoteImpacts(rules, outcomes, difficulty, companyCount);
+      requireGameRetry(db, partyId, gameId, idempotencyKey, impacts);
     } else {
       requireUnsettled(game);
       requireHalted(db, partyId);
     }
 
-    const impacts = quoteImpacts(
-      readMarketRules(party.rulesJson),
-      outcomes,
-      difficulty,
-    );
+    const impacts = quoteImpacts(rules, outcomes, difficulty, companyCount);
     const event = applyQuoteEventInTransaction(db, partyId, {
       kind: "game",
       sourceId: gameId,
@@ -760,10 +858,26 @@ export function settleGame(
     if (replay) return event;
 
     const record = db.prepare(
-      "INSERT INTO game_results (party_id,game_id,company_id,outcome) VALUES (?,?,?,?)",
+      `INSERT INTO game_results
+        (party_id,game_id,company_id,outcome,impact_bps,last_place,last_place_choice)
+       VALUES (?,?,?,?,?,?,?)`,
     );
-    for (const { companyId, outcome } of outcomes) {
-      record.run(partyId, gameId, companyId, outcome);
+    for (const {
+      companyId,
+      outcome,
+      impactBps,
+      lastPlace,
+      lastPlaceChoice,
+    } of impacts) {
+      record.run(
+        partyId,
+        gameId,
+        companyId,
+        outcome,
+        impactBps,
+        lastPlace ? 1 : 0,
+        lastPlaceChoice,
+      );
     }
     db.prepare(
       "UPDATE games SET state = 'settled', settled_at = ? WHERE party_id = ? AND id = ?",

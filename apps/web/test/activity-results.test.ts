@@ -21,15 +21,47 @@ describe("activity result ranking reference", () => {
     expect(availableRankingOutcomes(DEFAULT_MARKET_RULES)).toEqual([
       "first",
       "second",
+      "third",
+      "fourth",
+      "fifth",
+      "sixth",
+      "seventh",
+      "eighth",
+      "ninth",
+      "tenth",
       "personal_record",
       "duel",
     ]);
-    const easy = activityRankingExamples(DEFAULT_MARKET_RULES, "easy");
+    expect(availableRankingOutcomes(DEFAULT_MARKET_RULES, 3)).toEqual([
+      "first",
+      "second",
+      "third",
+      "personal_record",
+      "duel",
+    ]);
+    const easy = activityRankingExamples(DEFAULT_MARKET_RULES, "easy", 3);
     expect(easy[0]).toEqual({
       outcome: "first",
       configuredImpactBps: 2_000,
       effectiveImpactBps: 500,
       example: { beforeQuote: 10_000, afterQuote: 10_500 },
+    });
+    expect(easy.find(({ outcome }) => outcome === "third")).toEqual({
+      outcome: "third",
+      configuredImpactBps: 800,
+      effectiveImpactBps: 200,
+      example: { beforeQuote: 10_000, afterQuote: 10_200 },
+    });
+    const tenth = activityRankingExamples(
+      DEFAULT_MARKET_RULES,
+      "normal",
+      10,
+    ).find(({ outcome }) => outcome === "tenth");
+    expect(tenth).toEqual({
+      outcome: "tenth",
+      configuredImpactBps: 0,
+      effectiveImpactBps: 0,
+      example: { beforeQuote: 10_000, afterQuote: 10_000 },
     });
     expect(formatActivityPercent(2_000)).toBe("+20,00 %");
     expect(formatActivityPercent(-1_000)).toBe("−10,00 %");

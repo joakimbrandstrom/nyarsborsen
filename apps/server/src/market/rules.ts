@@ -1,5 +1,5 @@
 import {
-  DEFAULT_MARKET_RULES,
+  LEGACY_DEFAULT_MARKET_RULES,
   validateMarketRules,
   type MarketRules,
 } from "@nyarsborsen/shared";
@@ -23,7 +23,9 @@ export class MarketError extends Error {
 }
 
 export function readMarketRules(rulesJson: string): MarketRules {
-  if (rulesJson === "{}") return validateMarketRules(DEFAULT_MARKET_RULES);
+  if (rulesJson === "{}") {
+    return validateMarketRules(LEGACY_DEFAULT_MARKET_RULES);
+  }
   const parsed: unknown = JSON.parse(rulesJson);
   if (
     parsed &&

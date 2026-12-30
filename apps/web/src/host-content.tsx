@@ -147,6 +147,10 @@ function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
           />{" "}
           Använd sistaplatsavdrag i mallen
         </label>
+        <p className="host-hint">
+          Sistaplatsavdraget är skilt från tiondeplatsen och staplas aldrig
+          automatiskt med en placeringspåverkan.
+        </p>
         <label className="host-check">
           <input
             name="templateDividendsEnabled"

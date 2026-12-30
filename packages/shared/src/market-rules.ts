@@ -4,9 +4,33 @@ import {
   type OptionalEventSettings,
 } from "./optional-events.js";
 
-export const MARKET_IMPACT_KEYS = [
+export const ACTIVITY_RANK_IMPACT_KEYS = [
   "first",
   "second",
+  "third",
+  "fourth",
+  "fifth",
+  "sixth",
+  "seventh",
+  "eighth",
+  "ninth",
+  "tenth",
+] as const;
+
+export type ActivityRankImpact = (typeof ACTIVITY_RANK_IMPACT_KEYS)[number];
+
+const legacyMarketImpactKeys = [
+  "first",
+  "second",
+  "last",
+  "personal_record",
+  "duel",
+  "mission_approved",
+  "mission_exposed",
+] as const;
+
+export const MARKET_IMPACT_KEYS = [
+  ...ACTIVITY_RANK_IMPACT_KEYS,
   "last",
   "personal_record",
   "duel",
@@ -61,6 +85,14 @@ export const DEFAULT_MARKET_RULES = Object.freeze({
   impacts: Object.freeze({
     first: 2_000,
     second: 1_000,
+    third: 800,
+    fourth: 600,
+    fifth: 500,
+    sixth: 400,
+    seventh: 300,
+    eighth: 200,
+    ninth: 100,
+    tenth: 0,
     last: -1_000,
     personal_record: 1_000,
     duel: 500,
@@ -68,6 +100,25 @@ export const DEFAULT_MARKET_RULES = Object.freeze({
     mission_exposed: -500,
   }),
   optionalEvents: DEFAULT_OPTIONAL_EVENT_SETTINGS,
+}) satisfies MarketRules;
+
+/**
+ * Defaults used by parties and content stored before explicit 1st-10th rank
+ * rules existed. Missing ranks stay neutral instead of changing locked rules.
+ */
+export const LEGACY_DEFAULT_MARKET_RULES = Object.freeze({
+  ...DEFAULT_MARKET_RULES,
+  impacts: Object.freeze({
+    ...DEFAULT_MARKET_RULES.impacts,
+    third: 0,
+    fourth: 0,
+    fifth: 0,
+    sixth: 0,
+    seventh: 0,
+    eighth: 0,
+    ninth: 0,
+    tenth: 0,
+  }),
 }) satisfies MarketRules;
 
 const ruleFields = [
@@ -82,23 +133,6 @@ const ruleFields = [
 ] as const satisfies readonly (keyof MarketRules)[];
 
 const optionalRuleField = "optionalEvents";
-
-function requireFields(
-  input: unknown,
-  fields: readonly string[],
-  label: string,
-) {
-  if (
-    input === null ||
-    typeof input !== "object" ||
-    Array.isArray(input) ||
-    Object.keys(input).length !== fields.length ||
-    !fields.every((field) => Object.hasOwn(input, field))
-  ) {
-    throw new RangeError(`Invalid ${label} fields`);
-  }
-  return input as Record<string, unknown>;
-}
 
 function requireInteger(
   value: unknown,
@@ -222,16 +256,35 @@ export function validateMarketRules(input: unknown): MarketRules {
     throw new RangeError("Dividends setting must be a boolean");
   }
 
-  const impactValues = requireFields(
-    values.impacts,
-    MARKET_IMPACT_KEYS,
-    "market impact",
+  if (
+    values.impacts === null ||
+    typeof values.impacts !== "object" ||
+    Array.isArray(values.impacts)
+  ) {
+    throw new RangeError("Invalid market impact fields");
+  }
+  const impactValues = values.impacts as Record<string, unknown>;
+  const impactKeys = Object.keys(impactValues);
+  const legacy = legacyMarketImpactKeys.every((key) =>
+    Object.hasOwn(impactValues, key),
   );
+  const current = MARKET_IMPACT_KEYS.every((key) =>
+    Object.hasOwn(impactValues, key),
+  );
+  if (!(
+    (impactKeys.length === legacyMarketImpactKeys.length && legacy) ||
+    (impactKeys.length === MARKET_IMPACT_KEYS.length && current)
+  )) {
+    throw new RangeError("Invalid market impact fields");
+  }
+  const legacyDefaults = legacy ? LEGACY_DEFAULT_MARKET_RULES.impacts : null;
   const impacts = Object.fromEntries(
     MARKET_IMPACT_KEYS.map((key) => [
       key,
       requireInteger(
-        impactValues[key],
+        legacy && !Object.hasOwn(impactValues, key)
+          ? legacyDefaults?.[key]
+          : impactValues[key],
         minImpactBps,
         maxImpactBps,
         `Impact ${key}`,

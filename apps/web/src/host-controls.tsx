@@ -3,6 +3,7 @@ import {
   OPTIONAL_EVENT_SETTING_KEYS,
   OPTIONAL_EVENT_SETTING_LABELS,
   type ActivityDifficulty,
+  type LastPlaceChoice,
   type MarketRules,
 } from "@nyarsborsen/shared";
 import type {
@@ -24,7 +25,11 @@ import {
   DEFAULT_HOST_ACTIVITY_DIFFICULTY,
   difficultyLabels,
   formatActivityPercent,
+  formatGamePlacement,
+  gameOutcomeLabel,
+  isRankOutcome,
   rankingLabels,
+  type RankingOutcome,
 } from "./activity-results.js";
 import { correctionPresetOptions } from "./correction-presets.js";
 import {
@@ -45,11 +50,30 @@ import {
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
-type Preview = { revision: number; changes: MarketNews["changes"] };
+type PreviewChange = MarketNews["changes"][number] & {
+  outcome: string;
+  baseImpactBps: number;
+  impactBps: number;
+  lastPlace: boolean;
+  lastPlaceChoice: LastPlaceChoice | null;
+};
+type DisplayChange = MarketNews["changes"][number] & {
+  outcome?: string;
+  baseImpactBps?: number;
+  impactBps?: number;
+  lastPlace?: boolean;
+  lastPlaceChoice?: LastPlaceChoice | null;
+};
+type Preview = { revision: number; changes: PreviewChange[] };
 type Pending<T> = { input: T; preview: Preview; idempotencyKey: string };
-type Outcome =
-  "first" | "second" | "last" | "personal_record" | "duel" | "custom";
-type GameOutcome = { companyId: string; outcome: Outcome; impactBps?: number };
+type Outcome = RankingOutcome | "custom";
+type GameOutcome = {
+  companyId: string;
+  outcome: Outcome;
+  impactBps?: number;
+  lastPlace?: boolean;
+  lastPlaceChoice?: LastPlaceChoice;
+};
 
 function useHostCommand() {
   const { busy, feedback, runAction } = useCommand();
@@ -644,6 +668,12 @@ function RuleControl({
               />{" "}
               Använd sistaplatsavdrag
             </label>
+            <p className="host-hint">
+              Sistaplatsavdraget gäller den faktiska sistaplatsen och är inte
+              samma sak som tiondeplatsen. Om både en placering och
+              sistaplatsavdraget gäller väljer värden vilken kursverkan som
+              används; de staplas aldrig automatiskt.
+            </p>
             <label className="host-check">
               <input
                 name="dividendsEnabled"
@@ -681,21 +711,39 @@ function PriceChanges({
   changes,
 }: {
   companies: PublicCompany[];
-  changes: Preview["changes"];
+  changes: readonly DisplayChange[];
 }) {
   return (
     <ul className="host-records">
-      {changes.map(({ companyId, beforeQuote, quote }) => (
-        <li key={companyId}>
-          <strong>
-            {companies.find(({ id }) => id === companyId)?.name ?? "Bolag"}
-          </strong>
-          <span>
-            {units.format(beforeQuote / 100)} → {units.format(quote / 100)}{" "}
-            virtuella SEK
-          </span>
-        </li>
-      ))}
+      {changes.map((change) => {
+        const company = companies.find(({ id }) => id === change.companyId);
+        const lastChoice = !change.lastPlace
+          ? ""
+          : change.lastPlaceChoice === "penalty"
+            ? " · Sistaplatsavdrag valt"
+            : " · Placeringens kursverkan vald";
+        const outcomeLabel =
+          change.outcome === undefined
+            ? ""
+            : `${gameOutcomeLabel(change.outcome)}${lastChoice} · `;
+        const impact =
+          change.baseImpactBps !== undefined && change.impactBps !== undefined
+            ? `Bas ${formatActivityPercent(change.baseImpactBps)} · Effekt ${formatActivityPercent(change.impactBps)} · `
+            : "";
+        return (
+          <li key={change.companyId}>
+            <strong>
+              {company ? `${company.name} (Vd: ${company.ceoName})` : "Bolag"}
+            </strong>
+            <span>
+              {outcomeLabel}
+              {impact}
+              {units.format(change.beforeQuote / 100)} →{" "}
+              {units.format(change.quote / 100)} virtuella SEK
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -712,6 +760,10 @@ function GameResults({
   const [selections, setSelections] = useState<Record<string, Outcome | "">>(
     {},
   );
+  const [lastPlace, setLastPlace] = useState<Record<string, boolean>>({});
+  const [lastPlaceChoices, setLastPlaceChoices] = useState<
+    Record<string, LastPlaceChoice | "">
+  >({});
   const [difficulty, setDifficulty] = useState<ActivityDifficulty>(
     DEFAULT_HOST_ACTIVITY_DIFFICULTY,
   );
@@ -719,27 +771,53 @@ function GameResults({
     useState<
       Pending<{ outcomes: GameOutcome[]; difficulty: ActivityDifficulty }>
     >();
+  const companyCount = party.companies.length;
   const outcomes: Outcome[] = [
-    ...availableRankingOutcomes(party.marketRules),
+    ...availableRankingOutcomes(party.marketRules, companyCount),
     "custom",
   ];
   const rankingExamples = activityRankingExamples(
     party.marketRules,
     difficulty,
+    companyCount,
+  );
+  const missingLastPlaceChoice = party.companies.some(
+    ({ id }) =>
+      isRankOutcome(selections[id] ?? "") &&
+      lastPlace[id] &&
+      !lastPlaceChoices[id],
   );
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (missingLastPlaceChoice) return;
     const form = new FormData(event.currentTarget);
     const input = {
       outcomes: party.companies.flatMap(({ id }): GameOutcome[] => {
         const outcome = selections[id];
         if (!outcome) return [];
-        const impactBps =
-          outcome === "custom"
-            ? Math.round(Number(form.get(id)) * 100)
-            : undefined;
-        return [{ companyId: id, outcome, impactBps }];
+        if (outcome === "custom") {
+          return [
+            {
+              companyId: id,
+              outcome,
+              impactBps: Math.round(Number(form.get(id)) * 100),
+            },
+          ];
+        }
+        const entry: GameOutcome = { companyId: id, outcome };
+        if (
+          isRankOutcome(outcome) &&
+          party.marketRules.lastPlacePenalty &&
+          lastPlace[id]
+        ) {
+          entry.lastPlace = true;
+          const choice = lastPlaceChoices[id];
+          if (choice === "rank" || choice === "penalty") {
+            entry.lastPlaceChoice = choice;
+          }
+        }
+        return [entry];
       }),
       difficulty,
     };
@@ -813,6 +891,16 @@ function GameResults({
                         ...current,
                         [company.id]: value,
                       }));
+                      if (!isRankOutcome(value)) {
+                        setLastPlace((current) => ({
+                          ...current,
+                          [company.id]: false,
+                        }));
+                        setLastPlaceChoices((current) => ({
+                          ...current,
+                          [company.id]: "",
+                        }));
+                      }
                     }}
                   >
                     <option value="">Ingen ändring</option>
@@ -825,6 +913,55 @@ function GameResults({
                     ))}
                   </select>
                 </label>
+                {isRankOutcome(selections[company.id] ?? "") &&
+                  party.marketRules.lastPlacePenalty && (
+                    <>
+                      <label className="host-check">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(lastPlace[company.id])}
+                          onChange={(event) => {
+                            const checked = event.currentTarget.checked;
+                            setLastPlace((current) => ({
+                              ...current,
+                              [company.id]: checked,
+                            }));
+                            if (!checked) {
+                              setLastPlaceChoices((current) => ({
+                                ...current,
+                                [company.id]: "",
+                              }));
+                            }
+                          }}
+                        />{" "}
+                        {company.name} var också sist
+                      </label>
+                      {lastPlace[company.id] && (
+                        <label>
+                          Kursverkan för sistaplatsen i {company.name}
+                          <select
+                            required
+                            value={lastPlaceChoices[company.id] ?? ""}
+                            onChange={(event) =>
+                              setLastPlaceChoices((current) => ({
+                                ...current,
+                                [company.id]: event.currentTarget.value as
+                                  LastPlaceChoice | "",
+                              }))
+                            }
+                          >
+                            <option value="" disabled>
+                              Välj kursverkan
+                            </option>
+                            <option value="rank">
+                              Placeringens kursverkan
+                            </option>
+                            <option value="penalty">Sistaplatsavdraget</option>
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  )}
                 {selections[company.id] === "custom" && (
                   <label>
                     Ändring för {company.name} (%)
@@ -846,7 +983,10 @@ function GameResults({
           <button
             type="submit"
             disabled={
-              !enabled || busy || !Object.values(selections).some(Boolean)
+              !enabled ||
+              busy ||
+              missingLastPlaceChoice ||
+              !Object.values(selections).some(Boolean)
             }
           >
             Förhandsgranska resultat
@@ -974,6 +1114,25 @@ function ActivityControl(props: HostControlProps) {
                 <p>
                   <strong>{game.name}</strong> · {activityStatusText(game)}
                 </p>
+              )}
+              {game.placements && game.placements.length > 0 && (
+                <ul className="host-records host-game-placements">
+                  {game.placements.map((placement) => {
+                    const company = party.companies.find(
+                      ({ id }) => id === placement.companyId,
+                    );
+                    return (
+                      <li key={placement.companyId}>
+                        <span>
+                          {company
+                            ? `${company.name} (Vd: ${company.ceoName})`
+                            : "Bolag"}
+                          : {formatGamePlacement(placement)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
               <div className="lobby-actions">
                 {canStart && (
