@@ -279,6 +279,47 @@ party. The development default is `http://127.0.0.1:5173`, and the production
 default uses the local Fastify port. Players must use the reachable LAN address
 on their devices.
 
+## Optional Spotify Jam panel
+
+The TV exchange view can show an optional, visually distinct music panel with
+a QR code labeled **"Gå med i Spotify Jam"** and the mobile player view can
+show the matching link. The feature is disabled by default and is independent
+of the market: enabling, hiding or removing the invitation never changes
+prices, rankings, trading or the ability to play the game. Spotify is not
+required.
+
+Manual Jam setup:
+
+1. The host starts or opens a Jam in Spotify's own app (Spotify currently
+   requires the host to have Spotify Premium; guests join with their normal
+   Spotify app, account and in-person network access). Use Spotify's native
+   Jam invitation/share action to copy the invitation link.
+2. Open `/host` in Nyårsbörsen, go to **Spotify Jam**, paste the link and save
+   it. The host can later replace it, hide or show the panel, or remove the
+   link with confirmation.
+3. Guests scan the TV QR code or tap **"Gå med i Spotify Jam"** on the player
+   view. Both open Spotify's normal invitation flow; Nyårsbörsen never asks for
+   a Spotify login and has no playback, audio-streaming or now-playing control.
+
+The invitation is stored per party and is only configurable with the party's
+host session. It is not copied to a new game. While the panel is hidden, the
+public TV/player views and music QR endpoint do not expose it; removing the
+link deletes the stored row. The server accepts only HTTPS links on the
+explicit host allowlist `open.spotify.com`, with a non-root path and no
+credentials, explicit port or surrounding/control whitespace. It validates
+the URL without fetching it or redirecting through the backend, and the
+invitation URL is not written to application logs.
+
+To show Spotify's own now-playing view alongside the browser dashboard on the
+TV, tile the Spotify desktop app (or another native Spotify client) next to or
+over the browser window using the operating system's window tiling, picture-in-
+picture or a second TV input. This is a manual display choice only: the app
+does not retrieve Spotify metadata, stream audio, control playback or use
+undocumented APIs. Spotify's developer policies restrict game integrations;
+obtain applicable authorization before considering any future API-based
+now-playing feature. If Spotify is unavailable at the party, simply hide or
+remove the panel; the fictional exchange otherwise works unchanged.
+
 ## LAN security and recovery
 
 This app is designed for a trusted, isolated party LAN, not the public internet.

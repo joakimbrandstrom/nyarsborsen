@@ -163,3 +163,36 @@ nav a[aria-current="page"] {
 .lobby-panel details {
   margin: 0 0 1rem;
 }
+
+.player-music-panel {
+  border-left: 0.45rem solid #1db954;
+}
+
+.player-music-panel .music-join-link {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.35rem;
+  color: #101725;
+  background: #5fe3a1;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.player-music-panel .music-join-link:hover,
+.player-music-panel .music-join-link:focus-visible {
+  outline: 2px solid #e3c88a;
+  outline-offset: 3px;
+}
+
+.host-music-panel .host-music-status {
+  overflow-wrap: anywhere;
+}
+
+.host-music-panel .host-music-url {
+  display: block;
+  color: #b7bfcc;
+  font-size: 0.9em;
+}

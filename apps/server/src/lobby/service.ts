@@ -31,6 +31,7 @@ import {
 import { readEffectiveMarketState } from "../market/market-state.js";
 import { readMarketRules } from "../market/rules.js";
 import { requireMarketKey } from "../market/status.js";
+import { readHostPartyMusic, readVisiblePartyMusic } from "../music/store.js";
 import { LobbyError } from "./errors.js";
 import { issueSession } from "./session.js";
 import {
@@ -168,6 +169,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
           quoteRevision,
         })),
       marketStatus,
+      music: readVisiblePartyMusic(db, party.id),
     };
   }
 
@@ -191,6 +193,7 @@ export function createLobby(db: DatabaseSync, fallbackBaseUrl: string) {
             }
           : null,
       nextGame: projectNextGame(party.id, true),
+      music: readHostPartyMusic(db, party.id),
     };
   }
 

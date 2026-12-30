@@ -6,6 +6,7 @@ import type {
 import type {
   ActiveActivitySummary,
   HostNextGameLink,
+  HostPartyMusic,
   LobbyHost,
   LobbyPlayer,
   MarketStatusSummary,
@@ -253,6 +254,7 @@ export interface HostSnapshot extends Omit<
   settings: LobbyHost["settings"];
   template: LobbyHost["template"];
   nextGame: HostNextGameLink | null;
+  music: HostPartyMusic;
   games: GameSummary[];
   dividends: HostDividend[];
   missions: HostMission[];

@@ -30,6 +30,15 @@ export interface MarketStatusSummary {
   activeActivity: ActiveActivitySummary | null;
 }
 
+export interface PublicPartyMusic {
+  invitationUrl: string;
+}
+
+export interface HostPartyMusic {
+  enabled: boolean;
+  invitationUrl: string | null;
+}
+
 export interface PublicParty {
   id: string;
   name: string;
@@ -42,6 +51,8 @@ export interface PublicParty {
   marketRules: MarketRules;
   companies: PublicCompany[];
   marketStatus: MarketStatusSummary;
+  /** Visible Spotify Jam invitation, or null when absent, hidden or disabled. */
+  music: PublicPartyMusic | null;
 }
 
 export interface NextGameLink {
@@ -67,6 +78,7 @@ export interface LobbyHost {
   settings: PartySettings;
   template: PartyTemplateRef | null;
   nextGame: HostNextGameLink | null;
+  music: HostPartyMusic;
 }
 
 export interface LobbyErrorResponse {

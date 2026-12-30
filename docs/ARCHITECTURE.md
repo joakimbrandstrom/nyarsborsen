@@ -108,6 +108,30 @@ Previously committed results, price points and game result rows are not migrated
 or recalculated. Public game news includes the committed placements and
 effective impacts alongside the backwards-compatible first-place winner list.
 
+## Optional Spotify Jam panel
+
+Schema migration 14 adds a `party_music` table keyed by party, storing an
+optional invitation URL and a panel visibility flag. The row is independent of
+market state and is not copied when a host starts a new game. Host-only
+`POST /api/parties/:partyId/music` adds, replaces, hides, shows or removes the
+invitation; configuration changes advance the party revision so live TV and
+player snapshots update. The public party projection and player snapshot
+include the invitation only while it is enabled and configured, and the
+current host projection always exposes the configuration for editing. The
+public `GET /api/parties/:partyId/music-qr` endpoint renders a local PNG QR
+code from the stored invitation and returns 404 when the panel is hidden or
+unconfigured.
+
+URL validation is performed synchronously without outbound requests or
+redirects. It requires an explicit `https://open.spotify.com` authority with a
+non-root path and rejects non-HTTPS schemes, credentials, any explicit port,
+other hosts or subdomains, control/whitespace characters and overlong input.
+Validation errors do not echo the submitted URL, and the server does not log
+invitation URLs. The TV music panel is styled separately from the lobby join
+QR, and the player view opens the same link through the browser's normal
+external-navigation flow. The feature has no database coupling to quotes,
+trades, activities or final results and remains disabled when no row exists.
+
 ## Trading and portfolios
 
 Each participant is both the CEO of one company and a separate personal

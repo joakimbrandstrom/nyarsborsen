@@ -358,12 +358,13 @@ export function createSnapshotReader(
     host(partyId: string, authorization: string | undefined): HostSnapshot {
       const scoped = lobby.repository.forParty(partyId);
       requireRoleSession(scoped, authorization, "host");
-      const { party, participants, settings, template, nextGame } =
+      const { party, participants, settings, template, nextGame, music } =
         lobby.projectHost(lobby.requireParty(scoped.getParty()), scoped);
       const games = listGames(db, partyId);
       return {
         ...project(party, scoped, games),
         nextGame,
+        music,
         participants,
         settings,
         template,
