@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
 import { openDatabase } from "./db/database.js";
 import { readRateLimitConfig } from "./lobby/rate-limit.js";
+import { readReporterLlmConfig } from "./reporter/config.js";
 
 const development = process.argv.includes("--dev");
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -14,6 +15,7 @@ const databasePath = resolve(
 
 async function start() {
   const rateLimitConfig = readRateLimitConfig();
+  const reporterLlm = readReporterLlmConfig();
   const database = openDatabase(databasePath);
   const app = createApp(
     development ? undefined : webRoot,
@@ -25,6 +27,7 @@ async function start() {
         `http://127.0.0.1:${development ? 5173 : (process.env.PORT ?? "3000")}`,
     },
     rateLimitConfig,
+    reporterLlm ? { llm: reporterLlm } : undefined,
   );
 
   try {

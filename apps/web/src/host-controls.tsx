@@ -37,6 +37,7 @@ import {
   parseDividendAmount,
 } from "./dividend-input.js";
 import { HostOptionalEvents } from "./host-optional-events.js";
+import { HostReporter } from "./host-reporter.js";
 import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
 import { formString } from "./form-value.js";
 import { CompanySelect } from "./company-select.js";
@@ -1561,6 +1562,12 @@ export function HostControls(props: HostControlProps) {
       <ClosingControl {...props} />
       <RestartControl {...props} />
       <ActivityControl {...props} />
+      <HostReporter
+        snapshot={props.snapshot}
+        enabled={props.enabled}
+        request={props.request}
+        refresh={props.refresh}
+      />
       <DividendControl {...props} />
       <HostOptionalEvents {...props} />
       <HostShareholderMeetings {...props} />

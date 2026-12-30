@@ -1,3 +1,4 @@
+import { DEFAULT_REPORTER_SETTINGS } from "@nyarsborsen/shared";
 import type {
   CompanyTradeTotals,
   GameResultOutcome,
@@ -7,6 +8,10 @@ import type {
   PlayerSnapshot,
   PublicSnapshot,
 } from "@nyarsborsen/shared/live";
+import type {
+  HostReporterState,
+  PublicReporterState,
+} from "@nyarsborsen/shared/reporter";
 import type { PublicParty } from "@nyarsborsen/shared/lobby";
 import type { DatabaseSync } from "node:sqlite";
 import type { PartyRepository } from "../db/repository.js";
@@ -52,9 +57,24 @@ type HostPlacementRow = Omit<PlacementRow, "eventId"> & { gameId: string };
 type HistoryPoint = MarketHistory["points"][number];
 type HistoryRow = HistoryPoint & { companyId: string };
 
+export interface ReporterSnapshotSource {
+  publicState(partyId: string): PublicReporterState;
+  hostState(partyId: string): HostReporterState;
+}
+
+const emptyPublicReporter: PublicReporterState = { active: null, messages: [] };
+const emptyHostReporter: HostReporterState = {
+  settings: { ...DEFAULT_REPORTER_SETTINGS },
+  activeMessage: null,
+  messages: [],
+  llmConfigured: false,
+  nextScheduledAt: null,
+};
+
 export function createSnapshotReader(
   db: DatabaseSync,
   lobby: ReturnType<typeof createLobby>,
+  reporter?: ReporterSnapshotSource,
 ) {
   const missionReader = createMissionReader(db);
   const optionalEventReader = createOptionalEventReader(db);
@@ -292,6 +312,7 @@ export function createSnapshotReader(
       revealedMissions: missionReader.revealed(party.id),
       finalResults,
       nextGame: lobby.projectPublicNextGame(party.id),
+      reporter: reporter?.publicState(party.id) ?? emptyPublicReporter,
     };
   }
 
@@ -351,6 +372,7 @@ export function createSnapshotReader(
         missions: missionReader.host(partyId),
         optionalEvents: optionalEventReader.host(partyId),
         shareholderMeetings: shareholderMeetingReader.host(partyId),
+        reporter: reporter?.hostState(partyId) ?? emptyHostReporter,
       };
     },
   };

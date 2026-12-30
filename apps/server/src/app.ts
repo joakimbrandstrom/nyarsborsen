@@ -7,6 +7,7 @@ import { registerGracefulShutdown } from "./graceful-shutdown.js";
 import { defaultRateLimits, type RateLimitConfig } from "./lobby/rate-limit.js";
 import { registerLobbyRoutes } from "./lobby/routes.js";
 import type { LobbyConfig } from "./lobby/service.js";
+import type { ReporterRuntimeConfig } from "./reporter/config.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -19,6 +20,7 @@ export function createApp(
   database?: DatabaseSync,
   lobbyConfig: LobbyConfig = {},
   rateLimitConfig: RateLimitConfig = defaultRateLimits,
+  reporterConfig?: ReporterRuntimeConfig,
 ) {
   const app = Fastify();
   const shutdown = registerGracefulShutdown(app);
@@ -31,7 +33,13 @@ export function createApp(
     });
     app.register(
       async (scope) =>
-        registerLobbyRoutes(scope, database, lobbyConfig, rateLimitConfig),
+        registerLobbyRoutes(
+          scope,
+          database,
+          lobbyConfig,
+          rateLimitConfig,
+          reporterConfig,
+        ),
       { prefix: "/api/parties" },
     );
     app.register(

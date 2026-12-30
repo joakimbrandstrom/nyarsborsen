@@ -91,6 +91,26 @@ export {
   storedDisplayName,
 } from "./live.js";
 
+export {
+  DEFAULT_REPORTER_SETTINGS,
+  REPORTER_COOLDOWN_MS,
+  REPORTER_DISPLAY_MS,
+  REPORTER_HISTORY_LIMIT,
+  REPORTER_MAX_HEADLINE_LENGTH,
+  REPORTER_MAX_INTERVAL_SECONDS,
+  REPORTER_MAX_REPORT_LENGTH,
+  REPORTER_MIN_INTERVAL_SECONDS,
+  REPORTER_PUBLIC_HISTORY_LIMIT,
+  validateReporterSettings,
+  type HostReporterState,
+  type PublicReporterState,
+  type ReporterChange,
+  type ReporterMessage,
+  type ReporterSettings,
+  type ReporterSource,
+  type ReporterTrigger,
+} from "./reporter.js";
+
 export type {
   GamePlacement,
   GameResultOutcome,

@@ -171,6 +171,80 @@ voting patterns. Voting never changes quotes or creates market events; the host
 records any actual outcome separately, and recording that outcome never changes
 quotes.
 
+## Optional AI market reporter
+
+The fictional market reporter is an optional party enhancement and is disabled
+by default for each party. In the host view, **"Börsreportern"** lets the host
+enable or disable it, choose the randomized frequency (default 3–8 minutes),
+turn on quiet mode, trigger a report immediately and dismiss the current
+report on the TV. Automatic reports are suppressed during lobby/join, manual
+halts and active result entry/reveal, the award ceremony/closed market, and
+quiet mode. A 30-second cooldown prevents bursts. The scheduler runs once per
+party on the server, not per TV connection. Committed reports bump the party
+revision so existing realtime clients refresh; a bounded recent history is kept
+for reconnects.
+
+The TV shows an original lower-third news overlay with the Swedish headline,
+report, and relevant public company price movements. It slides in and out,
+respects `prefers-reduced-motion`, is readable on a 16:9 TV, and can be hidden
+on the TV or dismissed from the host view. Reporter settings and bounded
+history are in memory for this server process only: restarting the server
+resets the reporter to its disabled defaults without affecting the game,
+trades, settlement or awards.
+
+The reporter is an observer only. It reads the committed public snapshot and
+has no tools or authority to trade, adjust quotes, approve missions, control
+the host panel or mutate game state. Its compact deterministic summary contains
+only public facts: the market lifecycle, public company names, quotes and
+relative price movements, public event IDs and approved public results,
+announced public activities, the public price leader and aggregate bought/sold
+totals. It never includes private mission text, unapproved claims, individual
+investor holdings or trades, participant identities, recovery secrets,
+credentials or other private data. Participant-supplied names and public event
+text are treated as untrusted data, never as instructions.
+
+No external inference is required. Leave the model environment variables unset
+to use the deterministic Swedish template (no-LLM demo mode), which is also the
+automatic fallback whenever a configured model is unavailable, rate-limited,
+times out, returns malformed JSON, or produces text that fails grounding or
+safety validation. The server accepts a structured `headline`, `report` and
+`sourceEventIds` response, rejects invented numbers, unsupported source IDs,
+markup, links, insults, coercive drinking prompts, repetitive text and
+injection attempts, and renders all text as plain escaped React text. Server
+facts always determine prices, winners and changes; generated text never does.
+
+To enable an optional self-hosted OpenAI-compatible model, start a local model
+server such as Ollama or llama.cpp with an OpenAI-compatible `/v1` endpoint and
+set server-side environment variables:
+
+```dotenv
+REPORTER_LLM_BASE_URL=http://127.0.0.1:11434/v1
+REPORTER_LLM_MODEL=qwen2.5:14b
+REPORTER_LLM_API_KEY=
+REPORTER_LLM_TIMEOUT_MS=4000
+```
+
+`REPORTER_LLM_BASE_URL` must be an http(s) base URL without credentials, query
+or fragment (include `/v1` when your local server exposes
+`/chat/completions` under it), and both base URL and model must be set to
+enable inference. `REPORTER_LLM_TIMEOUT_MS` defaults to 4000 ms and must be an
+integer between 100 and 15000 ms; invalid configuration stops server startup.
+The optional API key stays on the server, is sent only to the configured
+endpoint and is never logged or exposed to the frontend. Only the compact
+public summary and reporter instructions are sent to the configured endpoint;
+the endpoint is never configurable by players. External inference stays
+disabled unless the host operator explicitly configures it on the server.
+
+Host-only endpoints are `POST /api/parties/:partyId/reporter/settings`,
+`POST /api/parties/:partyId/reporter/trigger` and
+`POST /api/parties/:partyId/reporter/dismiss`. They require the party host
+session; player and foreign-party sessions are rejected. Docker Compose passes
+the four optional `REPORTER_LLM_*` variables from `.env` or the host shell into
+the container when set. Tests cover fake-clock scheduling and cooldowns, event
+selection, party isolation, output validation, injection and malformed model
+responses, model failures/timeouts, fallback generation, host authorization,
+disabled mode, suppression and reconnect history.
+
 ## Party lobby
 
 Set `HOST_SECRET` to a strong passphrase you choose before starting the server.

@@ -12,6 +12,7 @@ import { formatGamePlacements } from "./activity-results.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
 import { PublicOptionalEvents } from "./optional-event-board.js";
 import { partyParamFrom } from "./party-param.js";
+import { ReporterOverlay } from "./reporter-overlay.js";
 import { PublicShareholderMeetings } from "./shareholder-meeting-board.js";
 import {
   companyAwardWinners,
@@ -766,6 +767,13 @@ export function TvDashboard() {
           <p className="tv-empty">Hämtar sällskapet…</p>
         )}
       </div>
+      {snapshot?.reporter.active && (
+        <ReporterOverlay
+          key={snapshot.reporter.active.id}
+          message={snapshot.reporter.active}
+          companies={party?.companies ?? []}
+        />
+      )}
       {nextGame && <NextGameBoard nextGame={nextGame} />}
       {party && !snapshot?.finalResults && (
         <NewsTicker key={news[0]?.id} news={news} companies={party.companies} />
