@@ -511,6 +511,13 @@ main.tv-board::before {
   animation: tv-value-pop 620ms ease-out both;
 }
 
+/* Reduced motion: the value pop is decorative and must not animate. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-value-changed {
+    animation: none;
+  }
+}
+
 .tv-history-chart {
   display: block;
   width: 100%;
@@ -754,6 +761,13 @@ main.tv-board::before {
   overflow: hidden;
 }
 
+/* Ellipsis safety if a static reason still exceeds the strip width. */
+.tv-ticker-static .tv-ticker-reason {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tv-ticker-reason {
   font-weight: 650;
 }
@@ -780,6 +794,13 @@ main.tv-board::before {
 
 .tv-ticker-item[data-result="true"] {
   animation: tv-result-enter 700ms ease-out both;
+}
+
+/* Reduced motion: the result entrance is decorative and must not animate. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-ticker-item[data-result="true"] {
+    animation: none;
+  }
 }
 
 .tv-ticker-item[data-result="true"] .tv-ticker-reason {
@@ -973,6 +994,13 @@ main.tv-board::before {
 .tv-award {
   border-top: 3px solid var(--tv-gold);
   animation: tv-award-reveal 500ms ease-out both;
+}
+
+/* Reduced motion: the award reveal is decorative and must not animate. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-award {
+    animation: none;
+  }
 }
 
 .tv-award h3 {

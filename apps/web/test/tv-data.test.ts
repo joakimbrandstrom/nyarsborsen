@@ -512,6 +512,16 @@ describe("ticker news selection", () => {
     };
   }
 
+  function mission(
+    overrides: Partial<MarketNews> & { id: string },
+  ): MarketNews {
+    return news({
+      kind: "mission",
+      reason: "Ett hemligt uppdrag påverkade kursen.",
+      ...overrides,
+    });
+  }
+
   it("returns no entries for an empty or blank feed", () => {
     expect(buildTickerEntries([], companies)).toEqual([]);
     expect(
@@ -520,22 +530,12 @@ describe("ticker news selection", () => {
   });
 
   it("de-duplicates events by stable identity and merges identical generic mission lines", () => {
-    const mission = news({
-      id: "mission-1",
-      revision: 5,
-      kind: "mission",
-      reason: "Ett hemligt uppdrag påverkade kursen.",
-    });
+    const repeatedMission = mission({ id: "mission-1", revision: 5 });
     const entries = buildTickerEntries(
       [
-        mission,
-        { ...mission },
-        news({
-          id: "mission-2",
-          revision: 4,
-          kind: "mission",
-          reason: "Ett hemligt uppdrag påverkade kursen.",
-        }),
+        repeatedMission,
+        { ...repeatedMission },
+        mission({ id: "mission-2", revision: 4 }),
         news({ id: "status-1", revision: 3 }),
       ],
       companies,
@@ -573,18 +573,14 @@ describe("ticker news selection", () => {
   it("keeps the newest revision and timestamp when aggregating out-of-order missions", () => {
     const entries = buildTickerEntries(
       [
-        news({
+        mission({
           id: "mission-old",
           revision: 2,
-          kind: "mission",
-          reason: "Ett hemligt uppdrag påverkade kursen.",
           createdAt: "2026-12-30T18:00:00.000Z",
         }),
-        news({
+        mission({
           id: "mission-new",
           revision: 9,
-          kind: "mission",
-          reason: "Ett hemligt uppdrag påverkade kursen.",
           createdAt: "2026-12-30T20:30:00.000Z",
         }),
       ],
@@ -608,12 +604,7 @@ describe("ticker news selection", () => {
           kind: "dividend",
           reason: "Utdelare",
         }),
-        news({
-          id: "mission",
-          revision: 9,
-          kind: "mission",
-          reason: "Ett hemligt uppdrag påverkade kursen.",
-        }),
+        mission({ id: "mission", revision: 9 }),
         news({ id: "status-4", revision: 8, reason: "Handeln är pausad" }),
         news({ id: "game-3", revision: 7, kind: "game", reason: "Resultat" }),
         news({ id: "status-2", revision: 6, reason: "Handeln är öppen" }),

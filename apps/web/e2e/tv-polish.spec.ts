@@ -1,11 +1,28 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { PublicSnapshot } from "@nyarsborsen/shared/live";
+import type { MarketNews, PublicSnapshot } from "@nyarsborsen/shared/live";
 import {
   getHostSecret,
   openPage,
   startTestServer,
   stopTestServer,
 } from "./test-server.js";
+
+async function mockPublicSnapshotNews(
+  page: Page,
+  build: (snapshot: PublicSnapshot) => MarketNews[],
+): Promise<void> {
+  await page.route("**/snapshot/public", async (route) => {
+    const response = await route.fetch();
+    const snapshot = (await response.json()) as PublicSnapshot;
+    snapshot.news = build(snapshot);
+    await route.fulfill({ response, json: snapshot });
+  });
+}
+
+async function reloadExpectParty(page: Page, partyName: string): Promise<void> {
+  await page.reload();
+  await expect(page.getByRole("heading", { name: partyName })).toBeVisible();
+}
 
 test.beforeAll(async () => {
   await startTestServer("tv-polish.sqlite");
@@ -139,26 +156,18 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
     });
 
     await test.step("scrolls a single long event instead of clipping it", async () => {
-      await tvPage.route("**/snapshot/public", async (route) => {
-        const response = await route.fetch();
-        const snapshot = (await response.json()) as PublicSnapshot;
-        snapshot.news = [
-          {
-            id: "long-single-e2e",
-            revision: snapshot.party.revision,
-            kind: "game",
-            reason: "MycketInformation. ".repeat(10),
-            createdAt: new Date().toISOString(),
-            placements: [],
-            changes: [],
-          },
-        ];
-        await route.fulfill({ response, json: snapshot });
-      });
-      await tvPage.reload();
-      await expect(
-        tvPage.getByRole("heading", { name: partyName }),
-      ).toBeVisible();
+      await mockPublicSnapshotNews(tvPage, (snapshot) => [
+        {
+          id: "long-single-e2e",
+          revision: snapshot.party.revision,
+          kind: "game",
+          reason: "MycketInformation. ".repeat(10),
+          createdAt: new Date().toISOString(),
+          placements: [],
+          changes: [],
+        },
+      ]);
+      await reloadExpectParty(tvPage, partyName);
       const ticker = tvPage.getByRole("region", { name: "Börsnytt" });
       await expect(ticker.locator(".tv-ticker-static")).toHaveCount(0);
       await expect(ticker.locator(".tv-ticker-track")).toBeVisible();
@@ -169,10 +178,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
         ),
       ).toHaveCount(1);
       await tvPage.unroute("**/snapshot/public");
-      await tvPage.reload();
-      await expect(
-        tvPage.getByRole("heading", { name: partyName }),
-      ).toBeVisible();
+      await reloadExpectParty(tvPage, partyName);
       await expect(
         tvPage.locator(".tv-ticker-static .tv-ticker-item"),
       ).toHaveCount(1);
@@ -262,9 +268,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       await tvPage.setViewportSize({ width: 1280, height: 720 });
       await tvPage.emulateMedia({ reducedMotion: "reduce" });
 
-      await tvPage.route("**/snapshot/public", async (route) => {
-        const response = await route.fetch();
-        const snapshot = (await response.json()) as PublicSnapshot;
+      await mockPublicSnapshotNews(tvPage, (snapshot) => {
         const company = snapshot.party.companies[0];
         if (!company) throw new Error("TV snapshot has no company.");
         const outcomes = [
@@ -279,7 +283,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
           "ninth",
           "tenth",
         ] as const;
-        snapshot.news = [
+        return [
           {
             id: "ranked-result-e2e",
             revision: snapshot.party.revision,
@@ -297,12 +301,8 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
           },
           ...snapshot.news,
         ];
-        await route.fulfill({ response, json: snapshot });
       });
-      await tvPage.reload();
-      await expect(
-        tvPage.getByRole("heading", { name: partyName }),
-      ).toBeVisible();
+      await reloadExpectParty(tvPage, partyName);
       await expect(tvPage.locator(".tv-ticker-list")).toContainText(
         "Tiondeplats",
       );

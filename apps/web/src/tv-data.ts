@@ -97,6 +97,8 @@ export const TICKER_PLACEMENT_MAX = 80;
 export const TICKER_STATIC_MAX = 60;
 /** Newest critical events kept visible so routine news is never starved. */
 export const TICKER_CRITICAL_SLOTS = 2;
+/** Rough rendered width of the entry time, e.g. "21:05 ". */
+const TICKER_TIME_CHARS = 6;
 
 /** Caps one line of ticker text at a word boundary for the marquee. */
 export function compactTickerText(
@@ -150,8 +152,9 @@ function tickerChange(
       !Number.isFinite(change.quote)
     )
       continue;
-    moved += 1;
     const { ratio, label } = priceMove(change.beforeQuote, change.quote);
+    // Only real moves count towards the "+N bolag" context.
+    if (ratio !== 0) moved += 1;
     if (!best || Math.abs(ratio) > Math.abs(best.ratio)) {
       best = {
         companyName: company.name,
@@ -162,6 +165,72 @@ function tickerChange(
     }
   }
   return best ? { ...best, otherCompanies: Math.max(0, moved - 1) } : undefined;
+}
+
+function buildTickerEntry(
+  item: MarketNews,
+  companies: readonly { id: string; name: string; ceoName?: string }[],
+): TickerEntry | undefined {
+  if (typeof item.reason !== "string" || !item.reason.trim()) return undefined;
+  const placements =
+    item.kind === "game" && item.placements
+      ? formatGamePlacements(item.placements, companies)
+      : [];
+  const reason = publicReason(item.kind, item.reason);
+  return {
+    id: item.id,
+    revision: item.revision,
+    createdAt: item.createdAt,
+    reason,
+    shortReason: compactTickerText(reason),
+    kind: item.kind,
+    placements,
+    change: tickerChange(item.changes ?? [], companies),
+    result: item.kind === "game" || placements.length > 0,
+    count: 1,
+    priority: tickerPriority(item.kind),
+  };
+}
+
+/** Aggregation key: only identical generic mission lines may merge. */
+function missionMergeKey(entry: TickerEntry): string | undefined {
+  if (entry.kind !== "mission" || entry.change || entry.placements.length > 0)
+    return undefined;
+  return `mission:${normalizedReason(entry.reason)}`;
+}
+
+function absorbMissionRepeat(existing: TickerEntry, entry: TickerEntry): void {
+  existing.count += 1;
+  // Keep the newest revision and timestamp even if input is out of order.
+  if (entry.revision > existing.revision) {
+    existing.revision = entry.revision;
+    existing.createdAt = entry.createdAt;
+  }
+}
+
+/**
+ * Selection: the newest TICKER_CRITICAL_SLOTS critical status/result events
+ * are kept, then remaining slots are filled by newest revision from all
+ * entries, so newer routine news (dividends, missions, optional events) is
+ * never starved out while critical halts and results stay visible. Display
+ * order is newest first.
+ */
+function selectTickerEntries(
+  merged: readonly TickerEntry[],
+  count: number,
+): TickerEntry[] {
+  const ordered = [...merged].sort(
+    (left, right) => right.revision - left.revision,
+  );
+  const selected = ordered
+    .filter((entry) => entry.priority > 0)
+    .slice(0, TICKER_CRITICAL_SLOTS);
+  for (const entry of ordered) {
+    if (selected.length >= count) break;
+    if (!selected.includes(entry)) selected.push(entry);
+  }
+  selected.sort((left, right) => right.revision - left.revision);
+  return selected.slice(0, count);
 }
 
 export function buildTickerEntries(
@@ -177,65 +246,24 @@ export function buildTickerEntries(
   const byMissionKey = new Map<string, TickerEntry>();
 
   for (const item of news) {
-    if (typeof item.reason !== "string" || !item.reason.trim()) continue;
     if (seenIds.has(item.id)) continue;
+    const entry = buildTickerEntry(item, companies);
+    if (!entry) continue;
     seenIds.add(item.id);
 
-    const placements =
-      item.kind === "game" && item.placements
-        ? formatGamePlacements(item.placements, companies)
-        : [];
-    const reason = publicReason(item.kind, item.reason);
-    const entry: TickerEntry = {
-      id: item.id,
-      revision: item.revision,
-      createdAt: item.createdAt,
-      reason,
-      shortReason: compactTickerText(reason),
-      kind: item.kind,
-      placements,
-      change: tickerChange(item.changes ?? [], companies),
-      result: item.kind === "game" || placements.length > 0,
-      count: 1,
-      priority: tickerPriority(item.kind),
-    };
-
     // Aggregate only identical generic mission lines (repeated secret-mission
-    // effects) into one entry; distinct events never merge. The aggregate
-    // keeps the newest revision and timestamp even if input is out of order.
-    const mergeable =
-      item.kind === "mission" && !entry.change && entry.placements.length === 0;
-    const key = mergeable ? `mission:${normalizedReason(reason)}` : undefined;
+    // effects) into one entry; distinct events never merge.
+    const key = missionMergeKey(entry);
     const existing = key === undefined ? undefined : byMissionKey.get(key);
     if (existing) {
-      existing.count += 1;
-      if (entry.revision > existing.revision) {
-        existing.revision = entry.revision;
-        existing.createdAt = entry.createdAt;
-      }
+      absorbMissionRepeat(existing, entry);
       continue;
     }
     if (key !== undefined) byMissionKey.set(key, entry);
     merged.push(entry);
   }
 
-  // Selection: the newest TICKER_CRITICAL_SLOTS critical status/result
-  // events are kept, then remaining slots are filled by newest revision
-  // from all entries, so newer routine news (dividends, missions, optional
-  // events) is never starved out while critical halts and results stay
-  // visible. Display order is newest first.
-  const ordered = [...merged].sort(
-    (left, right) => right.revision - left.revision,
-  );
-  const selected = ordered
-    .filter((entry) => entry.priority > 0)
-    .slice(0, TICKER_CRITICAL_SLOTS);
-  for (const entry of ordered) {
-    if (selected.length >= count) break;
-    if (!selected.includes(entry)) selected.push(entry);
-  }
-  selected.sort((left, right) => right.revision - left.revision);
-  return selected.slice(0, count);
+  return selectTickerEntries(merged, count);
 }
 
 /**
@@ -278,6 +306,8 @@ export function tickerGroupTextLength(entries: readonly TickerEntry[]): number {
   return entries.reduce(
     (total, entry) =>
       total +
+      // Rendered time, e.g. "21:05 ".
+      TICKER_TIME_CHARS +
       entry.shortReason.length +
       entry.placements.reduce(
         (sum, placement) =>
@@ -289,7 +319,14 @@ export function tickerGroupTextLength(entries: readonly TickerEntry[]): number {
         ? "· ".length + String(entry.count).length + " händelser".length
         : 0) +
       (entry.change
-        ? entry.change.companyName.length + entry.change.label.length
+        ? entry.change.companyName.length +
+          entry.change.label.length +
+          // Rendered as "+N bolag" when the event moved extra companies.
+          (entry.change.otherCompanies > 0
+            ? "+".length +
+              String(entry.change.otherCompanies).length +
+              " bolag".length
+            : 0)
         : 0) +
       10,
     0,
@@ -442,7 +479,7 @@ export function normalizeHistorySeries({
         ...sorted,
       ];
 
-  const last = normalized[normalized.length - 1];
+  const last = normalized.at(-1);
   if (last && Number.isFinite(quote) && quote > 0 && last.quote !== quote) {
     normalized.push({
       revision: last.revision,
@@ -496,27 +533,79 @@ export function historyScale(
  * domain keeps x positions comparable across companies, while y uses the
  * shared symmetric percentage domain relative to each company's initial quote.
  */
-export function historyGeometry(
-  input: HistoryChartInput,
-  scale: HistoryScale,
-  width: number,
-  height: number,
-): HistoryGeometry {
+interface HistoryPlotFrame {
+  left: number;
+  right: number;
+  middle: number;
+  half: number;
+}
+
+function historyFrame(width: number, height: number): HistoryPlotFrame {
   const insetX = Math.min(6, width / 4);
   const insetY = Math.min(8, height / 4);
   const left = insetX;
   const right = Math.max(left, width - insetX);
   const top = insetY;
   const bottom = Math.max(top, height - insetY);
-  const middle = (top + bottom) / 2;
-  const half = Math.max(0, (bottom - top) / 2);
+  return {
+    left,
+    right,
+    middle: (top + bottom) / 2,
+    half: Math.max(0, (bottom - top) / 2),
+  };
+}
+
+/** Degenerate path when every point shares one time: a flat hold line. */
+function flatHistoryPath(
+  coordinates: readonly [number, number][],
+  frame: HistoryPlotFrame,
+): [number, number][] {
+  const path: [number, number][] = [];
+  const firstY = coordinates[0]![1];
+  path.push([frame.left, firstY], [frame.right, firstY]);
+  for (const coordinate of coordinates.slice(1)) {
+    if (coordinate[1] !== path.at(-1)![1]) {
+      path.push([frame.right, coordinate[1]]);
+    }
+  }
+  return path;
+}
+
+/** Step path on the shared time axis: hold each quote until the next change. */
+function steppedHistoryPath(
+  coordinates: readonly [number, number][],
+  right: number,
+): [number, number][] {
+  const path: [number, number][] = [];
+  let previous = coordinates[0]!;
+  path.push(previous);
+  for (const current of coordinates.slice(1)) {
+    if (current[0] > previous[0]) {
+      path.push([current[0], previous[1]]);
+      if (current[1] !== previous[1]) path.push(current);
+    } else if (current[1] !== previous[1]) {
+      path.push(current);
+    }
+    previous = current;
+  }
+  if (previous[0] < right) path.push([right, previous[1]]);
+  return path;
+}
+
+export function historyGeometry(
+  input: HistoryChartInput,
+  scale: HistoryScale,
+  width: number,
+  height: number,
+): HistoryGeometry {
+  const frame = historyFrame(width, height);
   const points = normalizeHistorySeries(input);
   const span = scale.time.end - scale.time.start;
   const ratio = Math.max(scale.ratio, MIN_HISTORY_RATIO);
   const xFor = (time: number) => {
-    if (span <= 0) return right;
+    if (span <= 0) return frame.right;
     const progress = Math.min(1, Math.max(0, (time - scale.time.start) / span));
-    return left + progress * (right - left);
+    return frame.left + progress * (frame.right - frame.left);
   };
   const yFor = (quote: number) => {
     const change =
@@ -524,41 +613,23 @@ export function historyGeometry(
         ? (quote - input.initialQuote) / input.initialQuote
         : 0;
     const clamped = Math.max(-1, Math.min(1, change / ratio));
-    return middle - clamped * half;
+    return frame.middle - clamped * frame.half;
   };
   const coordinates = points.map(
     (point) => [xFor(point.time), yFor(point.quote)] as [number, number],
   );
-  const path: [number, number][] = [];
+  let path: [number, number][] = [];
   if (coordinates.length > 0) {
-    if (span <= 0) {
-      const firstY = coordinates[0]![1];
-      path.push([left, firstY], [right, firstY]);
-      for (const coordinate of coordinates.slice(1)) {
-        if (coordinate[1] !== path[path.length - 1]![1]) {
-          path.push([right, coordinate[1]]);
-        }
-      }
-    } else {
-      let previous = coordinates[0]!;
-      path.push(previous);
-      for (const current of coordinates.slice(1)) {
-        if (current[0] > previous[0]) {
-          path.push([current[0], previous[1]]);
-          if (current[1] !== previous[1]) path.push(current);
-        } else if (current[1] !== previous[1]) {
-          path.push(current);
-        }
-        previous = current;
-      }
-      if (previous[0] < right) path.push([right, previous[1]]);
-    }
+    path =
+      span <= 0
+        ? flatHistoryPath(coordinates, frame)
+        : steppedHistoryPath(coordinates, frame.right);
   }
-  const first = coordinates[0] ?? [right, middle];
-  const last = coordinates[coordinates.length - 1] ?? first;
+  const first = coordinates[0] ?? [frame.right, frame.middle];
+  const last = coordinates.at(-1) ?? first;
   return {
     path,
-    baselineY: middle,
+    baselineY: frame.middle,
     start: first,
     last,
   };

@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { formatGamePlacements } from "./activity-results.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
@@ -318,15 +319,39 @@ function LobbyBoard({ party }: { party: PublicParty }) {
   );
 }
 
+const historyStrokeVar: Record<MoveDirection, string> = {
+  up: "--tv-up",
+  down: "--tv-down",
+  flat: "--tv-gold",
+};
+
+const historyStrokeFallback: Record<MoveDirection, string> = {
+  up: "#74dfb5",
+  down: "#ff9f97",
+  flat: "#e3c88a",
+};
+
+function historyStrokeColor(
+  styles: CSSStyleDeclaration,
+  forced: boolean,
+  direction: MoveDirection,
+): string {
+  if (forced) return styles.color || "CanvasText";
+  return (
+    styles.getPropertyValue(historyStrokeVar[direction]).trim() ||
+    historyStrokeFallback[direction]
+  );
+}
+
 function HistoryChart({
   company,
   points,
   scale,
-}: {
+}: Readonly<{
   company: PublicParty["companies"][number];
   points: MarketHistory["points"];
   scale: HistoryScale;
-}) {
+}>) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [forcedColors, setForcedColors] = useState(
     () =>
@@ -359,22 +384,7 @@ function HistoryChart({
       forcedColors ||
       (typeof window.matchMedia === "function" &&
         window.matchMedia("(forced-colors: active)").matches);
-    context.strokeStyle = forced
-      ? styles.color || "CanvasText"
-      : styles
-          .getPropertyValue(
-            direction === "up"
-              ? "--tv-up"
-              : direction === "down"
-                ? "--tv-down"
-                : "--tv-gold",
-          )
-          .trim() ||
-        (direction === "up"
-          ? "#74dfb5"
-          : direction === "down"
-            ? "#ff9f97"
-            : "#e3c88a");
+    context.strokeStyle = historyStrokeColor(styles, forced, direction);
     const { width, height } = element;
     const geometry = historyGeometry(
       {
@@ -441,12 +451,14 @@ function HistoryChart({
   );
 }
 
+const directionWords: Record<MoveDirection, string> = {
+  up: "ökning",
+  down: "minskning",
+  flat: "oförändrad",
+};
+
 function directionWord(direction: MoveDirection): string {
-  return direction === "up"
-    ? "ökning"
-    : direction === "down"
-      ? "minskning"
-      : "oförändrad";
+  return directionWords[direction];
 }
 
 function Move({ before, after }: { before: number; after: number }) {
@@ -467,11 +479,11 @@ function AnimatedValue({
   identity,
   value,
   className,
-}: {
+}: Readonly<{
   identity: string;
   value: string;
   className: string;
-}) {
+}>) {
   const element = useRef<HTMLSpanElement>(null);
   const previous = useRef<{ identity: string; value: string } | null>(null);
 
@@ -479,16 +491,12 @@ function AnimatedValue({
     const prior = previous.current;
     previous.current = { identity, value };
     const node = element.current;
-    if (
-      !node ||
-      !prior ||
-      prior.identity !== identity ||
-      prior.value === value
-    ) {
+    if (!node || prior?.identity !== identity || prior?.value === value) {
       return;
     }
     node.classList.remove("tv-value-changed");
-    void node.offsetWidth;
+    // Force a reflow so the pop animation restarts on every change.
+    node.getBoundingClientRect();
     node.classList.add("tv-value-changed");
     const timer = window.setTimeout(() => {
       node.classList.remove("tv-value-changed");
@@ -878,12 +886,12 @@ function TickerItem({
   entry,
   compact = false,
   ariaHidden = false,
-}: {
+}: Readonly<{
   entry: TickerEntry;
   /** Marquee/static strip: single line with capped text. */
   compact?: boolean;
   ariaHidden?: boolean;
-}) {
+}>) {
   const time = formatNewsTime(entry.createdAt);
   return (
     <span
@@ -927,39 +935,46 @@ function TickerItem({
   );
 }
 
+function TickerShell({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <section className="tv-news tv-ticker" aria-label="Börsnytt">
+      <h2>Börsnytt</h2>
+      {children}
+    </section>
+  );
+}
+
 function NewsTicker({
   news,
   companies,
-}: {
+}: Readonly<{
   news: MarketNews[];
   companies: PublicParty["companies"];
-}) {
+}>) {
   const motion = useTvMotion();
   const entries = buildTickerEntries(news, companies, 4);
 
   if (!entries.length) {
     return (
-      <section className="tv-news tv-ticker" aria-label="Börsnytt">
-        <h2>Börsnytt</h2>
+      <TickerShell>
         <p className="tv-muted">
           Inga händelser ännu – börsens nyheter visas här.
         </p>
-      </section>
+      </TickerShell>
     );
   }
 
   if (!motion) {
     return (
-      <section className="tv-news tv-ticker" aria-label="Börsnytt">
-        <h2>Börsnytt</h2>
-        <ul className="tv-ticker-list" role="list" tabIndex={0}>
+      <TickerShell>
+        <ul className="tv-ticker-list">
           {entries.map((entry) => (
             <li key={entry.id}>
               <TickerItem entry={entry} />
             </li>
           ))}
         </ul>
-      </section>
+      </TickerShell>
     );
   }
 
@@ -971,14 +986,13 @@ function NewsTicker({
     entries.length === 1 && tickerUsesStaticStrip(entries[0]!);
   if (staticSingle) {
     return (
-      <section className="tv-news tv-ticker" aria-label="Börsnytt">
-        <h2>Börsnytt</h2>
+      <TickerShell>
         <div className="tv-ticker-viewport">
           <div className="tv-ticker-static">
             <TickerItem entry={entries[0]!} compact />
           </div>
         </div>
-      </section>
+      </TickerShell>
     );
   }
 
@@ -998,8 +1012,7 @@ function NewsTicker({
     );
 
   return (
-    <section className="tv-news tv-ticker" aria-label="Börsnytt">
-      <h2>Börsnytt</h2>
+    <TickerShell>
       <div className="tv-ticker-viewport">
         <div className="tv-ticker-track" style={style}>
           <div className="tv-ticker-group">{renderGroup("primary")}</div>
@@ -1008,7 +1021,7 @@ function NewsTicker({
           </div>
         </div>
       </div>
-    </section>
+    </TickerShell>
   );
 }
 
