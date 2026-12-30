@@ -233,6 +233,7 @@ export function HostShareholderMeetings({
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
+  const [launchKey, setLaunchKey] = useState<string>();
   if (!party.marketRules.optionalEvents.general_meeting) return null;
   const open = shareholderMeetings.filter(({ state }) => state === "open");
   const history = shareholderMeetings
@@ -248,6 +249,8 @@ export function HostShareholderMeetings({
     const form = new FormData(formElement);
     const companyId = formString(form, "companyId");
     const challengeTemplateId = formString(form, "challengeTemplateId");
+    const key = launchKey ?? commandKey();
+    setLaunchKey(key);
     running.current = true;
     setBusy(true);
     setFeedback(undefined);
@@ -255,9 +258,10 @@ export function HostShareholderMeetings({
       await request("shareholder-meetings/launch", {
         companyId,
         challengeTemplateId,
-        idempotencyKey: commandKey(),
+        idempotencyKey: key,
       });
       formElement.reset();
+      setLaunchKey(undefined);
       setFeedback({ text: "Aktieägarstämman startade.", error: false });
       refresh();
     } catch (error) {

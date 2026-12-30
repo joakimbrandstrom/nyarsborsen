@@ -29,9 +29,6 @@ function MeetingResultText({
       </p>
     );
   }
-  if (meeting.state === "declined") {
-    return <p>Bolaget avböjde utmaningen utan påföljd.</p>;
-  }
   if (meeting.state === "cancelled") {
     return <p>Stämman avbröts utan påföljd.</p>;
   }

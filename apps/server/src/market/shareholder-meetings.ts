@@ -637,7 +637,7 @@ export function createShareholderMeetings(db: DatabaseSync) {
       AND holding.company_id = ?
       AND holding.quantity > 0
       AND holding.participant_id != ?
-    ORDER BY participant.joined_at, participant.id
+    ORDER BY participant.joined_at, participant.rowid
   `);
   const meetingByLaunchKey = db.prepare(`
     SELECT id, company_id AS companyId,
