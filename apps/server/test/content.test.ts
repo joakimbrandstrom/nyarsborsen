@@ -653,6 +653,56 @@ describe("party templates and reusable mission packs", () => {
         )
         .get(lobby.party.id, lobbyPlayer.player.id)?.delta,
     ).toBe(input.marketRules.initialCash);
+
+    expect(
+      (await hostPost(lobby, "market/rules", input.marketRules)).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          url: `${endpoint}/${lobby.party.id}/snapshot/host`,
+          headers: auth(lobby.token),
+        })
+      ).json<HostSnapshot>().template,
+    ).toEqual({ templateId: "egen-mall", version: 1 });
+
+    const editedRules = {
+      ...input.marketRules,
+      initialQuote: 16_000,
+    };
+    const editedRulesResponse = await hostPost(
+      lobby,
+      "market/rules",
+      editedRules,
+    );
+    expect(editedRulesResponse.statusCode).toBe(200);
+    expect(editedRulesResponse.json()).toEqual(editedRules);
+    const storedAfterRulesEdit = db
+      .prepare(
+        `SELECT template_id AS templateId, template_version AS templateVersion,
+           settings_json AS settingsJson
+         FROM parties WHERE id = ?`,
+      )
+      .get(lobby.party.id) as {
+      templateId: string | null;
+      templateVersion: number | null;
+      settingsJson: string;
+    };
+    expect(storedAfterRulesEdit.templateId).toBeNull();
+    expect(storedAfterRulesEdit.templateVersion).toBeNull();
+    expect(JSON.parse(storedAfterRulesEdit.settingsJson)).toEqual(
+      input.settings,
+    );
+    const afterRulesSnapshot = (
+      await app.inject({
+        url: `${endpoint}/${lobby.party.id}/snapshot/host`,
+        headers: auth(lobby.token),
+      })
+    ).json<HostSnapshot>();
+    expect(afterRulesSnapshot.template).toBeNull();
+    expect(afterRulesSnapshot.settings).toEqual(input.settings);
+    expect(afterRulesSnapshot.party.marketRules).toEqual(editedRules);
+
     const mission = await app.inject({
       method: "POST",
       url: `${endpoint}/${lobby.party.id}/missions/assign`,

@@ -11,6 +11,11 @@ import {
 } from "@nyarsborsen/shared";
 import type { HostSnapshot } from "@nyarsborsen/shared/live";
 import { useEffect, useRef, useState } from "react";
+import {
+  missionPackKey as packKey,
+  settingsPackChoices,
+  toggleSettingsPackSelection,
+} from "./content-selection.js";
 import "./host-content.css";
 
 type ContentRequest = <Result>(
@@ -44,23 +49,6 @@ const units = new Intl.NumberFormat("sv-SE", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
-
-function packKey(pack: { packId: string; version: number }) {
-  return `${pack.packId}@${pack.version}`;
-}
-
-function latestPacks(packs: MissionPackVersion[]) {
-  const latest = new Map<string, MissionPackVersion>();
-  for (const pack of packs) {
-    const current = latest.get(pack.packId);
-    if (!current || pack.version > current.version) {
-      latest.set(pack.packId, pack);
-    }
-  }
-  return [...latest.values()].sort((left, right) =>
-    left.name.localeCompare(right.name, "sv-SE"),
-  );
-}
 
 function readRules(form: FormData): MarketRules {
   const minor = (name: string) => Math.round(Number(form.get(name)) * 100);
@@ -450,7 +438,7 @@ export function HostContent({
 
   const packForm = useRef<HTMLFormElement>(null);
   const templateForm = useRef<HTMLFormElement>(null);
-  const latest = latestPacks(packs);
+  const settingsChoices = settingsPackChoices(packs, settingsSelection);
   const packChoices = packs;
 
   return (
@@ -471,22 +459,22 @@ export function HostContent({
       )}
       <fieldset disabled={busy || party.state !== "lobby"}>
         <legend>Uppdragspaket för det här sällskapet</legend>
-        {latest.map((pack) => {
+        {settingsChoices.map((pack) => {
           const key = packKey(pack);
           return (
             <label className="host-check" key={key}>
               <input
                 type="checkbox"
                 checked={settingsSelection.includes(key)}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
                   setSettingsSelection((current) =>
-                    event.currentTarget.checked
-                      ? [...current, key]
-                      : current.filter((item) => item !== key),
-                  )
-                }
+                    toggleSettingsPackSelection(current, packs, key, checked),
+                  );
+                }}
               />{" "}
-              {pack.name} ({pack.packId} v{pack.version})
+              Sällskapets uppdragspaket: {pack.name} ({pack.packId} v
+              {pack.version})
             </label>
           );
         })}
@@ -841,7 +829,8 @@ export function HostContent({
                       )
                     }
                   />{" "}
-                  {pack.name} ({pack.packId} v{pack.version})
+                  Mallens uppdragspaket: {pack.name} ({pack.packId} v
+                  {pack.version})
                 </label>
               );
             })}

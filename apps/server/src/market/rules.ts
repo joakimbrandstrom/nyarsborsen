@@ -45,13 +45,47 @@ export function configureMarketRules(
 
   return transaction(db, () => {
     const party = db
-      .prepare("SELECT state FROM parties WHERE id = ?")
-      .get(partyId);
+      .prepare(
+        `SELECT state, template_id AS templateId,
+           template_version AS templateVersion
+         FROM parties WHERE id = ?`,
+      )
+      .get(partyId) as
+      | {
+          state: string;
+          templateId: string | null;
+          templateVersion: number | null;
+        }
+      | undefined;
     if (!party) throw new MarketError("party_missing");
     if (party.state !== "lobby") throw new MarketError("rules_locked");
 
+    let matchesTemplate = false;
+    if (party.templateId !== null && party.templateVersion !== null) {
+      const template = db
+        .prepare(
+          `SELECT rules_json AS rulesJson FROM party_template_versions
+           WHERE template_id = ? AND version = ?`,
+        )
+        .get(party.templateId, party.templateVersion) as
+        { rulesJson: string } | undefined;
+      if (template) {
+        try {
+          matchesTemplate =
+            JSON.stringify(
+              validateMarketRules(JSON.parse(template.rulesJson)),
+            ) === JSON.stringify(rules);
+        } catch {
+          matchesTemplate = false;
+        }
+      }
+    }
+
     db.prepare(
-      "UPDATE parties SET rules_json = ?, revision = revision + 1 WHERE id = ?",
+      matchesTemplate
+        ? "UPDATE parties SET rules_json = ?, revision = revision + 1 WHERE id = ?"
+        : `UPDATE parties SET rules_json = ?, template_id = NULL,
+             template_version = NULL, revision = revision + 1 WHERE id = ?`,
     ).run(JSON.stringify(rules), partyId);
 
     // Prior to opening, these are starting balances and quotes with no trades.

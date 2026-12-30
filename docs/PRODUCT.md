@@ -79,8 +79,11 @@ session after confirmation; the host retains the party-switch control.
    selects reusable Swedish mission packs and rules, and opens registration.
    Templates and mission packs can be edited, previewed, imported and exported
    before the party; personal party and game data stays separate from reusable
-   content. Templates preserve optional-event and dividend settings. Once the
-   market opens, rules and party settings are locked.
+   content. Templates preserve optional-event and dividend settings. The
+   reusable template and mission-pack catalog and export endpoints are public
+   read-only content with no participant or session data; writes, previews and
+   imports require a host session, and the host secret is required to create
+   parties. Once the market opens, rules and party settings are locked.
 2. Players join by scanning a TV QR code, choose company names; names must be
    unique within a session. Host can lock the roster and open the market.
 3. Guests invest in others between activities; host announces a real-world

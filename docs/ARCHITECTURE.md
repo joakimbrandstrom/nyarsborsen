@@ -206,11 +206,12 @@ in the lobby, updating starting quotes, starting cash and revision together.
 Opening the market locks both rules and party settings, and the database
 triggers reject later template application or settings changes. Creating or
 editing reusable content never touches existing parties, archives, sessions or
-personal game data. The catalog read endpoints expose only reusable content;
-mutations and preview require an authenticated host session. The reusable
-content library is global across parties, protected by the configured
-`HOST_SECRET` used for party creation and host sessions, and writable only by
-the trusted party host.
+personal game data. The reusable content catalog and export endpoints are
+public read-only content with no participant, session, party or game data.
+Writes, previews and imports require an authenticated host session, and the
+configured `HOST_SECRET` is required to create parties and host sessions. The
+reusable content library is global across parties and writable only by the
+trusted party host.
 
 ## Private missions
 

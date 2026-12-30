@@ -121,9 +121,11 @@ The reusable fixture pack at `fixtures/mission-packs/klassisk-sv.json` contains
 only Swedish mission ids and text, with no participant, session or party data.
 It can be imported through the host view for rehearsal. Reusable content is
 stored in its own immutable version tables, separate from party, session and
-game history. The reusable content library is global across parties, protected
-by the configured `HOST_SECRET` used for party creation and host sessions, and
-writable only by the trusted party host.
+game history. The reusable content catalog and export endpoints
+(`/api/content/...`) are public read-only content with no participant, session,
+party or game data. Writes, previews and imports require an authenticated host
+session, and `HOST_SECRET` is required to create parties and host sessions; the
+library is writable only by the trusted party host.
 
 ## Optional market events
 
