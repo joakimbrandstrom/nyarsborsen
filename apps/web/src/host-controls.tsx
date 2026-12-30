@@ -21,6 +21,7 @@ import {
   formatActivityPercent,
   rankingLabels,
 } from "./activity-results.js";
+import { correctionPresetOptions } from "./correction-presets.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
