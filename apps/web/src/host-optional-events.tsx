@@ -14,6 +14,7 @@ import {
   optionalEventTypeLabel,
   remainingSeconds,
 } from "./optional-event-utils.js";
+import { formString } from "./form-value.js";
 import "./host-optional-events.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -63,7 +64,7 @@ function OptionalEventCard({
   enabled,
   request,
   refresh,
-}: OptionalEventProps & { event: HostOptionalEvent }) {
+}: Readonly<OptionalEventProps & { event: HostOptionalEvent }>) {
   const { party } = snapshot;
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -450,9 +451,9 @@ function OptionalEventCard({
               : "Evenemanget avbryts utan kursändring."}
           </p>
           {staleFinal && (
-            <p role="status">
+            <output>
               Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
-            </p>
+            </output>
           )}
           <div className="lobby-actions">
             <button
@@ -475,9 +476,12 @@ function OptionalEventCard({
         </div>
       )}
 
-      {feedback && (
-        <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>
-      )}
+      {feedback &&
+        (feedback.error ? (
+          <p role="alert">{feedback.text}</p>
+        ) : (
+          <output>{feedback.text}</output>
+        ))}
     </li>
   );
 }
@@ -487,7 +491,7 @@ export function HostOptionalEvents({
   enabled,
   request,
   refresh,
-}: OptionalEventProps) {
+}: Readonly<OptionalEventProps>) {
   const { party, participants, optionalEvents } = snapshot;
   const settings = party.marketRules.optionalEvents;
   const enabledTypes = OPTIONAL_EVENT_TYPES.filter((type) => settings[type]);
@@ -516,16 +520,16 @@ export function HostOptionalEvents({
     if (activeType === "insider") {
       payload = {
         ...base,
-        participantId: String(form.get("participantId") ?? ""),
-        category: String(form.get("category") ?? ""),
+        participantId: formString(form, "participantId"),
+        category: formString(form, "category"),
       };
     } else if (activeType === "press_conference") {
       payload = {
         ...base,
-        companyId: String(form.get("companyId") ?? ""),
+        companyId: formString(form, "companyId"),
       };
     } else {
-      const title = String(form.get("title") ?? "").trim();
+      const title = formString(form, "title").trim();
       payload = {
         ...base,
         companyIds: form.getAll("companyIds").map(String),
@@ -603,7 +607,7 @@ export function HostOptionalEvents({
           {activeType === "insider" && (
             <>
               <label>
-                Spelare
+                Spelare{" "}
                 <select name="participantId" required>
                   {participants.map((participant) => (
                     <option key={participant.id} value={participant.id}>

@@ -5,6 +5,7 @@ import {
 } from "@nyarsborsen/shared";
 import type { HostSnapshot } from "@nyarsborsen/shared/live";
 import { useRef, useState, type FormEvent } from "react";
+import { formString } from "./form-value.js";
 import "./shareholder-meetings.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -28,7 +29,7 @@ function HostMeetingCard({
   enabled,
   request,
   refresh,
-}: HostMeetingProps & { meeting: HostShareholderMeeting }) {
+}: Readonly<HostMeetingProps & { meeting: HostShareholderMeeting }>) {
   const { party } = snapshot;
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -173,9 +174,9 @@ function HostMeetingCard({
               : "Stämman avbryts utan att några röster eller kurser offentliggörs."}
           </p>
           {staleFinal && (
-            <p role="status">
+            <output>
               Börsläget har ändrats. Avbryt och öppna bekräftelsen igen.
-            </p>
+            </output>
           )}
           <div className="lobby-actions">
             <button
@@ -236,7 +237,7 @@ function HostMeetingCard({
           ) : (
             <form className="lobby-form" onSubmit={recordOutcome}>
               <label>
-                Faktiskt utfall (frivilligt, utan kursändring)
+                Faktiskt utfall (frivilligt, utan kursändring){" "}
                 <input name="note" maxLength={240} required />
               </label>
               <button
@@ -250,9 +251,12 @@ function HostMeetingCard({
         </div>
       )}
 
-      {feedback && (
-        <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>
-      )}
+      {feedback &&
+        (feedback.error ? (
+          <p role="alert">{feedback.text}</p>
+        ) : (
+          <output>{feedback.text}</output>
+        ))}
     </li>
   );
 }
@@ -262,7 +266,7 @@ export function HostShareholderMeetings({
   enabled,
   request,
   refresh,
-}: HostMeetingProps) {
+}: Readonly<HostMeetingProps>) {
   const { party, shareholderMeetings } = snapshot;
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -280,8 +284,8 @@ export function HostShareholderMeetings({
     if (!enabled || running.current) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    const companyId = String(form.get("companyId") ?? "");
-    const challengeTemplateId = String(form.get("challengeTemplateId") ?? "");
+    const companyId = formString(form, "companyId");
+    const challengeTemplateId = formString(form, "challengeTemplateId");
     running.current = true;
     setBusy(true);
     setFeedback(undefined);
