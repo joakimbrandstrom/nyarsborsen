@@ -1,0 +1,74 @@
+.optional-event-board {
+  box-sizing: border-box;
+  width: min(100%, 34rem);
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #625c52;
+  border-radius: 0.6rem;
+  background: #182232;
+}
+
+.optional-event-board h2 {
+  margin: 0;
+  color: #e3c88a;
+  font-size: 1rem;
+}
+
+.optional-event-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.optional-event-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.65rem 0.75rem;
+  border-left: 3px solid #e3c88a;
+  background: #111a28;
+}
+
+.optional-event-card p {
+  margin: 0;
+}
+
+.optional-event-kind {
+  margin-left: 0.5rem;
+  color: #b99d66;
+  font-size: 0.85rem;
+}
+
+.optional-event-companies {
+  color: #e3c88a;
+  font-weight: 600;
+}
+
+.optional-event-timer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.optional-event-timer [role="timer"] {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: #e3c88a;
+}
+
+.insider-tips .optional-event-card {
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+
+.tv-optional-events {
+  width: 100%;
+}
+
+.player-optional-events {
+  margin-top: 0;
+}

@@ -1,0 +1,40 @@
+.host-optional-events {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.host-optional-events .optional-event-list {
+  gap: 0.75rem;
+}
+
+.host-optional-card {
+  border: 1px solid #625c52;
+  border-left: 3px solid #e3c88a;
+  border-radius: 0.45rem;
+}
+
+.host-optional-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.host-optional-timer {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #e3c88a;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-optional-outcomes fieldset {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.host-optional-events .host-hint {
+  margin: 0;
+  color: #e3c88a;
+  font-size: 0.9rem;
+}

@@ -17,30 +17,43 @@ export function transaction<T>(db: DatabaseSync, run: () => T): T {
 }
 
 function migrate(db: DatabaseSync): void {
-  transaction(db, () => {
-    const currentVersion = db
-      .prepare("PRAGMA user_version")
-      .get()?.user_version;
-    if (
-      typeof currentVersion !== "number" ||
-      currentVersion < 0 ||
-      currentVersion > migrations.length
-    ) {
-      throw new Error(`Unsupported SQLite schema version ${currentVersion}`);
-    }
+  const foreignKeysEnabled =
+    db.prepare("PRAGMA foreign_keys").get()?.foreign_keys === 1;
+  if (foreignKeysEnabled) db.exec("PRAGMA foreign_keys = OFF");
+  try {
+    transaction(db, () => {
+      const currentVersion = db
+        .prepare("PRAGMA user_version")
+        .get()?.user_version;
+      if (
+        typeof currentVersion !== "number" ||
+        currentVersion < 0 ||
+        currentVersion > migrations.length
+      ) {
+        throw new Error(`Unsupported SQLite schema version ${currentVersion}`);
+      }
 
-    for (const [index, migration] of migrations.entries()) {
-      if (migration.version !== index + 1) {
-        throw new Error(
-          "SQLite migrations must have consecutive versions starting at 1",
-        );
+      for (const [index, migration] of migrations.entries()) {
+        if (migration.version !== index + 1) {
+          throw new Error(
+            "SQLite migrations must have consecutive versions starting at 1",
+          );
+        }
+        if (migration.version > currentVersion) {
+          db.exec(migration.sql);
+          db.exec(`PRAGMA user_version = ${migration.version}`);
+        }
       }
-      if (migration.version > currentVersion) {
-        db.exec(migration.sql);
-        db.exec(`PRAGMA user_version = ${migration.version}`);
+    });
+    if (foreignKeysEnabled) {
+      const violations = db.prepare("PRAGMA foreign_key_check").all();
+      if (violations.length > 0) {
+        throw new Error("SQLite foreign key check failed after migrations");
       }
     }
-  });
+  } finally {
+    if (foreignKeysEnabled) db.exec("PRAGMA foreign_keys = ON");
+  }
 }
 
 export function openDatabase(path: string): DatabaseSync {
