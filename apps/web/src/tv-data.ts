@@ -224,7 +224,7 @@ export interface HistoryGeometry {
 
 function historyTime(createdAt: string): number {
   const parsed = Date.parse(createdAt);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
 /**
@@ -238,17 +238,18 @@ export function normalizeHistorySeries({
   points,
 }: HistoryChartInput): NormalizedHistoryPoint[] {
   const sorted = points
-    .filter(
-      (point) =>
-        Number.isFinite(point.quote) &&
-        point.quote > 0 &&
-        Number.isFinite(point.revision),
-    )
     .map((point) => ({
       revision: point.revision,
       quote: point.quote,
       time: historyTime(point.createdAt),
     }))
+    .filter(
+      (point) =>
+        Number.isFinite(point.quote) &&
+        point.quote > 0 &&
+        Number.isFinite(point.revision) &&
+        Number.isFinite(point.time),
+    )
     .sort(
       (left, right) => left.time - right.time || left.revision - right.revision,
     );

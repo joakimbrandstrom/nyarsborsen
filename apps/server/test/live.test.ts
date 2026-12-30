@@ -580,7 +580,7 @@ describe("live party synchronization", () => {
     expect((await playerSnapshot(third)).portfolio.netValue).toBe("1004000");
   });
 
-  it("keeps the revision-0 initial point plus bounded recent history after many quote events", async () => {
+  it("preserves the revision-0 initial point and all quote events after many changes", async () => {
     const { host, first, hostPost, publicSnapshot } = await setup();
     await hostPost("/market/status", {
       state: "open",
@@ -605,17 +605,16 @@ describe("live party synchronization", () => {
       snapshot.history.find((item) => item.companyId === companyId)?.points ??
       [];
     const latest = snapshot.party.revision;
-    expect(points).toHaveLength(61);
+    expect(points).toHaveLength(71);
     expect(points[0]).toMatchObject({ revision: 0, quote: 10_000 });
-    expect(points[1]?.revision).toBe(latest - 59);
     expect(points.at(-1)).toMatchObject({
       revision: latest,
       quote: snapshot.party.companies.find(({ id }) => id === companyId)?.quote,
     });
-    expect(points.map(({ revision }) => revision)).toEqual([
-      0,
-      ...Array.from({ length: 60 }, (_, index) => latest - 59 + index),
-    ]);
+    const revisions = points.map(({ revision }) => revision);
+    expect(revisions[1]).toBeGreaterThan(0);
+    expect(revisions).toEqual([...revisions].sort((a, b) => a - b));
+    expect(new Set(revisions).size).toBe(71);
     expect(
       snapshot.history
         .filter(({ companyId: id }) => id !== companyId)

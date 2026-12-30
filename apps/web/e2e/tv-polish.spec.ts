@@ -374,7 +374,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       }
     });
 
-    await test.step("draws sparklines with the system color in forced-colors mode", async () => {
+    await test.step("draws history charts with the system color in forced-colors mode", async () => {
       const forcedContext = await browser.newContext({
         viewport: { width: 1280, height: 720 },
         forcedColors: "active",

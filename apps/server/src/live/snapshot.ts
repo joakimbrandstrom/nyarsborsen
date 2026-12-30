@@ -31,7 +31,6 @@ import { getPortfolio } from "../trading/service.js";
 import { createStandingsReader } from "../trading/standings.js";
 
 const newsLimit = 50;
-const historyLimit = 60;
 
 type NewsRow = Omit<
   MarketNews,
@@ -153,23 +152,9 @@ export function createSnapshotReader(
 
   const historyRows = db.prepare(`
     SELECT company_id AS companyId, revision, quote, created_at AS createdAt
-    FROM (
-      SELECT company_id, revision, quote, created_at
-      FROM price_points
-      WHERE party_id = ? AND revision = 0
-      UNION ALL
-      SELECT company_id, revision, quote, created_at
-      FROM (
-        SELECT company_id, revision, quote, created_at,
-          row_number() OVER (
-            PARTITION BY company_id ORDER BY revision DESC
-          ) AS point_rank
-        FROM price_points
-        WHERE party_id = ? AND revision > 0
-      )
-      WHERE point_rank <= ?
-    )
-    ORDER BY companyId, revision
+    FROM price_points
+    WHERE party_id = ?
+    ORDER BY company_id, revision
   `);
   const tradeRows = db.prepare(`
     -- Batches of at most 512 safe-integer quantities cannot overflow SQLite SUM.
@@ -268,11 +253,7 @@ export function createSnapshotReader(
 
   function readHistory(party: PublicParty): MarketHistory[] {
     const history = new Map<string, HistoryPoint[]>();
-    for (const row of historyRows.all(
-      party.id,
-      party.id,
-      historyLimit,
-    ) as HistoryRow[]) {
+    for (const row of historyRows.all(party.id) as HistoryRow[]) {
       const { companyId, ...point } = row;
       const points = history.get(companyId) ?? [];
       points.push(point);

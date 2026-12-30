@@ -257,6 +257,32 @@ describe("TV market formatting", () => {
     });
     expect(appended.at(-1)).toMatchObject({ quote: 12000 });
 
+    const invalidTimestamp = normalizeHistorySeries({
+      initialQuote: 10000,
+      quote: 11000,
+      points: [
+        {
+          revision: 0,
+          quote: 10000,
+          createdAt: "not-a-date",
+        },
+        {
+          revision: 1,
+          quote: 11000,
+          createdAt: "2026-12-31T23:00:00.000Z",
+        },
+      ],
+    });
+    expect(
+      invalidTimestamp.map(({ revision, quote }) => ({ revision, quote })),
+    ).toEqual([
+      { revision: 0, quote: 10000 },
+      { revision: 1, quote: 11000 },
+    ]);
+    expect(invalidTimestamp[0]?.time).toBe(
+      Date.parse("2026-12-31T23:00:00.000Z"),
+    );
+
     const points = Array.from({ length: 80 }, (_, revision) => ({
       revision,
       quote: 10000 + (revision % 7) * 150,
