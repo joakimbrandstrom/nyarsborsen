@@ -104,8 +104,7 @@ export function PlayerMarket({
     party.marketStatus?.activityHalt === true
       ? party.marketStatus.activeActivity
       : null;
-  const canTrade =
-    phase === "connected" && party.state === "open" && !activityHalt;
+  const canTrade = phase === "connected" && party.state === "open";
   const quoteChanged =
     preview !== null && !matchesTradeQuote(preview, selectedCompany);
   const holdingsByCompany = new Map(

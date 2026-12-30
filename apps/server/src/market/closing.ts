@@ -12,6 +12,7 @@ import type { CompanyRecord, PartyRepository } from "../db/repository.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields } from "../lobby/validation.js";
 import { createStandingsReader } from "../trading/standings.js";
+import { readActiveActivity } from "./market-state.js";
 import { requireMarketKey } from "./status.js";
 
 function highestGrowth(companies: readonly PublicCompany[]): string[] {
@@ -218,6 +219,14 @@ export function createClosingService(db: DatabaseSync) {
             409,
             "pending_dividends",
             "Fastställ den annonserade utdelningen innan börsen stänger.",
+          );
+        }
+        const activeActivity = readActiveActivity(db, party.id);
+        if (activeActivity?.resultState === "announced") {
+          throw new LobbyError(
+            409,
+            "activity_results_pending",
+            `Fastställ eller avbryt aktiviteten "${activeActivity.name}" innan börsen stänger.`,
           );
         }
 

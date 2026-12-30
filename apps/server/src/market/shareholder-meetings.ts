@@ -190,7 +190,7 @@ export function createShareholderMeetingReader(db: DatabaseSync) {
     JOIN participants p
       ON p.party_id = h.party_id AND p.id = h.participant_id
     WHERE h.party_id = ?
-    ORDER BY p.joined_at, p.rowid
+    ORDER BY p.joined_at, p.id
   `);
   const hostHoldersForMeeting = db.prepare(`
     SELECT h.meeting_id AS meetingId, h.participant_id AS participantId,
@@ -199,7 +199,7 @@ export function createShareholderMeetingReader(db: DatabaseSync) {
     JOIN participants p
       ON p.party_id = h.party_id AND p.id = h.participant_id
     WHERE h.party_id = ? AND h.meeting_id = ?
-    ORDER BY p.joined_at, p.rowid
+    ORDER BY p.joined_at, p.id
   `);
   const hostVoteCounts = db.prepare(`
     SELECT meeting_id AS meetingId, COUNT(*) AS count

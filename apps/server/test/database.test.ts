@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { openDatabase, transaction } from "../src/db/database.js";
 import { migrations } from "../src/db/schema.js";
+import { readPartyMarketState } from "../src/market/market-state.js";
 
 it("migrates a new file, persists changes, and safely reopens the current schema", () => {
   const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-db-"));
@@ -33,6 +34,68 @@ it("migrates a new file, persists changes, and safely reopens the current schema
     expect(second.prepare("SELECT value FROM reopen_probe").get()?.value).toBe(
       42,
     );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps legacy v10 activities inactive after migrating to v11", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-v11-migration-"));
+  const path = join(directory, "party.sqlite");
+  const time = "2026-12-31T18:00:00.000Z";
+
+  try {
+    {
+      using legacy = new DatabaseSync(path);
+      legacy.exec("PRAGMA foreign_keys = ON; PRAGMA recursive_triggers = ON;");
+      for (const migration of migrations.filter(
+        ({ version }) => version <= 10,
+      )) {
+        legacy.exec(migration.sql);
+        legacy.exec(`PRAGMA user_version = ${migration.version}`);
+      }
+      legacy.exec(`
+        INSERT INTO parties (id, join_code, name, created_at, state)
+        VALUES ('legacy-party', 'LEGACY', 'Frostbörsen', '${time}', 'open');
+        INSERT INTO games (party_id, id, name, state, created_at, settled_at)
+        VALUES
+          ('legacy-party', 'announced-game', 'Väntande', 'announced', '${time}', NULL),
+          ('legacy-party', 'settled-game', 'Avslutad', 'settled', '${time}', '${time}');
+      `);
+    }
+
+    using migrated = openDatabase(path);
+    expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(
+      migrations.length,
+    );
+    expect(
+      migrated
+        .prepare(
+          `SELECT id, started_at AS startedAt, closed_at AS closedAt,
+             cancelled_at AS cancelledAt
+           FROM games ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: "announced-game",
+        startedAt: null,
+        closedAt: null,
+        cancelledAt: null,
+      },
+      {
+        id: "settled-game",
+        startedAt: null,
+        closedAt: null,
+        cancelledAt: null,
+      },
+    ]);
+    expect(readPartyMarketState(migrated, "legacy-party")).toMatchObject({
+      state: "open",
+      tradingOpen: true,
+      activityHalt: false,
+      activeActivity: null,
+    });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

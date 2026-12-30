@@ -17,10 +17,7 @@ import {
   previewQuoteChanges,
   type QuoteEvent,
 } from "./events.js";
-import {
-  readActiveActivity,
-  readEffectiveMarketState,
-} from "./market-state.js";
+import { readActiveActivity, readPartyMarketState } from "./market-state.js";
 import { readMarketRules } from "./rules.js";
 
 const rankedOutcomes = [
@@ -239,17 +236,10 @@ function requireUnsettled(game: GameRecord): void {
 }
 
 function requireHalted(db: DatabaseSync, partyId: string): void {
-  const stored = db
-    .prepare("SELECT state FROM parties WHERE id = ?")
-    .get(partyId) as { state: string } | undefined;
-  if (!stored) {
+  const market = readPartyMarketState(db, partyId);
+  if (!market) {
     throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
   }
-  const market = readEffectiveMarketState(
-    db,
-    partyId,
-    stored.state as Parameters<typeof readEffectiveMarketState>[2],
-  );
   if (market.state !== "halted") {
     throw new LobbyError(
       409,
@@ -520,6 +510,10 @@ export function startGame(
     }
     const now = new Date().toISOString();
     const revision = party.revision + 1;
+    const reason =
+      party.state === "open"
+        ? `Aktiviteten ${game.name} startade. Handeln pausades.`
+        : `Aktiviteten ${game.name} startade. Handeln är redan pausad.`;
     db.prepare(
       `UPDATE games
        SET started_at = ?, start_key = ?, start_request_json = ?
@@ -529,7 +523,7 @@ export function startGame(
       db,
       partyId,
       revision,
-      `Aktiviteten ${game.name} startade. Handeln pausades.`,
+      reason,
       `activity:start:${gameId}:${key}`,
       request,
       now,

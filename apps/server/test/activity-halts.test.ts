@@ -1,3 +1,4 @@
+import { DEFAULT_MARKET_RULES } from "@nyarsborsen/shared";
 import type {
   LobbyHost,
   LobbyPlayer,
@@ -459,11 +460,103 @@ describe("activity-driven trading halts", () => {
     expect((await publicSnapshot()).party.state).toBe("open");
   });
 
+  it("keeps the activity halt through corrections and optional events", async () => {
+    const {
+      hostPost,
+      publicSnapshot,
+      trade,
+      players,
+      createGame,
+      startGame,
+      cancelGame,
+    } = await setupApp(app, { openMarket: false });
+    const rules = {
+      ...DEFAULT_MARKET_RULES,
+      optionalEvents: {
+        ...DEFAULT_MARKET_RULES.optionalEvents,
+        insider: true,
+      },
+    };
+    expect((await hostPost("/market/rules", rules)).statusCode).toBe(200);
+    expect(
+      (
+        await hostPost("/market/status", {
+          state: "open",
+          idempotencyKey: "open-for-corrections",
+        })
+      ).statusCode,
+    ).toBe(200);
+    const target = players[0].player.company.id;
+    const game = await createGame("Rättelseaktivitet");
+    expect((await startGame(game.id, "start-corrections")).statusCode).toBe(
+      200,
+    );
+
+    const correction = {
+      reason: "Rättelse under aktivitet",
+      changes: [{ companyId: target, impactBps: 1000 }],
+      idempotencyKey: "correction-during-activity",
+    };
+    const preview = await hostPost("/market/corrections/preview", correction);
+    expect(preview.statusCode).toBe(200);
+    const settledCorrection = await hostPost("/market/corrections/settle", {
+      ...correction,
+      expectedRevision: preview.json<{ revision: number }>().revision,
+    });
+    expect(settledCorrection.statusCode).toBe(200);
+
+    const launch = await hostPost("/optional-events/launch", {
+      type: "insider",
+      participantId: players[0].player.id,
+      category: "knowledge",
+      idempotencyKey: "insider-during-activity",
+    });
+    expect(launch.statusCode).toBe(200);
+    const event = launch.json<{ id: string }>();
+    const beforeEventSettle = await publicSnapshot();
+    const settledEvent = await hostPost(`/optional-events/${event.id}/settle`, {
+      expectedRevision: beforeEventSettle.party.revision,
+      idempotencyKey: "settle-insider-during-activity",
+    });
+    expect(settledEvent.statusCode).toBe(200);
+
+    let snapshot = await publicSnapshot();
+    expect(snapshot.party.state).toBe("halted");
+    expect(snapshot.activeActivity?.id).toBe(game.id);
+    expect(
+      (
+        await trade(
+          players[1].token,
+          target,
+          "buy",
+          "blocked-after-correction",
+          10_000,
+          1,
+        )
+      ).statusCode,
+    ).toBe(409);
+
+    expect((await cancelGame(game.id, "cancel-corrections")).statusCode).toBe(
+      200,
+    );
+    snapshot = await publicSnapshot();
+    expect(snapshot.party.state).toBe("open");
+    expect(snapshot.activeActivity).toBeNull();
+  });
+
   it("keeps a permanently closed market closed after an activity closes", async () => {
     const { hostPost, publicSnapshot, createGame, startGame, closeGame } =
       await setupApp(app);
     const game = await createGame("Finalstängning");
     expect((await startGame(game.id, "start-final")).statusCode).toBe(200);
+    const earlyClose = await hostPost("/market/close", {
+      expectedRevision: (await publicSnapshot()).party.revision,
+      idempotencyKey: "close-market-results-pending",
+    });
+    expect(earlyClose.statusCode).toBe(409);
+    expect(earlyClose.json()).toMatchObject({
+      error: "activity_results_pending",
+    });
     const preview = await hostPost(`/games/${game.id}/preview`, {
       outcomes: [
         {
@@ -816,6 +909,10 @@ describe("activity-driven trading halts", () => {
     expect(cancelSettled.json()).toMatchObject({
       error: "activity_already_settled",
     });
+    const otherGame = await createGame("Annan aktivitet");
+    const reusedKey = await startGame(otherGame.id, "start-invalid");
+    expect(reusedKey.statusCode).toBe(409);
+    expect(reusedKey.json()).toMatchObject({ error: "request_conflict" });
     const startedLobby = await setupApp(app, { openMarket: false });
     const lobbyGame = await startedLobby.createGame("Lobbyaktivitet");
     const lobbyStart = await startedLobby.startGame(
