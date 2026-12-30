@@ -259,9 +259,8 @@ export function HostShareholderMeetings({
     const companyId = formString(form, "companyId");
     const challengeTemplateId = formString(form, "challengeTemplateId");
     const key =
-      launchAttempt &&
-      launchAttempt.companyId === companyId &&
-      launchAttempt.challengeTemplateId === challengeTemplateId
+      launchAttempt?.companyId === companyId &&
+      launchAttempt?.challengeTemplateId === challengeTemplateId
         ? launchAttempt.key
         : commandKey();
     setLaunchAttempt({ key, companyId, challengeTemplateId });

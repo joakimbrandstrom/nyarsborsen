@@ -134,13 +134,15 @@ async function setupApp(
   return setup;
 }
 
+function createTestApp() {
+  return createApp(undefined, openDatabase(":memory:"), { hostSecret });
+}
+
 describe("activity-driven trading halts", () => {
-  let db: ReturnType<typeof openDatabase>;
   let app: ReturnType<typeof createApp>;
 
   beforeEach(() => {
-    db = openDatabase(":memory:");
-    app = createApp(undefined, db, { hostSecret });
+    app = createTestApp();
   });
 
   afterEach(async () => {
