@@ -119,10 +119,8 @@ invitation; configuration changes advance the party revision so live player
 snapshots update. The public party projection and player snapshot
 include the invitation only while it is enabled and configured, and the
 current host projection always exposes the configuration for editing. The
-public `GET /api/parties/:partyId/music-qr` endpoint renders a local PNG QR
-code from the stored invitation and returns 404 when the invitation is hidden
-or unconfigured. No view renders a music QR anymore, but the endpoint is kept
-for API compatibility.
+former public `GET /api/parties/:partyId/music-qr` endpoint was removed
+together with the TV panel; no view renders a music QR.
 
 URL validation is performed synchronously without outbound requests or
 redirects. It requires an explicit `https://open.spotify.com` authority with a
