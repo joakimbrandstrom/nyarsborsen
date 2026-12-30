@@ -225,7 +225,7 @@ function invalidEvent(message = "Evenemanget är ogiltigt."): never {
 }
 
 function requireKey(value: unknown): string {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,112}$/.test(value)) {
     throw new LobbyError(
       400,
       "invalid_request_key",
