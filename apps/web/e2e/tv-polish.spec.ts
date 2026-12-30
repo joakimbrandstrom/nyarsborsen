@@ -201,6 +201,14 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       await expect(tvPage.locator(".tv-ticker-track")).toHaveCount(0);
       await expect(tvPage.locator(".tv-ticker-static")).toHaveCount(0);
       await expect(tvPage.locator(".tv-ticker-list")).toBeVisible();
+      // The scrollable reduced-motion list stays keyboard reachable with
+      // explicit list semantics.
+      const tickerList = tvPage.locator(".tv-ticker-list");
+      await expect(tickerList).toHaveAttribute("tabindex", "0");
+      await expect(tickerList).toHaveAttribute("role", "list");
+      await tickerList.focus();
+      await expect(tickerList).toBeFocused();
+      await expect(tickerList).toContainText("Handeln är öppen.");
       const quoteAnimation = await tvPage
         .locator(".tv-quote-value")
         .first()

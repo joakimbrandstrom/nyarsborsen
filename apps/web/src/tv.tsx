@@ -967,7 +967,15 @@ function NewsTicker({
   if (!motion) {
     return (
       <TickerShell>
-        <ul className="tv-ticker-list">
+        {/* The reduced-motion ticker is a scrollable region: it must stay
+            keyboard-focusable (WCAG 2.1.1) and keep list semantics for
+            assistive tech, hence the explicit role and tabIndex. */}
+        <ul
+          className="tv-ticker-list"
+          aria-label="Senaste händelser"
+          role="list" // NOSONAR explicit list role is intentional a11y documentation
+          tabIndex={0} // NOSONAR scrollable news region must be keyboard-focusable
+        >
           {entries.map((entry) => (
             <li key={entry.id}>
               <TickerItem entry={entry} />

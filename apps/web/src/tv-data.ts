@@ -171,7 +171,7 @@ function buildTickerEntry(
   item: MarketNews,
   companies: readonly { id: string; name: string; ceoName?: string }[],
 ): TickerEntry | undefined {
-  if (typeof item.reason !== "string" || !item.reason.trim()) return undefined;
+  if (!item.reason.trim()) return undefined;
   const placements =
     item.kind === "game" && item.placements
       ? formatGamePlacements(item.placements, companies)
@@ -185,7 +185,7 @@ function buildTickerEntry(
     shortReason: compactTickerText(reason),
     kind: item.kind,
     placements,
-    change: tickerChange(item.changes ?? [], companies),
+    change: tickerChange(item.changes, companies),
     result: item.kind === "game" || placements.length > 0,
     count: 1,
     priority: tickerPriority(item.kind),
