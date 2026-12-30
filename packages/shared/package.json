@@ -10,7 +10,8 @@
     "./missions": "./dist/missions.js",
     "./content": "./dist/content.js",
     "./dividends": "./dist/dividends.js",
-    "./optional-events": "./dist/optional-events.js"
+    "./optional-events": "./dist/optional-events.js",
+    "./shareholder-meetings": "./dist/shareholder-meetings.js"
   },
   "scripts": {
     "build": "tsc -b",

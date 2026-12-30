@@ -141,13 +141,29 @@ players. Existing party rule JSON without these settings is read as disabled.
   `quantity × amount per share` once in the virtual cash ledger with a clear
   dividend entry and public news. Dividend actions are unavailable after the
   market closes.
-- General meeting: voting on a harmless optional company challenge remains
-  planned future work (#18) and is not part of this implementation.
+- Shareholder meeting: the host can launch a vote on a harmless, voluntary and
+  alcohol-free company challenge from a fixed template. The setting is disabled
+  by default and locked when trading opens. Eligibility is snapshotted at
+  launch from positive holdings in the target company, excluding the target
+  company's own owner; at least two eligible shareholders are required and zero
+  or one is rejected. Each eligible participant has one vote and ineligible or
+  duplicate votes are rejected. Individual identities and choices are private
+  and never projected, though small electorates or turnout timing can still
+  allow inference. The target company's owner may decline without penalty,
+  always using the server-generated penalty-free sentence. The host can cancel
+  or close the meeting, and only the aggregate result is revealed after close;
+  a meeting is approved only when yes votes strictly outnumber no votes, ties
+  are not approved, and zero votes are allowed. Voting never mutates quotes or
+  creates market events; the host can record any actual outcome separately, and
+  recording that outcome never changes quotes.
 
 The dividend announcement is visible on the TV and player views. Settled
 dividend news names the company and virtual amount per share, the host can
 review the stored snapshot, and each player sees the virtual dividend credits
-paid into their own cash with an explanation.
+paid into their own cash with an explanation. Open shareholder meetings show
+the company, challenge template and state on the TV and host/player views;
+players see only their own eligibility and private vote, and aggregate results
+appear after the host closes the meeting.
 
 The host can launch, cancel, skip or settle optional events without affecting
 unrelated results. Every command is transactional and idempotent: retrying a

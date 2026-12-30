@@ -1,7 +1,7 @@
 import {
   MARKET_IMPACT_KEYS,
-  OPTIONAL_EVENT_TEMPLATES,
-  OPTIONAL_EVENT_TYPES,
+  OPTIONAL_EVENT_SETTING_KEYS,
+  OPTIONAL_EVENT_SETTING_LABELS,
   type ActivityDifficulty,
   type MarketImpact,
   type MarketRules,
@@ -33,6 +33,7 @@ import {
   parseDividendAmount,
 } from "./dividend-input.js";
 import { HostOptionalEvents } from "./host-optional-events.js";
+import { HostShareholderMeetings } from "./host-shareholder-meetings.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -361,6 +362,7 @@ function RuleControl({
         press_conference: form.has("optionalEvent:press_conference"),
         duel: form.has("optionalEvent:duel"),
         alliance: form.has("optionalEvent:alliance"),
+        general_meeting: form.has("optionalEvent:general_meeting"),
       },
     };
     void run(async () => {
@@ -396,12 +398,13 @@ function RuleControl({
           </ul>
           <p>
             Valfria evenemang:{" "}
-            {OPTIONAL_EVENT_TYPES.filter((type) => rules.optionalEvents[type])
-              .length > 0
-              ? OPTIONAL_EVENT_TYPES.filter(
-                  (type) => rules.optionalEvents[type],
+            {OPTIONAL_EVENT_SETTING_KEYS.filter(
+              (key) => rules.optionalEvents[key],
+            ).length > 0
+              ? OPTIONAL_EVENT_SETTING_KEYS.filter(
+                  (key) => rules.optionalEvents[key],
                 )
-                  .map((type) => OPTIONAL_EVENT_TEMPLATES[type].label)
+                  .map((key) => OPTIONAL_EVENT_SETTING_LABELS[key])
                   .join(", ")
               : "avstängda"}
           </p>
@@ -508,14 +511,14 @@ function RuleControl({
           </fieldset>
           <fieldset>
             <legend>Valfria evenemang (avstängda som standard)</legend>
-            {OPTIONAL_EVENT_TYPES.map((type) => (
-              <label key={type} className="host-check">
+            {OPTIONAL_EVENT_SETTING_KEYS.map((key) => (
+              <label key={key} className="host-check">
                 <input
-                  name={`optionalEvent:${type}`}
+                  name={`optionalEvent:${key}`}
                   type="checkbox"
-                  defaultChecked={rules.optionalEvents[type]}
+                  defaultChecked={rules.optionalEvents[key]}
                 />{" "}
-                {OPTIONAL_EVENT_TEMPLATES[type].label}
+                {OPTIONAL_EVENT_SETTING_LABELS[key]}
               </label>
             ))}
           </fieldset>
@@ -1193,6 +1196,7 @@ export function HostControls(props: HostControlProps) {
       <ActivityControl {...props} />
       <DividendControl {...props} />
       <HostOptionalEvents {...props} />
+      <HostShareholderMeetings {...props} />
       {party.state === "halted" && <CorrectionControl {...props} />}
       <RuleControl {...props} />
       {news.length > 0 && (

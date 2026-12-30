@@ -19,6 +19,7 @@ import {
 } from "../market/dividends.js";
 import { listGames, type GameRecord } from "../market/games.js";
 import { createOptionalEventReader } from "../market/optional-events.js";
+import { createShareholderMeetingReader } from "../market/shareholder-meetings.js";
 import { createMissionReader } from "../missions/read.js";
 import { getPortfolio } from "../trading/service.js";
 import { createStandingsReader } from "../trading/standings.js";
@@ -47,6 +48,7 @@ export function createSnapshotReader(
 ) {
   const missionReader = createMissionReader(db);
   const optionalEventReader = createOptionalEventReader(db);
+  const shareholderMeetingReader = createShareholderMeetingReader(db);
   const closing = createClosingService(db);
   const readStandings = createStandingsReader(db);
   const newsRows = db.prepare(`
@@ -160,6 +162,9 @@ export function createSnapshotReader(
     for (const item of optionalEventReader.news(partyId)) {
       if (!news.has(item.id)) news.set(item.id, item);
     }
+    for (const item of shareholderMeetingReader.news(partyId)) {
+      if (!news.has(item.id)) news.set(item.id, item);
+    }
     return [...news.values()]
       .sort((left, right) => right.revision - left.revision)
       .slice(0, newsLimit);
@@ -216,6 +221,7 @@ export function createSnapshotReader(
         : games.filter(({ state }) => state === "announced"),
       announcedDividends: readAnnouncedDividends(db, party.id),
       optionalEvents: optionalEventReader.public(party.id),
+      shareholderMeetings: shareholderMeetingReader.public(party.id),
       revealedMissions: missionReader.revealed(party.id),
       finalResults,
     };
@@ -253,6 +259,10 @@ export function createSnapshotReader(
           partyId,
           session.participantId,
         ),
+        shareholderMeetings: shareholderMeetingReader.player(
+          partyId,
+          session.participantId,
+        ),
       };
     },
 
@@ -273,6 +283,7 @@ export function createSnapshotReader(
         dividends: readHostDividends(db, partyId),
         missions: missionReader.host(partyId),
         optionalEvents: optionalEventReader.host(partyId),
+        shareholderMeetings: shareholderMeetingReader.host(partyId),
       };
     },
   };

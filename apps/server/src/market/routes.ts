@@ -15,12 +15,14 @@ import { createGame, listGames, previewGame, settleGame } from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
 import { createOptionalEvents } from "./optional-events.js";
 import { configureMarketRules } from "./rules.js";
+import { createShareholderMeetings } from "./shareholder-meetings.js";
 import { changeMarketStatus } from "./status.js";
 
 type PartyParams = { partyId: string };
 type GameParams = PartyParams & { gameId: string };
 type DividendParams = PartyParams & { dividendId: string };
 type OptionalEventParams = PartyParams & { eventId: string };
+type ShareholderMeetingParams = PartyParams & { meetingId: string };
 
 export function registerMarketRoutes(
   app: FastifyInstance,
@@ -29,6 +31,7 @@ export function registerMarketRoutes(
 ) {
   const closing = createClosingService(db);
   const optionalEvents = createOptionalEvents(db);
+  const shareholderMeetings = createShareholderMeetings(db);
 
   function asHost<T>(
     partyId: string,
@@ -37,6 +40,19 @@ export function registerMarketRoutes(
   ) {
     requireRoleSession(repository.forParty(partyId), authorization, "host");
     return withMarketErrors(run);
+  }
+
+  function asPlayer<T>(
+    partyId: string,
+    authorization: string | undefined,
+    run: (participantId: string) => T,
+  ) {
+    const session = requireRoleSession(
+      repository.forParty(partyId),
+      authorization,
+      "player",
+    );
+    return withMarketErrors(() => run(session.participantId));
   }
 
   app.post<{ Params: PartyParams }>("/:partyId/market/status", (request) => {
@@ -182,6 +198,86 @@ export function registerMarketRoutes(
       },
     );
   }
+
+  app.get<{ Params: PartyParams }>(
+    "/:partyId/shareholder-meetings",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        shareholderMeetings.list(partyId),
+      );
+    },
+  );
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/shareholder-meetings/launch",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        shareholderMeetings.launch(partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: ShareholderMeetingParams }>(
+    "/:partyId/shareholder-meetings/:meetingId/vote",
+    (request) => {
+      const { partyId, meetingId } = request.params;
+      return asPlayer(partyId, request.headers.authorization, (participantId) =>
+        shareholderMeetings.vote(
+          partyId,
+          meetingId,
+          participantId,
+          request.body,
+        ),
+      );
+    },
+  );
+
+  app.post<{ Params: ShareholderMeetingParams }>(
+    "/:partyId/shareholder-meetings/:meetingId/decline",
+    (request) => {
+      const { partyId, meetingId } = request.params;
+      return asPlayer(partyId, request.headers.authorization, (participantId) =>
+        shareholderMeetings.decline(
+          partyId,
+          meetingId,
+          participantId,
+          request.body,
+        ),
+      );
+    },
+  );
+
+  app.post<{ Params: ShareholderMeetingParams }>(
+    "/:partyId/shareholder-meetings/:meetingId/close",
+    (request) => {
+      const { partyId, meetingId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        shareholderMeetings.close(partyId, meetingId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: ShareholderMeetingParams }>(
+    "/:partyId/shareholder-meetings/:meetingId/cancel",
+    (request) => {
+      const { partyId, meetingId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        shareholderMeetings.cancel(partyId, meetingId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: ShareholderMeetingParams }>(
+    "/:partyId/shareholder-meetings/:meetingId/outcome",
+    (request) => {
+      const { partyId, meetingId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        shareholderMeetings.recordOutcome(partyId, meetingId, request.body),
+      );
+    },
+  );
 
   app.post<{ Params: PartyParams }>(
     "/:partyId/market/dividends/preview",

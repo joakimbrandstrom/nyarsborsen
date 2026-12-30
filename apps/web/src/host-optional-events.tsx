@@ -562,8 +562,8 @@ export function HostOptionalEvents({
       <h2 id="host-optional-events-heading">Valfria evenemang</h2>
       {enabledTypes.length === 0 && (
         <p>
-          Alla valfria evenemang är avstängda. Aktivera dem i börsreglerna innan
-          handeln öppnas för att kunna starta dem.
+          Inga av de här valfria evenemangen är aktiverade. Aktivera dem i
+          börsreglerna innan handeln öppnas för att kunna starta dem.
         </p>
       )}
       {active.length > 0 && (

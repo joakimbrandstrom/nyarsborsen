@@ -101,11 +101,38 @@ describe("reusable content validation", () => {
         press_conference: true,
         duel: false,
         alliance: true,
+        general_meeting: true,
       },
     };
     expect(
       validateTemplateInput({ ...validTemplateDraft, marketRules }).marketRules,
     ).toEqual(marketRules);
+  });
+
+  it("keeps legacy template rules with four optional event keys compatible", () => {
+    const marketRules = {
+      ...DEFAULT_MARKET_RULES,
+      optionalEvents: {
+        insider: true,
+        press_conference: false,
+        duel: true,
+        alliance: false,
+      },
+    };
+    expect(
+      validateTemplateInput({ ...validTemplateDraft, marketRules }).marketRules
+        .optionalEvents,
+    ).toEqual({
+      insider: true,
+      press_conference: false,
+      duel: true,
+      alliance: false,
+      general_meeting: false,
+    });
+    expect(
+      validateTemplateExport({ ...validTemplate, marketRules }).marketRules
+        .optionalEvents.general_meeting,
+    ).toBe(false);
   });
 
   it("rejects invalid event bounds and mismatched template content", () => {

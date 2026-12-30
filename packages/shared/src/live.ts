@@ -20,6 +20,11 @@ import type {
   HostDividend,
   PublicDividend,
 } from "./dividends.js";
+import type {
+  HostShareholderMeeting,
+  PlayerShareholderMeeting,
+  PublicShareholderMeeting,
+} from "./shareholder-meetings.js";
 
 export interface RevisionNotice {
   revision: number;
@@ -28,7 +33,14 @@ export interface RevisionNotice {
 export interface MarketNews {
   id: string;
   revision: number;
-  kind: "status" | "game" | "mission" | "correction" | "dividend" | "optional";
+  kind:
+    | "status"
+    | "game"
+    | "mission"
+    | "correction"
+    | "dividend"
+    | "optional"
+    | "shareholder_meeting";
   reason: string;
   createdAt: string;
   /** For game news, persisted first-place company IDs; empty when none was recorded. */
@@ -173,6 +185,7 @@ export interface PublicSnapshot {
   announcedGames: GameSummary[];
   announcedDividends: PublicDividend[];
   optionalEvents: PublicOptionalEvent[];
+  shareholderMeetings: PublicShareholderMeeting[];
   revealedMissions: RevealedMission[];
   finalResults: FinalResults | null;
 }
@@ -183,9 +196,13 @@ export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
   dividendCredits: DividendCredit[];
   /** Private insider categories for this player only; never outcomes or quotes. */
   insiderTips: InsiderTip[];
+  shareholderMeetings: PlayerShareholderMeeting[];
 }
 
-export interface HostSnapshot extends Omit<PublicSnapshot, "optionalEvents"> {
+export interface HostSnapshot extends Omit<
+  PublicSnapshot,
+  "optionalEvents" | "shareholderMeetings"
+> {
   participants: LobbyHost["participants"];
   settings: LobbyHost["settings"];
   template: LobbyHost["template"];
@@ -193,4 +210,5 @@ export interface HostSnapshot extends Omit<PublicSnapshot, "optionalEvents"> {
   dividends: HostDividend[];
   missions: HostMission[];
   optionalEvents: HostOptionalEvent[];
+  shareholderMeetings: HostShareholderMeeting[];
 }

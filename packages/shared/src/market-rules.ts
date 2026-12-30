@@ -134,6 +134,13 @@ function requireRuleFields(input: unknown): Record<string, unknown> {
   return values;
 }
 
+const legacyOptionalEventSettingKeys = [
+  "insider",
+  "press_conference",
+  "duel",
+  "alliance",
+] as const;
+
 function validateOptionalEventSettings(value: unknown): OptionalEventSettings {
   if (value === undefined) {
     return { ...DEFAULT_OPTIONAL_EVENT_SETTINGS };
@@ -143,11 +150,25 @@ function validateOptionalEventSettings(value: unknown): OptionalEventSettings {
   }
   const values = value as Record<string, unknown>;
   const keys = Object.keys(values);
+  const allowed = new Set<string>(OPTIONAL_EVENT_SETTING_KEYS);
+  if (keys.some((key) => !allowed.has(key))) {
+    throw new RangeError("Invalid optional event settings");
+  }
+  const legacy = legacyOptionalEventSettingKeys.every((key) =>
+    Object.hasOwn(values, key),
+  );
+  const current = OPTIONAL_EVENT_SETTING_KEYS.every((key) =>
+    Object.hasOwn(values, key),
+  );
+  const requiredKeys =
+    keys.length === OPTIONAL_EVENT_SETTING_KEYS.length && current
+      ? OPTIONAL_EVENT_SETTING_KEYS
+      : keys.length === legacyOptionalEventSettingKeys.length && legacy
+        ? legacyOptionalEventSettingKeys
+        : undefined;
   if (
-    keys.length !== OPTIONAL_EVENT_SETTING_KEYS.length ||
-    !OPTIONAL_EVENT_SETTING_KEYS.every(
-      (key) => Object.hasOwn(values, key) && typeof values[key] === "boolean",
-    )
+    !requiredKeys ||
+    !requiredKeys.every((key) => typeof values[key] === "boolean")
   ) {
     throw new RangeError("Invalid optional event settings");
   }
@@ -156,6 +177,10 @@ function validateOptionalEventSettings(value: unknown): OptionalEventSettings {
     press_conference: values.press_conference as boolean,
     duel: values.duel as boolean,
     alliance: values.alliance as boolean,
+    general_meeting:
+      typeof values.general_meeting === "boolean"
+        ? values.general_meeting
+        : false,
   };
 }
 

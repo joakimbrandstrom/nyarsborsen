@@ -236,12 +236,14 @@ display requires neither browser push services nor internet access.
 ## Optional market events
 
 Optional event settings live in `MarketRules.optionalEvents` with `insider`,
-`press_conference`, `duel` and `alliance` defaulting to false. `validateMarketRules`
-accepts legacy party rule JSON that omits this field and defaults every template
-to disabled, so existing stored rules and `{}` keep working. The settings lock
-with the rest of the rules when the market opens. The four templates are fixed
-and validated server-side; activity categories are a fixed catalog of category
-IDs and Swedish labels.
+`press_conference`, `duel`, `alliance` and `general_meeting` defaulting to
+false. `validateMarketRules` accepts legacy party rule JSON that omits this
+field, and legacy four-key `optionalEvents` objects default `general_meeting`
+to false, so existing stored rules, templates and `{}` keep working. The
+settings lock with the rest of the rules when the market opens. The four
+optional-event templates and the four shareholder-meeting challenge templates
+are fixed and validated server-side; activity categories are a fixed catalog of
+category IDs and Swedish labels.
 
 The `optional_events` table stores the event lifecycle, launch/finalize request
 keys, public safe reasons, private insider target/category and optional
@@ -259,6 +261,37 @@ state; the category is never copied to other players, public snapshot fields or
 public news. Press conference events store `startedAt` and an `endsAt` exactly
 30 seconds later; the server owns the deadline and clients only render a
 countdown from the snapshot.
+
+Schema migration 10 adds `shareholder_meetings`,
+`shareholder_meeting_holders` and `shareholder_meeting_votes` for the opt-in
+`optionalEvents.general_meeting` setting. Launch stores an immutable snapshot of
+eligible participants with positive holdings in the target company, excluding
+the target company's owner, and rejects launches with fewer than two eligible
+holders. A single row per `(party, meeting, participant)` prevents duplicate
+votes, a database trigger rejects any ballot insert unless the parent meeting is
+`open`, and the application rejects ineligible voters and target-company
+self-voting. Vote rows store only the vote key, request payload and choice;
+individual choices are never copied into public or host snapshot projections.
+The player snapshot adds only that participant's own eligibility, owner flag and
+`ownVote`; the host snapshot shows eligible voters and turnout count but never
+individual choices. Public/player/host meeting queries return open meetings
+first and then newest revisions, so an older open meeting is not hidden behind
+newer finalized meetings. Small electorates or turnout timing can still allow
+participants to infer voting patterns even though identities and choices are
+never projected. Meetings move atomically from `open` to `closed`, `cancelled`
+or `declined`; the aggregate result JSON is stored and exposed only after
+`closed`. A meeting is approved only when yes votes strictly outnumber no votes;
+a tie is not approved and zero votes are allowed. The target owner can decline
+without penalty using only the server-generated sentence, ignoring any
+player-supplied reason, and the host can cancel or close, each with idempotent
+request keys and immutable finalized records. Host endpoints under
+`/api/parties/:partyId/shareholder-meetings` launch, close, cancel and record a
+separate outcome note; player endpoints cast one private vote or decline.
+Meeting commands advance the party revision for live snapshots but never write
+quotes, price points or `market_events`, and recording a host outcome never
+changes quotes. Public/player/host snapshots expose public-safe meeting
+summaries and derived meeting news without individual choices; aggregate
+results appear only after close.
 
 Host-only endpoints under `/api/parties/:partyId/optional-events` list, launch,
 preview, settle, cancel and skip events. Launch, cancel and skip are idempotent
@@ -364,6 +397,6 @@ This is a starting point for Codex; keep it simple for a one-night party.
 2. P0 core: exchange, game result settlement, player/host/TV views,
    missions, realtime news and market closing.
 3. P0 release gate: hardening, LAN deployment, rehearsal and recovery.
-4. P1 optional: general meeting/voting (#18) and presentation polish once the
-   implemented opt-in optional events and virtual dividends have been rehearsed.
+4. P1 optional: presentation polish and rehearsal of the implemented opt-in
+   optional events, virtual dividends and shareholder meetings/voting (#18).
    Do not block MVP on these.

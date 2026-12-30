@@ -164,6 +164,7 @@ describe("optional market events", () => {
       press_conference: false,
       duel: false,
       alliance: false,
+      general_meeting: false,
     });
     expect(
       (
@@ -202,6 +203,7 @@ describe("optional market events", () => {
       press_conference: false,
       duel: false,
       alliance: false,
+      general_meeting: false,
     });
     expect(publicData.optionalEvents).toEqual([]);
   });

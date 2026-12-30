@@ -1,0 +1,89 @@
+.shareholder-meetings {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.shareholder-meetings .optional-event-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shareholder-meeting-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid #625c52;
+  border-left: 3px solid #e3c88a;
+  border-radius: 0.45rem;
+  background: #111a28;
+}
+
+.shareholder-meeting-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.shareholder-meeting-card p {
+  margin: 0;
+}
+
+.shareholder-meeting-meta {
+  color: #e3c88a;
+  font-size: 0.9rem;
+}
+
+.shareholder-meeting-result {
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid #e3c88a;
+  background: #182232;
+}
+
+.shareholder-meeting-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.player-meeting-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.player-meeting-panel h2 {
+  margin: 0;
+}
+
+.player-meeting-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid #384354;
+  border-left: 3px solid #e3c88a;
+  border-radius: 0.5rem;
+  background: #141d2a;
+}
+
+.player-meeting-card p {
+  margin: 0;
+}
+
+.player-meeting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.shareholder-meeting-board .optional-event-card {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.player-shareholder-meetings {
+  margin-top: 0;
+}

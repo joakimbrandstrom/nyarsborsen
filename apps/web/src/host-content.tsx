@@ -1,7 +1,7 @@
 import {
   MARKET_IMPACT_KEYS,
-  OPTIONAL_EVENT_TEMPLATES,
-  OPTIONAL_EVENT_TYPES,
+  OPTIONAL_EVENT_SETTING_KEYS,
+  OPTIONAL_EVENT_SETTING_LABELS,
   type MarketImpact,
   type MarketRules,
   type MissionPackInput,
@@ -68,6 +68,7 @@ function readRules(form: FormData): MarketRules {
       press_conference: form.has("templateOptionalEvent:press_conference"),
       duel: form.has("templateOptionalEvent:duel"),
       alliance: form.has("templateOptionalEvent:alliance"),
+      general_meeting: form.has("templateOptionalEvent:general_meeting"),
     },
   };
 }
@@ -171,14 +172,14 @@ function RuleInputs({ rules }: { rules: MarketRules }) {
       </fieldset>
       <fieldset>
         <legend>Mallens valfria evenemang (avstängda som standard)</legend>
-        {OPTIONAL_EVENT_TYPES.map((type) => (
-          <label key={type} className="host-check">
+        {OPTIONAL_EVENT_SETTING_KEYS.map((key) => (
+          <label key={key} className="host-check">
             <input
-              name={`templateOptionalEvent:${type}`}
+              name={`templateOptionalEvent:${key}`}
               type="checkbox"
-              defaultChecked={rules.optionalEvents[type]}
+              defaultChecked={rules.optionalEvents[key]}
             />{" "}
-            Mallens evenemangsval: {type}
+            Mallens evenemangsval: {OPTIONAL_EVENT_SETTING_LABELS[key]}
           </label>
         ))}
       </fieldset>
@@ -223,13 +224,13 @@ function TemplatePreview({
       </ul>
       <p>
         Valfria evenemang:{" "}
-        {OPTIONAL_EVENT_TYPES.filter(
-          (type) => template.marketRules.optionalEvents[type],
+        {OPTIONAL_EVENT_SETTING_KEYS.filter(
+          (key) => template.marketRules.optionalEvents[key],
         ).length > 0
-          ? OPTIONAL_EVENT_TYPES.filter(
-              (type) => template.marketRules.optionalEvents[type],
+          ? OPTIONAL_EVENT_SETTING_KEYS.filter(
+              (key) => template.marketRules.optionalEvents[key],
             )
-              .map((type) => OPTIONAL_EVENT_TEMPLATES[type].label)
+              .map((key) => OPTIONAL_EVENT_SETTING_LABELS[key])
               .join(", ")
           : "avstängda"}
       </p>

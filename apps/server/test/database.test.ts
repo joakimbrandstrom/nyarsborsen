@@ -38,7 +38,7 @@ it("migrates a new file, persists changes, and safely reopens the current schema
   }
 });
 
-it("preserves v6 ledger data and enforces dividend ledger invariants after the stacked migrations to v9", () => {
+it("preserves v6 ledger data and enforces dividend ledger invariants after the stacked migrations to v10", () => {
   const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-migration-"));
   const path = join(directory, "party.sqlite");
   const time = "2026-12-31T18:00:00.000Z";
@@ -87,6 +87,22 @@ it("preserves v6 ledger data and enforces dividend ledger invariants after the s
     expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(
       migrations.length,
     );
+    expect(
+      migrated
+        .prepare(
+          `SELECT name FROM sqlite_schema
+           WHERE type = 'table' AND name IN (
+             'shareholder_meetings', 'shareholder_meeting_holders',
+             'shareholder_meeting_votes'
+           ) ORDER BY name`,
+        )
+        .all()
+        .map(({ name }) => name),
+    ).toEqual([
+      "shareholder_meeting_holders",
+      "shareholder_meeting_votes",
+      "shareholder_meetings",
+    ]);
     expect(
       migrated
         .prepare(

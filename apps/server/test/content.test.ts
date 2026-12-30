@@ -127,6 +127,7 @@ describe("party templates and reusable mission packs", () => {
           press_conference: false,
           duel: true,
           alliance: false,
+          general_meeting: false,
         },
       },
       settings: {
@@ -306,6 +307,7 @@ describe("party templates and reusable mission packs", () => {
         "duel",
         "first",
         "floor",
+        "general_meeting",
         "id",
         "impacts",
         "initialCash",

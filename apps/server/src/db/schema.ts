@@ -600,4 +600,184 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 10,
+    sql: `
+      CREATE TABLE shareholder_meetings (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        company_id TEXT NOT NULL,
+        challenge_template_id TEXT NOT NULL
+          CHECK (challenge_template_id IN ('allsang', 'fragasport', 'sallskapsspel', 'nyarslofte')),
+        title TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 140),
+        description TEXT NOT NULL CHECK (length(trim(description)) BETWEEN 1 AND 500),
+        state TEXT NOT NULL DEFAULT 'open'
+          CHECK (state IN ('open', 'closed', 'cancelled', 'declined')),
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+        launch_key TEXT NOT NULL CHECK (length(launch_key) BETWEEN 1 AND 128),
+        launch_request_json TEXT NOT NULL
+          CHECK (json_valid(launch_request_json) AND json_type(launch_request_json) = 'object'),
+        launch_reason TEXT NOT NULL CHECK (length(trim(launch_reason)) BETWEEN 1 AND 240),
+        created_at TEXT NOT NULL,
+        finalized_at TEXT,
+        finalized_revision INTEGER
+          CHECK (finalized_revision IS NULL OR finalized_revision BETWEEN 1 AND 9007199254740991),
+        finalize_action TEXT
+          CHECK (finalize_action IS NULL OR finalize_action IN ('closed', 'cancelled', 'declined')),
+        finalize_key TEXT
+          CHECK (finalize_key IS NULL OR length(finalize_key) BETWEEN 1 AND 128),
+        finalize_request_json TEXT
+          CHECK (finalize_request_json IS NULL OR (
+            json_valid(finalize_request_json) AND json_type(finalize_request_json) = 'object'
+          )),
+        finalize_reason TEXT
+          CHECK (finalize_reason IS NULL OR length(trim(finalize_reason)) BETWEEN 1 AND 240),
+        result_json TEXT
+          CHECK (result_json IS NULL OR (
+            json_valid(result_json) AND json_type(result_json) = 'object'
+          )),
+        outcome_note TEXT
+          CHECK (outcome_note IS NULL OR length(trim(outcome_note)) BETWEEN 1 AND 240),
+        outcome_revision INTEGER
+          CHECK (outcome_revision IS NULL OR outcome_revision BETWEEN 1 AND 9007199254740991),
+        outcome_key TEXT
+          CHECK (outcome_key IS NULL OR length(outcome_key) BETWEEN 1 AND 128),
+        outcome_recorded_at TEXT,
+        PRIMARY KEY (party_id, id),
+        UNIQUE (party_id, launch_key),
+        UNIQUE (party_id, revision),
+        UNIQUE (party_id, finalized_revision),
+        UNIQUE (party_id, finalize_key),
+        UNIQUE (party_id, outcome_key),
+        UNIQUE (party_id, outcome_revision),
+        FOREIGN KEY (party_id, company_id)
+          REFERENCES companies(party_id, id) ON DELETE CASCADE,
+        CHECK ((state = 'open') = (finalized_at IS NULL)),
+        CHECK ((state = 'open') = (finalized_revision IS NULL)),
+        CHECK ((state = 'open') = (finalize_action IS NULL)),
+        CHECK ((state = 'open') = (finalize_key IS NULL)),
+        CHECK ((state = 'open') = (finalize_request_json IS NULL)),
+        CHECK ((state = 'open') = (finalize_reason IS NULL)),
+        CHECK (state != 'closed' OR result_json IS NOT NULL),
+        CHECK (state = 'closed' OR result_json IS NULL),
+        CHECK ((outcome_note IS NULL) = (outcome_revision IS NULL)),
+        CHECK ((outcome_note IS NULL) = (outcome_key IS NULL)),
+        CHECK ((outcome_note IS NULL) = (outcome_recorded_at IS NULL)),
+        CHECK (outcome_note IS NULL OR state = 'closed')
+      ) STRICT;
+
+      CREATE INDEX shareholder_meetings_party
+        ON shareholder_meetings(party_id, revision, id);
+
+      CREATE TRIGGER shareholder_meetings_lifecycle BEFORE UPDATE ON shareholder_meetings
+      WHEN NOT (
+        (OLD.state = 'open' AND NEW.state IN ('closed', 'cancelled', 'declined'))
+        OR (
+          OLD.state = 'closed'
+          AND NEW.state = 'closed'
+          AND OLD.outcome_note IS NULL
+          AND NEW.outcome_note IS NOT NULL
+        )
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'illegal shareholder meeting transition');
+      END;
+
+      CREATE TRIGGER shareholder_meetings_launch_immutable BEFORE UPDATE ON shareholder_meetings
+      WHEN OLD.party_id != NEW.party_id
+        OR OLD.id != NEW.id
+        OR OLD.company_id != NEW.company_id
+        OR OLD.challenge_template_id != NEW.challenge_template_id
+        OR OLD.title != NEW.title
+        OR OLD.description != NEW.description
+        OR OLD.revision != NEW.revision
+        OR OLD.launch_key != NEW.launch_key
+        OR OLD.launch_request_json != NEW.launch_request_json
+        OR OLD.launch_reason != NEW.launch_reason
+        OR OLD.created_at != NEW.created_at
+      BEGIN
+        SELECT RAISE(ABORT, 'shareholder meeting launch fields are immutable');
+      END;
+
+      CREATE TRIGGER shareholder_meetings_finalized_immutable BEFORE UPDATE ON shareholder_meetings
+      WHEN OLD.state != 'open' AND (
+        OLD.finalized_at IS NOT NEW.finalized_at
+        OR OLD.finalized_revision IS NOT NEW.finalized_revision
+        OR OLD.finalize_action IS NOT NEW.finalize_action
+        OR OLD.finalize_key IS NOT NEW.finalize_key
+        OR OLD.finalize_request_json IS NOT NEW.finalize_request_json
+        OR OLD.finalize_reason IS NOT NEW.finalize_reason
+        OR OLD.result_json IS NOT NEW.result_json
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'finalized shareholder meetings are immutable');
+      END;
+
+      CREATE TRIGGER shareholder_meetings_preserved BEFORE DELETE ON shareholder_meetings
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'shareholder meetings are preserved');
+      END;
+
+      CREATE TABLE shareholder_meeting_holders (
+        party_id TEXT NOT NULL,
+        meeting_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 9007199254740991),
+        PRIMARY KEY (party_id, meeting_id, participant_id),
+        FOREIGN KEY (party_id, meeting_id)
+          REFERENCES shareholder_meetings(party_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (party_id, participant_id)
+          REFERENCES participants(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE TRIGGER shareholder_meeting_holders_immutable BEFORE UPDATE ON shareholder_meeting_holders
+      BEGIN
+        SELECT RAISE(ABORT, 'shareholder meeting snapshots are immutable');
+      END;
+
+      CREATE TRIGGER shareholder_meeting_holders_preserved BEFORE DELETE ON shareholder_meeting_holders
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'shareholder meeting snapshots are immutable');
+      END;
+
+      CREATE TABLE shareholder_meeting_votes (
+        party_id TEXT NOT NULL,
+        meeting_id TEXT NOT NULL,
+        participant_id TEXT NOT NULL,
+        choice TEXT NOT NULL CHECK (choice IN ('yes', 'no', 'abstain')),
+        vote_key TEXT NOT NULL CHECK (length(vote_key) BETWEEN 1 AND 128),
+        request_json TEXT NOT NULL
+          CHECK (json_valid(request_json) AND json_type(request_json) = 'object'),
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, meeting_id, participant_id),
+        UNIQUE (party_id, revision),
+        FOREIGN KEY (party_id, meeting_id, participant_id)
+          REFERENCES shareholder_meeting_holders(party_id, meeting_id, participant_id)
+          ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE INDEX shareholder_meeting_votes_meeting
+        ON shareholder_meeting_votes(party_id, meeting_id);
+
+      CREATE TRIGGER shareholder_meeting_votes_open BEFORE INSERT ON shareholder_meeting_votes
+      WHEN (SELECT state FROM shareholder_meetings WHERE party_id = NEW.party_id AND id = NEW.meeting_id) IS NOT 'open'
+      BEGIN
+        SELECT RAISE(ABORT, 'shareholder meeting is not open');
+      END;
+
+      CREATE TRIGGER shareholder_meeting_votes_immutable BEFORE UPDATE ON shareholder_meeting_votes
+      BEGIN
+        SELECT RAISE(ABORT, 'shareholder meeting votes are immutable');
+      END;
+
+      CREATE TRIGGER shareholder_meeting_votes_preserved BEFORE DELETE ON shareholder_meeting_votes
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'shareholder meeting votes are preserved');
+      END;
+    `,
+  },
 ] as const;
