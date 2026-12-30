@@ -514,4 +514,30 @@ describe("party lobby HTTP contracts", () => {
       beforeHost.json<LobbyHost>().party,
     );
   });
+
+  it("resolves a join code publicly to only the party id", async () => {
+    const host = await createParty("Vinterbörsen");
+    await joinParty(host.party.joinCode, "Snöstjärnan", "Iskristall AB");
+
+    const resolved = await app.inject(
+      `${endpoint}/by-code/${host.party.joinCode.toLowerCase()}`,
+    );
+    expect(resolved.statusCode).toBe(200);
+    expect(resolved.json()).toEqual({ id: host.party.id });
+    expect(resolved.body).not.toContain("Vinterbörsen");
+
+    // Lookups stay compatible with normal joins for the same code.
+    const joined = await joinParty(
+      host.party.joinCode,
+      "Gnistret",
+      "Grankotte AB",
+    );
+    expect(joined.party.id).toBe(host.party.id);
+
+    const unknown = await app.inject(`${endpoint}/by-code/AAAAAA`);
+    expect(unknown.statusCode).toBe(404);
+
+    const invalid = await app.inject(`${endpoint}/by-code/xx`);
+    expect(invalid.statusCode).toBe(400);
+  });
 });

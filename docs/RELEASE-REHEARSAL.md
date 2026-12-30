@@ -24,9 +24,11 @@ against a temporary SQLite database, and creates a host, TV view and three
 fictional players. It exercises joining, trading, halting, game settlement,
 reopening, private mission approval, refresh, closing, awards and server
 restart recovery. It also checks mobile/TV horizontal overflow, accessible
-names for key controls, QR alternative text and a 10-second page-navigation
-smoke limit. Assertions wait for application state; they do not use fixed
-delays as proof of correctness.
+names for key controls, QR alternative text, a board-to-player-and-back round
+trip that keeps the active board party and 44px navigation touch targets at
+phone widths, session isolation, wrong-party rejection, recovery, explicit
+refresh and a 10-second page-navigation smoke limit. Assertions wait for
+application state; they do not use fixed delays as proof of correctness.
 
 ```sh
 npm ci
@@ -74,6 +76,25 @@ The test owns and removes its temporary database directory.
    text. The automated test is a smoke check, not a full WCAG audit.
 9. Record the browser/device, app commit, rehearsal date, failures and follow-up
    actions. Do not mark the release ready while a P0 acceptance check fails.
+
+Note: the TV board's "Värd" link opens the host view directly by design. Host
+actions still require the host password, but on a shared browser with a stored
+host session the controls open immediately. Run the TV/audience board on a
+dedicated browser or device, separate from the host browser. Browsers keep one
+saved session per party and role; a bare link reopens the party saved last and
+the saved-session list reopens any saved party directly. The host's "Byt
+sällskap" keeps the saved session and leaves the party scope, so scoped-link
+code protection applies only until the switch. The ordinary player view has no
+"Byt sällskap" button and removes its unavailable session only through the
+confirmed reset; clearing a saved session is an explicit confirmed per-party
+"Rensa" action that never touches other parties or the other role and warns a
+player about the private recovery code. A party-scoped host link without a
+matching session shows guidance and the recovery flow, and never offers
+create-new as the default. A party-scoped link rejects a join code from
+another party with a Swedish error before joining or recovering. Accepting or
+restoring a party adopts it in the scope, navigation and address without
+reloading; if the address rewrite fails a Swedish notice appears and
+navigation still points at the new party.
 
 ## Release gate
 

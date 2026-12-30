@@ -111,23 +111,48 @@ host explicitly reveals it, personal cash and holdings, portfolios and other
 parties. The server generates QR images locally from the validated per-party
 LAN origin and join code. Refresh restores locally
 stored role sessions, and a player can use the recovery token on a second
-device with the join code.
+device with the join code. The browser stores sessions under separate
+per-party keys for each role, with the legacy single-session key kept only as
+a read fallback until that party is saved again or cleared. A bare link
+restores the most recently saved party, and accepting or restoring a session
+adopts its party in the URL and navigation without a reload; if the browser
+refuses the address rewrite, the session stays usable with a Swedish notice
+and the navigation still follows the adopted party. The TV board links to
+player and host views with the active party parameter so round trips preserve
+it. Party-scoped join and recovery links resolve the submitted join code
+through a rate-limited public lookup of the party ID only and reject a code
+from another party before any join or recovery mutation. The host retains
+"Byt sällskap", which leaves the view without deleting saved sessions; the
+ordinary player view has no party-switch button and only removes its
+unavailable session after confirmation. Clearing a saved session is an
+explicit confirmed per-party action that leaves other parties and roles
+intact, and the player warning explains that the private recovery code is
+removed. A host link opens the host view directly: a shared browser with a
+stored host session exposes host controls without re-entering the password,
+so the TV board should run on a dedicated browser or device.
 
 The LAN is trusted against untrusted network participants; the app is not an
 internet-facing authentication service. The server binds to loopback by
 default, does not trust forwarded IP headers, and rate-limits join requests to
 30/minute/IP, player recovery and host authentication to 10/minute/IP each,
-and other POST commands to 120/minute/IP. Buckets use the canonical matched
+public join-code lookups to 60/minute/IP, and other POST commands to
+120/minute/IP. Buckets use the canonical matched
 Fastify route, not the raw URL spelling. The client IP is the socket peer
 address, so clients sharing Docker/NAT or reverse-proxy egress also share a
 bucket. Proxy trust is disabled by default; only enable it with an explicit
 trusted-proxy configuration so clients cannot spoof forwarded addresses.
 Self-hosters can set `RATE_LIMIT_JOIN_PER_MINUTE`,
-`RATE_LIMIT_HOST_AUTH_PER_MINUTE`, `RATE_LIMIT_RECOVERY_PER_MINUTE`, and
-`RATE_LIMIT_MUTATION_PER_MINUTE`; unset values use the defaults above. Each
+`RATE_LIMIT_HOST_AUTH_PER_MINUTE`, `RATE_LIMIT_RECOVERY_PER_MINUTE`,
+`RATE_LIMIT_MUTATION_PER_MINUTE`, and `RATE_LIMIT_LOOKUP_PER_MINUTE`; unset
+values use the defaults above. Each
 configured value must be a finite positive safe integer or startup fails.
 Increasing limits can accommodate guests sharing a NAT address, but also
-increases the attempts allowed from that address. These process-local limits
+increases the attempts allowed from that address. Party-scoped join, host
+recovery and player recovery links perform one lookup before the request, so
+keep `RATE_LIMIT_LOOKUP_PER_MINUTE` at least as high as the join and recovery
+limits when raising them. The public lookup returns only the party ID for a
+valid code and is rate-limited to limit probing of the code space; it is not
+an authorization boundary. These process-local limits
 reset on restart and are not a distributed denial-of-service defense. The
 browser keeps bearer tokens in local storage; shared devices must be protected
 and cleared after the party. Display strings are rendered as ordinary text by

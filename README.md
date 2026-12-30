@@ -135,25 +135,44 @@ Keep the server bound to loopback unless guests need LAN access, use a strong
 `HOST_SECRET`, and do not forward its port from a router. Anyone with LAN
 access can see the public party projection and attempt to join an unlocked
 party. Host and player sessions are bearer credentials: the browser stores
-them in local storage, so protect shared devices and clear the site data when
-finished. The server stores only session-token hashes. Use HTTPS if the LAN is
-not trusted against eavesdropping.
+them in local storage under separate per-party keys, so protect shared devices
+and clear each saved session or the site data when finished. The server stores
+only session-token hashes. Use HTTPS if the LAN is not trusted against
+eavesdropping.
+
+The TV board links to the player and host views while keeping the active party.
+The host link opens the host view directly by design: host actions still need
+the host password, but on a shared browser with a stored host session the
+controls open immediately. Run the TV/audience board on a dedicated browser or
+device. The host retains "Byt sällskap", which leaves the current view without
+deleting saved sessions; the ordinary player view has no "Byt sällskap" button
+and removes its current saved session only through the confirmed
+"Återställ spelaranslutning" action when the session is unavailable. Saved
+sessions are removed individually through the confirmed "Rensa" action, which
+warns players about the private recovery code first.
 
 Joins are limited to 30 requests per minute per client IP; player recovery to
-10; host creation and host-session recovery to 10 combined; and other POST
-commands to 120. Override these per-minute defaults for trusted self-hosting
-with:
+10; host creation and host-session recovery to 10 combined; public join-code
+lookups to 60; and other POST commands to 120. Override these per-minute
+defaults for trusted self-hosting with:
 
 ```sh
 RATE_LIMIT_JOIN_PER_MINUTE=30
 RATE_LIMIT_HOST_AUTH_PER_MINUTE=10
 RATE_LIMIT_RECOVERY_PER_MINUTE=10
 RATE_LIMIT_MUTATION_PER_MINUTE=120
+RATE_LIMIT_LOOKUP_PER_MINUTE=60
 ```
 
 Unset variables keep their defaults. Values must be finite positive safe
-integers; invalid values stop server startup. Docker Compose passes these
-overrides from the host shell or Compose interpolation file into the container.
+integers; invalid values stop server startup. Party-scoped join, host recovery
+and player recovery links resolve the join code before the request, so when
+raising the join or recovery limits for a shared address, also set
+`RATE_LIMIT_LOOKUP_PER_MINUTE` at least as high as those limits. The public
+lookup reveals only the party ID for a valid code and is rate-limited to limit
+code-space probing; it is not an authorization boundary. Docker Compose passes
+these overrides from the host shell or Compose interpolation file into the
+container.
 Requests are classified by Fastify's matched route, including percent-encoded
 route spellings. The client
 IP is the socket peer address: clients sharing a Docker/NAT or reverse-proxy

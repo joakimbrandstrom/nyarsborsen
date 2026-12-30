@@ -56,6 +56,11 @@ function startServer(port: number): ChildProcess {
         DB_PATH: join(databaseDirectory, databaseFile),
         HOST_SECRET: hostSecret,
         PUBLIC_BASE_URL: serverUrl,
+        // The rehearsal suite legitimately performs many host operations
+        // and code lookups against one server and IP; keep the defaults
+        // from throttling the test run itself.
+        RATE_LIMIT_HOST_AUTH_PER_MINUTE: "200",
+        RATE_LIMIT_LOOKUP_PER_MINUTE: "400",
       },
       stdio: "ignore",
     },

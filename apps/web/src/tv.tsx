@@ -9,6 +9,7 @@ import type {
 } from "@nyarsborsen/shared/live";
 import { useEffect, useRef, useState } from "react";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
+import { partyParamFrom } from "./party-param.js";
 import {
   companyAwardWinners,
   companyCeoName,
@@ -126,11 +127,23 @@ function FullscreenButton() {
   );
 }
 
+function ViewNav({ partyId }: Readonly<{ partyId?: string }>) {
+  const suffix = partyId ? `?party=${encodeURIComponent(partyId)}` : "";
+  return (
+    <nav className="tv-view-nav" aria-label="Vyer">
+      <a href={`/play${suffix}`}>Spelare</a>
+      <a href={`/host${suffix}`}>Värd</a>
+    </nav>
+  );
+}
+
 function BoardHeader({
   party,
+  partyId,
   phase,
 }: {
   party?: PublicParty;
+  partyId?: string;
   phase?: LivePhase;
 }) {
   const connection =
@@ -150,6 +163,7 @@ function BoardHeader({
         <h1>{party?.name ?? "Börstavlan"}</h1>
       </div>
       <div className="tv-header-actions">
+        <ViewNav partyId={partyId} />
         {phase && (
           <div className="tv-status">
             {party && (
@@ -349,7 +363,9 @@ function QuoteBoard({
   );
 }
 
-function TradeTotals({ total }: { total: CompanyTradeTotals | undefined }) {
+function TradeTotals({
+  total,
+}: Readonly<{ total: CompanyTradeTotals | undefined }>) {
   return (
     <>
       <span className="tv-trade-count">
@@ -612,13 +628,17 @@ function NewsTicker({
 }
 
 export function TvDashboard() {
-  const partyId = new URLSearchParams(window.location.search).get("party");
-  const { snapshot, phase, error } = useLiveSnapshot(partyId, "public");
+  const partyId = partyParamFrom(window.location.search) || undefined;
+  const { snapshot, phase, error } = useLiveSnapshot(partyId ?? null, "public");
   const { party, standings = [], news = [] } = snapshot ?? {};
 
   return (
     <main className="tv-board">
-      <BoardHeader party={party} phase={partyId ? phase : undefined} />
+      <BoardHeader
+        party={party}
+        partyId={partyId ?? undefined}
+        phase={partyId ? phase : undefined}
+      />
       <div
         className="tv-content"
         key={

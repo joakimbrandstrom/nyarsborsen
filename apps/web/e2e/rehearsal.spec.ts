@@ -143,6 +143,24 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       ).toBeVisible();
       await expect(hostPage.getByText("Direktansluten")).toBeVisible();
 
+      const createdBoardLink = await hostPage
+        .getByRole("link", { name: "Öppna sällskapets börstavla" })
+        .getAttribute("href");
+      const createdParty = createdBoardLink
+        ? new URL(createdBoardLink).searchParams.get("party")
+        : null;
+      if (!createdParty) throw new Error("Host view has no party id.");
+      await expect(hostPage).toHaveURL(
+        new RegExp(`/host\\?party=${createdParty}$`),
+      );
+      const hostViewNav = hostPage.getByRole("navigation", { name: "Vyer" });
+      await expect(
+        hostViewNav.getByRole("link", { name: "Börstavla" }),
+      ).toHaveAttribute("href", `/tv?party=${createdParty}`);
+      await expect(
+        hostViewNav.getByRole("link", { name: "Spelare" }),
+      ).toHaveAttribute("href", `/play?party=${createdParty}`);
+
       joinCode = (await hostPage.locator(".join-code").innerText()).trim();
       expect(joinCode).toMatch(/^[A-Z0-9]{6}$/);
       await expect(
@@ -165,6 +183,22 @@ test("host, TV, and three players complete the rehearsal and recover after resta
           name: "Skanna QR-koden för att gå med i sällskapet",
         }),
       ).toBeVisible();
+
+      const viewNav = tvPage.getByRole("navigation", { name: "Vyer" });
+      await expect(viewNav).toBeVisible();
+      const boardPartyId = new URL(tvHref).searchParams.get("party");
+      if (!boardPartyId) throw new Error("TV link did not carry the party id.");
+      await expect(
+        viewNav.getByRole("link", { name: "Spelare" }),
+      ).toHaveAttribute("href", `/play?party=${boardPartyId}`);
+      await expect(viewNav.getByRole("link", { name: "Värd" })).toHaveAttribute(
+        "href",
+        `/host?party=${boardPartyId}`,
+      );
+      await viewNav.getByRole("link", { name: "Spelare" }).focus();
+      await expect(
+        viewNav.getByRole("link", { name: "Spelare" }),
+      ).toBeFocused();
 
       for (const [index, player] of players.entries()) {
         const page = getPlayerPage(index);
@@ -221,6 +255,76 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       await tvPage.setViewportSize({ width: 1280, height: 720 });
       await getPlayerPage(0).setViewportSize({ width: 320, height: 780 });
       await expectNoHorizontalOverflow(getPlayerPage(0));
+    });
+
+    await test.step("tv board and player view round trip keeps the board party", async () => {
+      const navPage = await playerContexts[0]!.newPage();
+      try {
+        await navPage.setViewportSize({ width: 320, height: 780 });
+        await openPage(navPage, tvHref);
+        await expect(
+          navPage.getByRole("heading", { name: partyName }),
+        ).toBeVisible();
+        await expectNoHorizontalOverflow(navPage);
+
+        const boardPartyId = new URL(tvHref).searchParams.get("party");
+        if (!boardPartyId)
+          throw new Error("TV link did not carry the party id.");
+
+        const boardNav = navPage.getByRole("navigation", { name: "Vyer" });
+        const playerLink = boardNav.getByRole("link", { name: "Spelare" });
+        await expect(playerLink).toHaveAttribute(
+          "href",
+          `/play?party=${boardPartyId}`,
+        );
+        const boardLinkBox = await playerLink.boundingBox();
+        expect(boardLinkBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+        await playerLink.click();
+        await expect(navPage).toHaveURL(
+          new RegExp(`/play\\?party=${boardPartyId}$`),
+        );
+        await expect(
+          navPage.getByRole("heading", { name: "Gå med i sällskapet" }),
+        ).toHaveCount(0);
+        await expect(
+          navPage.getByRole("heading", { name: partyName }),
+        ).toBeVisible();
+        await expect(
+          navPage.getByText(`${players[0].name} · ${players[0].companyName}`, {
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(
+          navPage.getByRole("heading", { name: "Marknaden" }),
+        ).toBeVisible();
+        await expectNoHorizontalOverflow(navPage);
+
+        const playerNav = navPage.getByRole("navigation", { name: "Vyer" });
+        const boardLink = playerNav.getByRole("link", { name: "Börstavla" });
+        await expect(boardLink).toHaveAttribute(
+          "href",
+          `/tv?party=${boardPartyId}`,
+        );
+        const sharedLinkBox = await boardLink.boundingBox();
+        expect(sharedLinkBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+        await boardLink.click();
+        await expect(navPage).toHaveURL(
+          new RegExp(`/tv\\?party=${boardPartyId}$`),
+        );
+        await expect(
+          navPage.getByRole("heading", { name: partyName }),
+        ).toBeVisible();
+        await expect(
+          navPage.getByRole("img", {
+            name: "Skanna QR-koden för att gå med i sällskapet",
+          }),
+        ).toBeVisible();
+        await expectNoHorizontalOverflow(navPage);
+      } finally {
+        await navPage.close();
+      }
     });
 
     await test.step("trade, halt the market, and settle a physical-game result", async () => {
@@ -604,5 +708,595 @@ test("host, TV, and three players complete the rehearsal and recover after resta
       tvContext.close(),
       ...playerContexts.map((context) => context.close()),
     ]);
+  }
+});
+
+async function createPartyViaApi(name: string) {
+  const response = await fetch(new URL("/api/parties", getServerUrl()), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, hostSecret: getHostSecret() }),
+  });
+  expect(response.ok).toBe(true);
+  const snapshot = (await response.json()) as {
+    party: { id: string; joinCode: string };
+  };
+  return snapshot.party;
+}
+
+test("party sessions stay separate and scoped links guide host and player", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const hostSecret = getHostSecret();
+  const partyA = "Första repetitionen";
+  const partyB = "Andra repetitionen";
+  const hostAContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const hostBContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const playerContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const hostA = await hostAContext.newPage();
+  const hostB = await hostBContext.newPage();
+  const player = await playerContext.newPage();
+
+  async function createParty(page: Page, name: string): Promise<string> {
+    await openPage(page, "/host");
+    await page.getByLabel("Sällskapets namn").fill(name);
+    await page.getByLabel("Värdlösenord").fill(hostSecret);
+    await page.getByRole("button", { name: "Skapa sällskap" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Deltagare" }),
+    ).toBeVisible();
+    const link = await page
+      .getByRole("link", { name: "Öppna sällskapets börstavla" })
+      .getAttribute("href");
+    const partyId = link ? new URL(link).searchParams.get("party") : null;
+    if (!partyId) throw new Error(`Host view for ${name} has no party id.`);
+    return partyId;
+  }
+
+  try {
+    const partyAId = await createParty(hostA, partyA);
+    const partyBId = await createParty(hostB, partyB);
+    expect(partyAId).not.toBe(partyBId);
+    const codeA = (await hostA.locator(".join-code").innerText()).trim();
+    const codeB = (await hostB.locator(".join-code").innerText()).trim();
+
+    // Refresh restores the host session and keeps its party scope.
+    await hostA.reload();
+    await expect(
+      hostA.getByRole("heading", { name: `Gå med i ${partyA}` }),
+    ).toBeVisible();
+    await expect(hostA).toHaveURL(new RegExp(`/host\\?party=${partyAId}$`));
+
+    await openPage(player, `/play?code=${encodeURIComponent(codeA)}`);
+    await player.getByLabel("Spelarnamn").fill("Vinterprovet");
+    await player.getByLabel("Bolagsnamn").fill("Prova AB");
+    await player.getByRole("button", { name: "Gå med" }).click();
+    await expect(player.getByRole("heading", { name: partyA })).toBeVisible();
+    await expect(player).toHaveURL(new RegExp(`/play\\?party=${partyAId}$`));
+    const playerNavLinks = player.getByRole("navigation", { name: "Vyer" });
+    await expect(
+      playerNavLinks.getByRole("link", { name: "Börstavla" }),
+    ).toHaveAttribute("href", `/tv?party=${partyAId}`);
+    await expect(
+      playerNavLinks.getByRole("link", { name: "Värd" }),
+    ).toHaveAttribute("href", `/host?party=${partyAId}`);
+
+    await test.step("a player keeps a session per party and refreshes into it", async () => {
+      await openPage(player, `/play?party=${partyBId}`);
+      await expect(
+        player.getByRole("heading", { name: "Gå med i sällskapet" }),
+      ).toBeVisible();
+      await expect(player.getByRole("heading", { name: partyA })).toHaveCount(
+        0,
+      );
+      await expect(
+        player.getByRole("heading", { name: "Marknaden" }),
+      ).toHaveCount(0);
+
+      // A code from another party must be rejected before any join.
+      await player
+        .getByRole("textbox", { name: "Spelkod", exact: true })
+        .fill(codeA);
+      await player.getByLabel("Spelarnamn").fill("Vinterprovet");
+      await player.getByLabel("Bolagsnamn").fill("Prova AB");
+      await player.getByRole("button", { name: "Gå med" }).click();
+      await expect(
+        player.getByRole("alert").filter({
+          hasText: "Spelkoden tillhör ett annat sällskap än länken.",
+        }),
+      ).toBeVisible();
+      await expect(player.getByRole("heading", { name: partyA })).toHaveCount(
+        0,
+      );
+
+      await player
+        .getByRole("textbox", { name: "Spelkod", exact: true })
+        .fill(codeB);
+      await player.getByLabel("Spelarnamn").fill("Julprovet");
+      await player.getByLabel("Bolagsnamn").fill("Jul AB");
+      await player.getByRole("button", { name: "Gå med" }).click();
+      await expect(player.getByRole("heading", { name: partyB })).toBeVisible();
+      await expect(player).toHaveURL(new RegExp(`/play\\?party=${partyBId}$`));
+
+      await player.reload();
+      await expect(player.getByRole("heading", { name: partyB })).toBeVisible();
+      await expect(
+        player.getByText("Julprovet · Jul AB", { exact: true }),
+      ).toBeVisible();
+      await expect(player).toHaveURL(new RegExp(`/play\\?party=${partyBId}$`));
+
+      await openPage(player, `/play?party=${partyAId}`);
+      await expect(player.getByRole("heading", { name: partyA })).toBeVisible();
+      await expect(
+        player.getByText("Vinterprovet · Prova AB", { exact: true }),
+      ).toBeVisible();
+
+      await openPage(player, "/play");
+      await expect(player.getByRole("heading", { name: partyB })).toBeVisible();
+      await expect(
+        player.getByText("Julprovet · Jul AB", { exact: true }),
+      ).toBeVisible();
+
+      await openPage(player, `/play?code=${encodeURIComponent(codeA)}`);
+      await expect(player.getByRole("heading", { name: partyA })).toBeVisible();
+    });
+
+    await test.step("a host keeps a session per party and scoped links guide recovery", async () => {
+      await openPage(hostA, `/host?party=${partyAId}`);
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyA}` }),
+      ).toBeVisible();
+
+      await openPage(hostA, `/host?party=${partyBId}`);
+      await expect(
+        hostA.getByRole("heading", { name: "Öppna befintligt sällskap" }),
+      ).toBeVisible();
+      await expect(
+        hostA.getByRole("heading", { name: "Skapa sällskap" }),
+      ).toHaveCount(0);
+      await expect(
+        hostA.getByRole("heading", { name: "Deltagare" }),
+      ).toHaveCount(0);
+      await expect(
+        hostA.getByText(/Länken pekar på ett bestämt sällskap/),
+      ).toBeVisible();
+      await expect(
+        hostA.getByRole("link", {
+          name: "Öppna ditt sparade sällskap i stället",
+        }),
+      ).toBeVisible();
+
+      // A code from another party must be rejected before any recovery.
+      await hostA
+        .getByRole("textbox", { name: "Spelkod", exact: true })
+        .fill(codeA);
+      await hostA.getByLabel("Värdlösenord").fill(hostSecret);
+      await hostA.getByRole("button", { name: "Öppna sällskap" }).click();
+      await expect(
+        hostA.getByRole("alert").filter({
+          hasText: "Spelkoden tillhör ett annat sällskap än länken.",
+        }),
+      ).toBeVisible();
+      await expect(
+        hostA.getByRole("heading", { name: "Deltagare" }),
+      ).toHaveCount(0);
+
+      await hostA
+        .getByRole("link", {
+          name: "Öppna ditt sparade sällskap i stället",
+        })
+        .click();
+      // The restored session adopts its party, so the address follows it.
+      await expect(hostA).toHaveURL(new RegExp(`/host\\?party=${partyAId}$`));
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyA}` }),
+      ).toBeVisible();
+
+      await openPage(hostA, `/host?party=${partyBId}`);
+      await expect(
+        hostA.getByRole("link", {
+          name: "Öppna ditt sparade sällskap i stället",
+        }),
+      ).toBeVisible();
+      await hostA
+        .getByRole("textbox", { name: "Spelkod", exact: true })
+        .fill(codeB);
+      await hostA.getByLabel("Värdlösenord").fill(hostSecret);
+      await hostA.getByRole("button", { name: "Öppna sällskap" }).click();
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyB}` }),
+      ).toBeVisible();
+
+      await hostA.reload();
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyB}` }),
+      ).toBeVisible();
+      await expect(hostA).toHaveURL(new RegExp(`/host\\?party=${partyBId}$`));
+
+      await openPage(hostA, `/host?party=${partyAId}`);
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyA}` }),
+      ).toBeVisible();
+    });
+
+    await test.step("switching host parties keeps both saved sessions and clearing is explicit", async () => {
+      // The host leaves party A with the real button; the session stays saved.
+      await hostA.getByRole("button", { name: "Byt sällskap" }).click();
+      await expect(
+        hostA.getByRole("heading", { name: "Öppna befintligt sällskap" }),
+      ).toBeVisible();
+      await expect(
+        hostA.getByRole("link", {
+          name: "Öppna ditt sparade sällskap i stället",
+        }),
+      ).toBeVisible();
+
+      // A non-last saved party reopens from the list without credentials.
+      await hostA
+        .getByRole("link", { name: `Sparat sällskap (spelkod ${codeA})` })
+        .click();
+      await expect(hostA).toHaveURL(new RegExp(`/host\\?party=${partyAId}$`));
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyA}` }),
+      ).toBeVisible();
+
+      // Both host parties are still restorable after the switch.
+      await openPage(hostA, `/host?party=${partyBId}`);
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyB}` }),
+      ).toBeVisible();
+      await openPage(hostA, "/host");
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyB}` }),
+      ).toBeVisible();
+
+      // Clearing host A keeps B and the player role intact.
+      await hostA.getByRole("button", { name: "Byt sällskap" }).click();
+      await hostA
+        .getByRole("button", {
+          name: `Rensa sparat sällskap med spelkod ${codeA}`,
+        })
+        .click();
+      // Host rows carry no recovery-code warning.
+      await expect(hostA.getByText(/återställningskoden/)).toHaveCount(0);
+      await hostA.getByRole("button", { name: "Bekräfta rensning" }).click();
+      await expect(
+        hostA.getByRole("heading", { name: `Gå med i ${partyB}` }),
+      ).toBeVisible();
+      await hostA.getByRole("button", { name: "Byt sällskap" }).click();
+      await expect(
+        hostA.getByRole("button", {
+          name: `Rensa sparat sällskap med spelkod ${codeA}`,
+        }),
+      ).toHaveCount(0);
+      await expect(
+        hostA.getByRole("button", {
+          name: `Rensa sparat sällskap med spelkod ${codeB}`,
+        }),
+      ).toBeVisible();
+      // The cleared party falls back to the recovery flow, not a wrong party.
+      await openPage(hostA, `/host?party=${partyAId}`);
+      await expect(
+        hostA.getByRole("heading", { name: "Öppna befintligt sällskap" }),
+      ).toBeVisible();
+      // The other role keeps all of its sessions.
+      await openPage(player, `/play?party=${partyAId}`);
+      await expect(player.getByRole("heading", { name: partyA })).toBeVisible();
+    });
+
+    await test.step("creating from a scoped host link rescopes to the new party", async () => {
+      // The page is on /host?party=A with the recovery form open.
+      await hostA
+        .getByRole("button", { name: "Skapa ett nytt sällskap" })
+        .click();
+      await hostA.getByLabel("Sällskapets namn").fill("Tredje repetitionen");
+      await hostA.getByLabel("Värdlösenord").fill(hostSecret);
+      await hostA.getByRole("button", { name: "Skapa sällskap" }).click();
+      // The scope moves to the new party instead of naming the old one.
+      const scopedTvLink = await hostA
+        .getByRole("link", { name: "Öppna sällskapets börstavla" })
+        .getAttribute("href");
+      const partyC = scopedTvLink
+        ? new URL(scopedTvLink).searchParams.get("party")
+        : null;
+      if (!partyC)
+        throw new Error("Host view for Tredje repetitionen has no party id.");
+      const newCode = (await hostA.locator(".join-code").innerText()).trim();
+      await expect(hostA).toHaveURL(new RegExp(`/host\\?party=${partyC}$`));
+      await expect(
+        hostA.getByRole("heading", { name: "Gå med i Tredje repetitionen" }),
+      ).toBeVisible();
+      const hostNav = hostA.getByRole("navigation", { name: "Vyer" });
+      await expect(
+        hostNav.getByRole("link", { name: "Börstavla" }),
+      ).toHaveAttribute("href", `/tv?party=${partyC}`);
+      await expect(
+        hostNav.getByRole("link", { name: "Spelare" }),
+      ).toHaveAttribute("href", `/play?party=${partyC}`);
+      await hostA.getByRole("button", { name: "Byt sällskap" }).click();
+      await expect(
+        hostA.getByRole("heading", { name: "Öppna befintligt sällskap" }),
+      ).toBeVisible();
+      await hostA
+        .getByRole("link", {
+          name: `Sparat sällskap (spelkod ${newCode})`,
+        })
+        .click();
+      await expect(
+        hostA.getByRole("heading", { name: "Gå med i Tredje repetitionen" }),
+      ).toBeVisible();
+    });
+
+    await test.step("confirmed player reset clears only that party and warns before clearing another", async () => {
+      await openPage(player, `/play?party=${partyAId}`);
+      await expect(player.getByRole("heading", { name: partyA })).toBeVisible();
+      await player.route("**/snapshot/player", (route) =>
+        route.fulfill({
+          status: 401,
+          json: { message: "Sessionen har upphört." },
+        }),
+      );
+      await player.reload();
+      const reset = player.getByRole("button", {
+        name: "Återställ spelaranslutning",
+      });
+      await expect(reset).toBeVisible();
+      await expect(
+        player.getByRole("button", { name: "Byt sällskap" }),
+      ).toHaveCount(0);
+      player.once("dialog", (dialog) => void dialog.dismiss());
+      await reset.click();
+      await expect(reset).toBeVisible();
+      player.once("dialog", (dialog) => void dialog.accept());
+      await reset.click();
+      await expect(
+        player.getByRole("heading", { name: "Gå med i sällskapet" }),
+      ).toBeVisible();
+      // Party A is cleared; party B stays saved for the player.
+      await expect(
+        player.getByRole("button", {
+          name: `Rensa sparat sällskap med spelkod ${codeA}`,
+        }),
+      ).toHaveCount(0);
+      await expect(
+        player.getByRole("button", {
+          name: `Rensa sparat sällskap med spelkod ${codeB}`,
+        }),
+      ).toBeVisible();
+      await player.unroute("**/snapshot/player");
+
+      // Clearing a player session warns about the private recovery code.
+      await player
+        .getByRole("button", {
+          name: `Rensa sparat sällskap med spelkod ${codeB}`,
+        })
+        .click();
+      await expect(
+        player.getByText(/den privata återställningskoden/),
+      ).toBeVisible();
+      await player.getByRole("button", { name: "Avbryt" }).click();
+      await openPage(player, `/play?party=${partyBId}`);
+      await expect(player.getByRole("heading", { name: partyB })).toBeVisible();
+    });
+  } finally {
+    await Promise.all([
+      hostAContext.close(),
+      hostBContext.close(),
+      playerContext.close(),
+    ]);
+  }
+});
+
+test("player recovery restores the scoped party across refresh and mobile", async ({
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const party = await createPartyViaApi("Återställningsbörsen");
+  const other = await createPartyViaApi("Annat återställningssällskap");
+  const joinContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const recoveredContext = await browser.newContext({
+    viewport: { width: 320, height: 780 },
+  });
+
+  try {
+    const joinPage = await joinContext.newPage();
+    await openPage(
+      joinPage,
+      `/play?code=${encodeURIComponent(party.joinCode)}`,
+    );
+    await joinPage.getByLabel("Spelarnamn").fill("Återhämtad");
+    await joinPage.getByLabel("Bolagsnamn").fill("Åter AB");
+    await joinPage.getByRole("button", { name: "Gå med" }).click();
+    await expect(
+      joinPage.getByRole("heading", { name: "Återställningsbörsen" }),
+    ).toBeVisible();
+    await joinPage.getByText("Visa min privata återställningskod").click();
+    const token = (await joinPage.locator(".recovery-code").innerText()).trim();
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const recovered = await recoveredContext.newPage();
+    await openPage(recovered, `/play?party=${party.id}`);
+    await expect(
+      recovered.getByRole("heading", { name: "Gå med i sällskapet" }),
+    ).toBeVisible();
+    await recovered
+      .getByRole("button", { name: "Jag har redan gått med" })
+      .click();
+    await expect(
+      recovered.getByRole("heading", { name: "Återgå till ditt bolag" }),
+    ).toBeVisible();
+
+    // A recovery code for another party is rejected before recovery.
+    await recovered
+      .getByRole("textbox", { name: "Spelkod", exact: true })
+      .fill(other.joinCode);
+    await recovered.getByLabel("Privat återställningskod").fill(token);
+    await recovered.getByRole("button", { name: "Återgå" }).click();
+    await expect(
+      recovered.getByRole("alert").filter({
+        hasText: "Spelkoden tillhör ett annat sällskap än länken.",
+      }),
+    ).toBeVisible();
+
+    await recovered
+      .getByRole("textbox", { name: "Spelkod", exact: true })
+      .fill(party.joinCode);
+    await recovered.getByLabel("Privat återställningskod").fill(token);
+    await recovered.getByRole("button", { name: "Återgå" }).click();
+    await expect(
+      recovered.getByRole("heading", { name: "Återställningsbörsen" }),
+    ).toBeVisible();
+    await expect(
+      recovered.getByText("Återhämtad · Åter AB", { exact: true }),
+    ).toBeVisible();
+    await expect(recovered).toHaveURL(new RegExp(`/play\\?party=${party.id}$`));
+    await expectNoHorizontalOverflow(recovered);
+
+    const nav = recovered.getByRole("navigation", { name: "Vyer" });
+    const boardLink = nav.getByRole("link", { name: "Börstavla" });
+    await expect(boardLink).toHaveAttribute("href", `/tv?party=${party.id}`);
+    const box = await boardLink.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    await recovered.reload();
+    await expect(
+      recovered.getByRole("heading", { name: "Återställningsbörsen" }),
+    ).toBeVisible();
+    await expect(
+      recovered.getByText("Återhämtad · Åter AB", { exact: true }),
+    ).toBeVisible();
+    await expect(recovered).toHaveURL(new RegExp(`/play\\?party=${party.id}$`));
+    await expect(nav.getByRole("link", { name: "Börstavla" })).toHaveAttribute(
+      "href",
+      `/tv?party=${party.id}`,
+    );
+  } finally {
+    await Promise.all([joinContext.close(), recoveredContext.close()]);
+  }
+});
+
+test("keeps navigation usable when storage or the address rewrite is blocked", async ({
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const hostSecret = getHostSecret();
+  const scoped = await createPartyViaApi("Blockerad referens");
+  const storageContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  await storageContext.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("storage blocked");
+      },
+    });
+  });
+  const addressContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  await addressContext.addInitScript(() => {
+    window.history.replaceState = () => {
+      throw new Error("replaceState blocked");
+    };
+  });
+
+  try {
+    const storagePage = await storageContext.newPage();
+    await openPage(storagePage, `/host?party=${scoped.id}`);
+    await expect(
+      storagePage.getByRole("heading", { name: "Öppna befintligt sällskap" }),
+    ).toBeVisible();
+    await storagePage
+      .getByRole("button", { name: "Skapa ett nytt sällskap" })
+      .click();
+    await storagePage.getByLabel("Sällskapets namn").fill("Ny utan lagring");
+    await storagePage.getByLabel("Värdlösenord").fill(hostSecret);
+    await storagePage.getByRole("button", { name: "Skapa sällskap" }).click();
+    const savedTvLink = await storagePage
+      .getByRole("link", { name: "Öppna sällskapets börstavla" })
+      .getAttribute("href");
+    const newParty = savedTvLink
+      ? new URL(savedTvLink).searchParams.get("party")
+      : null;
+    if (!newParty)
+      throw new Error("Host view for Ny utan lagring has no party id.");
+    await expect(storagePage).toHaveURL(
+      new RegExp(`/host\\?party=${newParty}$`),
+    );
+    await expect(
+      storagePage.getByRole("heading", { name: "Gå med i Ny utan lagring" }),
+    ).toBeVisible();
+    await expect(
+      storagePage.getByRole("button", { name: "Öppna handeln" }),
+    ).toBeVisible();
+    const blockedNav = storagePage.getByRole("navigation", { name: "Vyer" });
+    await expect(
+      blockedNav.getByRole("link", { name: "Börstavla" }),
+    ).toHaveAttribute("href", `/tv?party=${newParty}`);
+    await expect(
+      blockedNav.getByRole("link", { name: "Spelare" }),
+    ).toHaveAttribute("href", `/play?party=${newParty}`);
+    await storagePage.getByRole("button", { name: "Byt sällskap" }).click();
+    await expect(
+      storagePage.getByRole("heading", { name: "Öppna befintligt sällskap" }),
+    ).toBeVisible();
+    await expect(
+      storagePage.getByText(/Länken pekar på ett bestämt sällskap/),
+    ).toHaveCount(0);
+    await expect(
+      storagePage.getByRole("link", {
+        name: "Öppna ditt sparade sällskap i stället",
+      }),
+    ).toHaveCount(0);
+
+    const addressPage = await addressContext.newPage();
+    await openPage(addressPage, `/host?party=${scoped.id}`);
+    await expect(
+      addressPage.getByRole("button", { name: "Skapa ett nytt sällskap" }),
+    ).toBeVisible();
+    await addressPage
+      .getByRole("button", { name: "Skapa ett nytt sällskap" })
+      .click();
+    await addressPage.getByLabel("Sällskapets namn").fill("Eget utan adress");
+    await addressPage.getByLabel("Värdlösenord").fill(hostSecret);
+    await addressPage.getByRole("button", { name: "Skapa sällskap" }).click();
+    const addressTvLink = await addressPage
+      .getByRole("link", { name: "Öppna sällskapets börstavla" })
+      .getAttribute("href");
+    const created = addressTvLink
+      ? new URL(addressTvLink).searchParams.get("party")
+      : null;
+    if (!created)
+      throw new Error("Host view for Eget utan adress has no party id.");
+    await expect(addressPage).toHaveURL(
+      new RegExp(`/host\\?party=${scoped.id}$`),
+    );
+    await expect(
+      addressPage.getByRole("alert").filter({
+        hasText: "Adressen kunde inte uppdateras",
+      }),
+    ).toBeVisible();
+    await expect(
+      addressPage.getByRole("heading", { name: "Gå med i Eget utan adress" }),
+    ).toBeVisible();
+    const addressNav = addressPage.getByRole("navigation", { name: "Vyer" });
+    await expect(
+      addressNav.getByRole("link", { name: "Börstavla" }),
+    ).toHaveAttribute("href", `/tv?party=${created}`);
+    await expect(
+      addressNav.getByRole("link", { name: "Spelare" }),
+    ).toHaveAttribute("href", `/play?party=${created}`);
+  } finally {
+    await Promise.all([storageContext.close(), addressContext.close()]);
   }
 });
