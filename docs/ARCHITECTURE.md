@@ -180,6 +180,49 @@ news identifies explicitly recorded first-place companies, including ties;
 it does not infer a winner from a price movement. On a local network, the
 display requires neither browser push services nor internet access.
 
+## Optional market events
+
+Optional event settings live in `MarketRules.optionalEvents` with `insider`,
+`press_conference`, `duel` and `alliance` defaulting to false. `validateMarketRules`
+accepts legacy party rule JSON that omits this field and defaults every template
+to disabled, so existing stored rules and `{}` keep working. The settings lock
+with the rest of the rules when the market opens. The four templates are fixed
+and validated server-side; activity categories are a fixed catalog of category
+IDs and Swedish labels.
+
+The `optional_events` table stores the event lifecycle, launch/finalize request
+keys, public safe reasons, private insider target/category and optional
+JSON results. Schema migration 7 creates the table and extends
+`market_events` with the `optional` kind and `optional_event_id` foreign key;
+the migration runner disables foreign keys around schema migrations and runs
+`PRAGMA foreign_key_check` before re-enabling them so the table rebuild
+preserves existing events, price points and triggers. Public snapshots include
+public-safe optional events and event news but never insider target,
+participant ID, category or private quotes; targeted players receive only
+their own `insiderTips` with the category, while the host snapshot includes full
+host details. Insider tips remain visible only to that targeted player after
+the event is settled, cancelled or skipped, labelled with the event's current
+state; the category is never copied to other players, public snapshot fields or
+public news. Press conference events store `startedAt` and an `endsAt` exactly
+30 seconds later; the server owns the deadline and clients only render a
+countdown from the snapshot.
+
+Host-only endpoints under `/api/parties/:partyId/optional-events` list, launch,
+preview, settle, cancel and skip events. Launch, cancel and skip are idempotent
+by request key and advance the party revision while publishing derived
+optional event news. Insider and press-conference settlements are
+no-price-change receipts: they still require a fresh `expectedRevision` and an
+idempotency key, advance the party revision for event news and return an
+idempotent receipt without quote changes. Duel/alliance preview computes the
+same exact quote changes as settlement without writing, requires the party to
+be halted and only accepts companies participating in that event. Duel/alliance
+settlement with price changes uses the existing single-writer quote event path
+(`kind = 'optional'`) so quotes, price points, audit request keys and revision
+advance atomically with the event finalization; duplicate keys return the
+original receipt and a different key cannot settle the event twice. Existing
+trading-halt commands, visible reasons and status news continue to work, and
+optional event settlement cannot touch unrelated results.
+
 ## Live updates
 
 The one-origin server exposes a revision-only Server-Sent Events stream. It

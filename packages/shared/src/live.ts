@@ -9,6 +9,11 @@ import type {
   PublicCompany,
   PublicParty,
 } from "./lobby.js";
+import type {
+  HostOptionalEvent,
+  InsiderTip,
+  PublicOptionalEvent,
+} from "./optional-events.js";
 import type { Portfolio } from "./trading.js";
 
 export interface RevisionNotice {
@@ -18,11 +23,13 @@ export interface RevisionNotice {
 export interface MarketNews {
   id: string;
   revision: number;
-  kind: "status" | "game" | "mission" | "correction";
+  kind: "status" | "game" | "mission" | "correction" | "optional";
   reason: string;
   createdAt: string;
   /** For game news, persisted first-place company IDs; empty when none was recorded. */
   winnerCompanyIds?: string[];
+  /** For optional event news, the related optional event ID. */
+  optionalEventId?: string;
   changes: { companyId: string; beforeQuote: number; quote: number }[];
 }
 
@@ -159,6 +166,7 @@ export interface PublicSnapshot {
   tradeTotals: CompanyTradeTotals[];
   standings: Standing[];
   announcedGames: GameSummary[];
+  optionalEvents: PublicOptionalEvent[];
   revealedMissions: RevealedMission[];
   finalResults: FinalResults | null;
 }
@@ -166,10 +174,13 @@ export interface PublicSnapshot {
 export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {
   player: LobbyPlayer["player"];
   portfolio: Portfolio;
+  /** Private insider categories for this player only; never outcomes or quotes. */
+  insiderTips: InsiderTip[];
 }
 
-export interface HostSnapshot extends PublicSnapshot {
+export interface HostSnapshot extends Omit<PublicSnapshot, "optionalEvents"> {
   participants: LobbyHost["participants"];
   games: GameSummary[];
   missions: HostMission[];
+  optionalEvents: HostOptionalEvent[];
 }

@@ -107,6 +107,17 @@ another database file. Relative paths resolve from the repository root. The
 server creates the parent directory and applies migrations before accepting
 requests.
 
+## Optional market events
+
+Optional market events are disabled by default and can be enabled per template
+in the host rule panel before opening the market. Supported templates are
+private insider activity categories, a 30-second press conference timer, and
+voluntary duel or alliance events with host impact preview, skip, cancel and
+settlement. Everything is fictional, voluntary and works without alcohol;
+existing party rule JSON remains compatible with all optional events disabled.
+The local test suite covers the API, privacy projections and migration, and the
+release rehearsal remains playable with every optional event off.
+
 ## Party lobby
 
 Set `HOST_SECRET` to a strong passphrase you choose before starting the server.
