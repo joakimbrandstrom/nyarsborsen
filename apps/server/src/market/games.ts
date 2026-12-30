@@ -5,6 +5,7 @@ import {
   scaledImpactBps,
   type ActivityDifficulty,
   type GameResultOutcome,
+  type LastPlaceChoice,
   type MarketRules,
 } from "@nyarsborsen/shared";
 import { randomUUID } from "node:crypto";
@@ -24,7 +25,6 @@ import { readMarketRules } from "./rules.js";
 
 const rankOutcomes = ACTIVITY_RANK_IMPACT_KEYS;
 type RankOutcome = (typeof rankOutcomes)[number];
-type LastPlaceChoice = "rank" | "penalty";
 
 const rankedOutcomes = [
   ...rankOutcomes,
@@ -837,15 +837,14 @@ export function settleGame(
     const replay = game.state === "settled";
     const rules = readMarketRules(party.rulesJson);
     const companyCount = countCompanies(db, partyId);
-    if (replay) {
-      const impacts = quoteImpacts(rules, outcomes, difficulty, companyCount);
-      requireGameRetry(db, partyId, gameId, idempotencyKey, impacts);
-    } else {
+    if (!replay) {
       requireUnsettled(game);
       requireHalted(db, partyId);
     }
-
     const impacts = quoteImpacts(rules, outcomes, difficulty, companyCount);
+    if (replay) {
+      requireGameRetry(db, partyId, gameId, idempotencyKey, impacts);
+    }
     const event = applyQuoteEventInTransaction(db, partyId, {
       kind: "game",
       sourceId: gameId,

@@ -677,11 +677,7 @@ function NewsTicker({
             {newsTime.format(new Date(item.createdAt))}
           </time>
           <p>{item.reason}</p>
-          {placements.length > 0 && (
-            <p className="tv-news-placements">
-              Resultat: {placements.join("; ")}
-            </p>
-          )}
+          {placements.length > 0 && <p>Resultat: {placements.join("; ")}</p>}
           {company && change && (
             <span className="tv-news-quote">
               {company.name}{" "}
