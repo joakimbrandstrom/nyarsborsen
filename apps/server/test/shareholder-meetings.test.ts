@@ -699,6 +699,13 @@ describe("shareholder meetings and voting", () => {
     );
     expect(replayDecline.statusCode).toBe(200);
     expect(replayDecline.json()).toEqual(declined);
+    const nonOwnerReplay = await playerPost(
+      second,
+      `/shareholder-meetings/${launched.id}/decline`,
+      declinePayload,
+    );
+    expect(nonOwnerReplay.statusCode).toBe(403);
+    expect(nonOwnerReplay.json()).toMatchObject({ error: "not_owner" });
     const closeDeclined = await hostPost(
       `/shareholder-meetings/${launched.id}/close`,
       { idempotencyKey: "close-declined" },

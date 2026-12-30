@@ -885,6 +885,13 @@ export function createShareholderMeetings(db: DatabaseSync) {
       return transaction(db, () => {
         const party = getParty(partyId);
         const meeting = getMeetingRow(partyId, meetingId);
+        if (meeting.ownerId !== participantId) {
+          throw new LobbyError(
+            403,
+            "not_owner",
+            "Endast bolagets ägare kan avböja utmaningen.",
+          );
+        }
         if (isMatchingFinalizedReplay(meeting, "declined", key, requestJson)) {
           return reader.playerOne(partyId, participantId, meetingId);
         }
@@ -898,13 +905,6 @@ export function createShareholderMeetings(db: DatabaseSync) {
 
         requireEnabled(party);
         requireActiveMarket(party);
-        if (meeting.ownerId !== participantId) {
-          throw new LobbyError(
-            403,
-            "not_owner",
-            "Endast bolagets ägare kan avböja utmaningen.",
-          );
-        }
         requireMatchingRevision(party, expectedRevision);
         const revision = party.revision + 1;
         const finalizedAt = new Date().toISOString();
