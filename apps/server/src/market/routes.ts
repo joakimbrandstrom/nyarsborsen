@@ -8,11 +8,13 @@ import { archiveParty } from "./archive.js";
 import { previewCorrection, settleCorrection } from "./corrections.js";
 import { createGame, listGames, previewGame, settleGame } from "./games.js";
 import { withMarketErrors } from "./http-errors.js";
+import { createOptionalEvents } from "./optional-events.js";
 import { configureMarketRules } from "./rules.js";
 import { changeMarketStatus } from "./status.js";
 
 type PartyParams = { partyId: string };
 type GameParams = PartyParams & { gameId: string };
+type OptionalEventParams = PartyParams & { eventId: string };
 
 export function registerMarketRoutes(
   app: FastifyInstance,
@@ -20,6 +22,7 @@ export function registerMarketRoutes(
   repository: Repository,
 ) {
   const closing = createClosingService(db);
+  const optionalEvents = createOptionalEvents(db);
 
   function asHost<T>(
     partyId: string,
@@ -119,6 +122,60 @@ export function registerMarketRoutes(
       );
     },
   );
+
+  app.get<{ Params: PartyParams }>("/:partyId/optional-events", (request) => {
+    const { partyId } = request.params;
+    return asHost(partyId, request.headers.authorization, () =>
+      optionalEvents.list(partyId),
+    );
+  });
+
+  app.post<{ Params: PartyParams }>(
+    "/:partyId/optional-events/launch",
+    (request) => {
+      const { partyId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        optionalEvents.launch(partyId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: OptionalEventParams }>(
+    "/:partyId/optional-events/:eventId/preview",
+    (request) => {
+      const { partyId, eventId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        optionalEvents.preview(partyId, eventId, request.body),
+      );
+    },
+  );
+
+  app.post<{ Params: OptionalEventParams }>(
+    "/:partyId/optional-events/:eventId/settle",
+    (request) => {
+      const { partyId, eventId } = request.params;
+      return asHost(partyId, request.headers.authorization, () =>
+        optionalEvents.settle(partyId, eventId, request.body),
+      );
+    },
+  );
+
+  for (const action of ["cancel", "skip"] as const) {
+    app.post<{ Params: OptionalEventParams }>(
+      `/:partyId/optional-events/:eventId/${action}`,
+      (request) => {
+        const { partyId, eventId } = request.params;
+        return asHost(partyId, request.headers.authorization, () =>
+          optionalEvents.finalizeWithoutAdjustment(
+            partyId,
+            eventId,
+            action === "cancel" ? "cancelled" : "skipped",
+            request.body,
+          ),
+        );
+      },
+    );
+  }
 
   app.post<{ Params: PartyParams }>(
     "/:partyId/market/corrections/preview",

@@ -108,3 +108,100 @@ it("closes its database with the server", async () => {
   await app.close();
   expect(db.isOpen).toBe(false);
 });
+
+it("preserves existing market events and prices when migrating to optional events", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nyarsborsen-db-"));
+  const path = join(directory, "legacy.sqlite");
+  const time = "2026-12-31T18:00:00.000Z";
+
+  try {
+    {
+      const legacy = new DatabaseSync(path, {
+        enableForeignKeyConstraints: true,
+      });
+      for (const migration of migrations) {
+        if (migration.version > 6) break;
+        legacy.exec(migration.sql);
+      }
+      legacy.exec("PRAGMA user_version = 6");
+      legacy
+        .prepare(
+          "INSERT INTO parties (id, join_code, name, state, roster_locked, rules_json, revision, created_at) VALUES (?, ?, ?, 'open', 1, '{}', 1, ?)",
+        )
+        .run("legacy-party", "LEGACY", "Frostbörsen", time);
+      legacy
+        .prepare(
+          "INSERT INTO participants (party_id, id, name, name_key, joined_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run("legacy-party", "p1", "Snöflingan", "snöflingan", time);
+      legacy
+        .prepare(
+          "INSERT INTO companies (party_id, id, owner_id, name, name_key, initial_quote, quote, quote_revision) VALUES (?, ?, ?, ?, ?, 10000, 12000, 1)",
+        )
+        .run("legacy-party", "c1", "p1", "Flinga AB", "flinga ab");
+      legacy
+        .prepare(
+          "INSERT INTO price_points (party_id, company_id, revision, quote, created_at) VALUES (?, ?, 0, 10000, ?)",
+        )
+        .run("legacy-party", "c1", time);
+      legacy
+        .prepare(
+          "INSERT INTO market_events (party_id, id, revision, kind, reason, idempotency_key, created_at) VALUES (?, ?, 1, 'correction', ?, ?, ?)",
+        )
+        .run(
+          "legacy-party",
+          "event-1",
+          "Äldre rättelse",
+          "legacy-correction",
+          time,
+        );
+      legacy
+        .prepare(
+          "INSERT INTO price_points (party_id, company_id, revision, event_id, before_quote, quote, created_at) VALUES (?, ?, 1, ?, 10000, 12000, ?)",
+        )
+        .run("legacy-party", "c1", "event-1", time);
+      legacy.close();
+    }
+
+    {
+      using db = openDatabase(path);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(
+        migrations.length,
+      );
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(db.prepare("PRAGMA integrity_check").get()?.integrity_check).toBe(
+        "ok",
+      );
+      expect(
+        db
+          .prepare(
+            "SELECT kind, reason, request_json AS requestJson FROM market_events WHERE party_id = ? AND id = ?",
+          )
+          .get("legacy-party", "event-1"),
+      ).toEqual({
+        kind: "correction",
+        reason: "Äldre rättelse",
+        requestJson: null,
+      });
+      expect(
+        db
+          .prepare(
+            "SELECT quote FROM price_points WHERE party_id = ? AND company_id = ? AND revision = 1",
+          )
+          .get("legacy-party", "c1")?.quote,
+      ).toBe(12000);
+      const triggerNames = db
+        .prepare(
+          "SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'market_events' ORDER BY name",
+        )
+        .all()
+        .map(({ name }) => name);
+      expect(triggerNames).toEqual([
+        "market_events_immutable",
+        "market_events_preserved",
+      ]);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

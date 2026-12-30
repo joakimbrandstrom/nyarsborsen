@@ -9,6 +9,7 @@ import type {
 } from "@nyarsborsen/shared/live";
 import { useEffect, useRef, useState } from "react";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
+import { PublicOptionalEvents } from "./optional-event-board.js";
 import { partyParamFrom } from "./party-param.js";
 import {
   companyAwardWinners,
@@ -448,6 +449,11 @@ function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
         tradeTotals={snapshot.tradeTotals}
       />
       <div className="tv-exchange-side">
+        <PublicOptionalEvents
+          events={snapshot.optionalEvents}
+          companies={party.companies}
+          className="tv-optional-events"
+        />
         <StandingsBoard standings={standings} />
         {movers.length > 0 && (
           <section className="tv-panel tv-movers">

@@ -1,5 +1,7 @@
 import {
   MARKET_IMPACT_KEYS,
+  OPTIONAL_EVENT_TEMPLATES,
+  OPTIONAL_EVENT_TYPES,
   type ActivityDifficulty,
   type MarketImpact,
   type MarketRules,
@@ -22,6 +24,7 @@ import {
   rankingLabels,
 } from "./activity-results.js";
 import { correctionPresetOptions } from "./correction-presets.js";
+import { HostOptionalEvents } from "./host-optional-events.js";
 import "./host-controls.css";
 
 type HostRequest = <Result>(path: string, payload: unknown) => Promise<Result>;
@@ -336,6 +339,12 @@ function RuleControl({
       minImpactBps: minor("minImpactBps"),
       maxImpactBps: minor("maxImpactBps"),
       lastPlacePenalty: form.has("lastPlacePenalty"),
+      optionalEvents: {
+        insider: form.has("optionalEvent:insider"),
+        press_conference: form.has("optionalEvent:press_conference"),
+        duel: form.has("optionalEvent:duel"),
+        alliance: form.has("optionalEvent:alliance"),
+      },
     };
     void run(async () => {
       await request("market/rules", input);
@@ -365,6 +374,17 @@ function RuleControl({
               </li>
             ))}
           </ul>
+          <p>
+            Valfria evenemang:{" "}
+            {OPTIONAL_EVENT_TYPES.filter((type) => rules.optionalEvents[type])
+              .length > 0
+              ? OPTIONAL_EVENT_TYPES.filter(
+                  (type) => rules.optionalEvents[type],
+                )
+                  .map((type) => OPTIONAL_EVENT_TEMPLATES[type].label)
+                  .join(", ")
+              : "avstängda"}
+          </p>
         </div>
       ) : (
         <form
@@ -457,6 +477,19 @@ function RuleControl({
               />{" "}
               Använd sistaplatsavdrag
             </label>
+          </fieldset>
+          <fieldset>
+            <legend>Valfria evenemang (avstängda som standard)</legend>
+            {OPTIONAL_EVENT_TYPES.map((type) => (
+              <label key={type} className="host-check">
+                <input
+                  name={`optionalEvent:${type}`}
+                  type="checkbox"
+                  defaultChecked={rules.optionalEvents[type]}
+                />{" "}
+                {OPTIONAL_EVENT_TEMPLATES[type].label}
+              </label>
+            ))}
           </fieldset>
           <button type="submit" disabled={!enabled || busy}>
             Spara börsregler
@@ -927,6 +960,7 @@ export function HostControls(props: HostControlProps) {
       <StatusControl {...props} />
       <ClosingControl {...props} />
       <ActivityControl {...props} />
+      <HostOptionalEvents {...props} />
       {party.state === "halted" && <CorrectionControl {...props} />}
       <RuleControl {...props} />
       {news.length > 0 && (

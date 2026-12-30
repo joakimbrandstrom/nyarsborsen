@@ -13,6 +13,7 @@ import type { createLobby } from "../lobby/service.js";
 import { requireRoleSession } from "../lobby/session.js";
 import { createClosingService } from "../market/closing.js";
 import { listGames, type GameRecord } from "../market/games.js";
+import { createOptionalEventReader } from "../market/optional-events.js";
 import { createMissionReader } from "../missions/read.js";
 import { getPortfolio } from "../trading/service.js";
 import { createStandingsReader } from "../trading/standings.js";
@@ -20,10 +21,14 @@ import { createStandingsReader } from "../trading/standings.js";
 const newsLimit = 50;
 const historyLimit = 60;
 
-type NewsRow = Omit<MarketNews, "changes" | "winnerCompanyIds"> & {
+type NewsRow = Omit<
+  MarketNews,
+  "changes" | "winnerCompanyIds" | "optionalEventId"
+> & {
   companyId: string | null;
   beforeQuote: number | null;
   quote: number | null;
+  optionalEventId: string | null;
 };
 
 type WinnerRow = { eventId: string; companyId: string };
@@ -36,16 +41,18 @@ export function createSnapshotReader(
   lobby: ReturnType<typeof createLobby>,
 ) {
   const missionReader = createMissionReader(db);
+  const optionalEventReader = createOptionalEventReader(db);
   const closing = createClosingService(db);
   const readStandings = createStandingsReader(db);
   const newsRows = db.prepare(`
     SELECT event.id, event.revision, event.kind,
       CASE WHEN event.kind = 'mission' THEN 'Ett hemligt uppdrag påverkade kursen.'
         ELSE event.reason END AS reason,
-      event.created_at AS createdAt, point.company_id AS companyId,
+      event.created_at AS createdAt, event.optional_event_id AS optionalEventId,
+      point.company_id AS companyId,
       point.before_quote AS beforeQuote, point.quote
     FROM (
-      SELECT party_id, id, revision, kind, reason, created_at
+      SELECT party_id, id, revision, kind, reason, created_at, optional_event_id
       FROM market_events WHERE party_id = ?
       ORDER BY revision DESC LIMIT ?
     ) AS event
@@ -94,6 +101,7 @@ export function createSnapshotReader(
         kind,
         reason,
         createdAt,
+        optionalEventId,
         companyId,
         beforeQuote,
         quote,
@@ -104,6 +112,7 @@ export function createSnapshotReader(
         kind,
         reason,
         createdAt,
+        ...(optionalEventId === null ? {} : { optionalEventId }),
         changes: [],
       };
       if (companyId !== null && beforeQuote !== null && quote !== null) {
@@ -124,7 +133,13 @@ export function createSnapshotReader(
         item.winnerCompanyIds = winners.get(item.id) ?? [];
       }
     }
-    return [...news.values()];
+
+    for (const item of optionalEventReader.news(partyId)) {
+      if (!news.has(item.id)) news.set(item.id, item);
+    }
+    return [...news.values()]
+      .sort((left, right) => right.revision - left.revision)
+      .slice(0, newsLimit);
   }
 
   function readHistory(party: PublicParty): MarketHistory[] {
@@ -176,6 +191,7 @@ export function createSnapshotReader(
       announcedGames: finalResults
         ? []
         : games.filter(({ state }) => state === "announced"),
+      optionalEvents: optionalEventReader.public(party.id),
       revealedMissions: missionReader.revealed(party.id),
       finalResults,
     };
@@ -203,6 +219,10 @@ export function createSnapshotReader(
         ...project(party, scoped, listGames(db, partyId)),
         player,
         ...missionReader.player(partyId, session.participantId),
+        insiderTips: optionalEventReader.insiderTips(
+          partyId,
+          session.participantId,
+        ),
         portfolio: getPortfolio(db, partyId, session.participantId),
       };
     },
@@ -220,6 +240,7 @@ export function createSnapshotReader(
         participants,
         games,
         missions: missionReader.host(partyId),
+        optionalEvents: optionalEventReader.host(partyId),
       };
     },
   };
