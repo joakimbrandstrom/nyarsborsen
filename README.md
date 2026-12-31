@@ -535,6 +535,14 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+The automated suite includes
+`apps/web/e2e/ten-participant-rehearsal.spec.ts`, which runs host, TV and ten
+fictional player browser sessions through onboarding, trading, halts, ranked
+results, missions, restart recovery and new-game isolation, and writes final
+TV screenshots under `test-results/`. It is an automated simulation only;
+complete the manual LAN/device checklist and record actual device results in
+the runbook before claiming release readiness.
+
 For a manual rehearsal, start the app against a disposable database and seed a
 fictional lobby. The original seed creates a new party and three sample players;
 do not run either seed against a live party database. Set a strong local
@@ -559,6 +567,11 @@ DEMO_SEED_CONFIRM=I_UNDERSTAND \
 NYARSBORSEN_URL=http://127.0.0.1:3000 \
 node scripts/seed-demo-ten.mjs
 ```
+
+Use the host, TV and player links printed by the script (or the TV QR/code) on
+a disposable rehearsal database. The ten-person seed is for manual rehearsal
+and leaves the upcoming activity announced; it does not replace the manual
+LAN/device checklist or verify a physical TV and phones.
 
 The seed scripts send `HOST_SECRET` to `NYARSBORSEN_URL`. Plain HTTP is
 allowed only for loopback addresses. For a remote HTTPS server, set
