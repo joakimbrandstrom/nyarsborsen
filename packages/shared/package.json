@@ -12,8 +12,7 @@
     "./dividends": "./dist/dividends.js",
     "./optional-events": "./dist/optional-events.js",
     "./shareholder-meetings": "./dist/shareholder-meetings.js",
-    "./reporter": "./dist/reporter.js",
-    "./market-index": "./dist/market-index.js"
+    "./reporter": "./dist/reporter.js"
   },
   "scripts": {
     "build": "tsc -b",
