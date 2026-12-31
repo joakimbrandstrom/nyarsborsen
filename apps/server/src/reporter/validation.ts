@@ -346,6 +346,12 @@ export function collectAllowedNumbers(
   addDisplayValue(promptSummary.aggregateTrading.totalBought, allowed);
   addDisplayValue(promptSummary.aggregateTrading.totalSold, allowed);
   addDisplayValue(promptSummary.aggregateTrading.companiesWithTrades, allowed);
+  if (promptSummary.marketIndex) {
+    addDisplayValue(promptSummary.marketIndex.name, allowed);
+    addDisplayValue(promptSummary.marketIndex.value, allowed);
+    addDisplayValue(promptSummary.marketIndex.changePercent, allowed);
+    addDisplayValue(promptSummary.marketIndex.memberCount, allowed);
+  }
   return allowed;
 }
 

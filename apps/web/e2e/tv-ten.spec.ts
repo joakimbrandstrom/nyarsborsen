@@ -124,6 +124,8 @@ async function expectTenRowLayout(page: Page, height: number) {
     ].map((canvas) => canvas.getAttribute("aria-label") ?? "");
     const header = document.querySelector<HTMLElement>(".tv-header");
     const ticker = document.querySelector<HTMLElement>(".tv-news.tv-ticker");
+    const index = document.querySelector<HTMLElement>(".tv-index");
+    const indexBox = index?.getBoundingClientRect();
     return {
       viewport,
       docScrollWidth: doc.scrollWidth,
@@ -140,6 +142,17 @@ async function expectTenRowLayout(page: Page, height: number) {
       tickerTop: ticker?.getBoundingClientRect().top ?? 0,
       tickerBottom: ticker?.getBoundingClientRect().bottom ?? Infinity,
       headerText: header?.textContent ?? "",
+      indexBox: indexBox
+        ? {
+            top: indexBox.top,
+            bottom: indexBox.bottom,
+            left: indexBox.left,
+            right: indexBox.right,
+            width: indexBox.width,
+            height: indexBox.height,
+            text: index?.textContent?.trim() ?? "",
+          }
+        : null,
     };
   });
 
@@ -182,6 +195,18 @@ async function expectTenRowLayout(page: Page, height: number) {
   expect(metrics.standingsBottom).toBeLessThanOrEqual(metrics.tickerTop + 0.5);
   expect(metrics.headerBottom).toBeLessThanOrEqual(metrics.tickerTop);
   expect(metrics.headerText).toContain("Direktansluten");
+  expect(metrics.headerText).toContain("NYÅRS10");
+  expect(metrics.indexBox).not.toBeNull();
+  expect(metrics.indexBox!.text).toContain("NYÅRS10");
+  expect(metrics.indexBox!.width).toBeGreaterThan(0);
+  expect(metrics.indexBox!.height).toBeGreaterThan(0);
+  expect(metrics.indexBox!.left).toBeGreaterThanOrEqual(0);
+  expect(metrics.indexBox!.right).toBeLessThanOrEqual(
+    metrics.viewport.width + 0.5,
+  );
+  expect(metrics.indexBox!.bottom).toBeLessThanOrEqual(
+    metrics.headerBottom + 0.5,
+  );
   for (const company of metrics.companyNames) {
     expect(company.height).toBeGreaterThan(0);
     expect(company.right).toBeLessThanOrEqual(metrics.viewport.width + 0.5);
@@ -285,6 +310,10 @@ test("ten-participant TV shows every row and ranking at 1920x1080 and 1366x768 a
     await expect(tvPage.locator(".tv-standings .tv-rank-movement")).toHaveCount(
       10,
     );
+    await expect(tvPage.locator(".tv-index-name")).toHaveText("NYÅRS10");
+    await expect(tvPage.locator(".tv-index-value")).toHaveText(/^\d+,\d{2}$/);
+    await expect(tvPage.locator(".tv-index .tv-move")).toContainText("%");
+    await expect(tvPage.locator(".tv-index-trend")).toBeVisible();
 
     await expectTenRowLayout(tvPage, 1080);
     await tvPage.screenshot({
@@ -354,6 +383,16 @@ test("ten-participant TV shows every row and ranking at 1920x1080 and 1366x768 a
         /(\d+) registrerade kurser/.exec(chartBefore ?? "")?.[1] ?? NaN,
       );
       expect(Number.isFinite(countBefore)).toBe(true);
+      const indexValueBefore = await tvPage
+        .locator(".tv-index-value")
+        .innerText();
+      const indexTrendBefore = await tvPage
+        .locator(".tv-index-trend")
+        .getAttribute("aria-label");
+      const indexPointsBefore = Number(
+        /(\d+) registrerade punkter/.exec(indexTrendBefore ?? "")?.[1] ?? NaN,
+      );
+      expect(Number.isFinite(indexPointsBefore)).toBe(true);
 
       const game = await api<{ id: string }>(`/api/parties/${partyId}/games`, {
         token: seededHostToken,
@@ -402,6 +441,13 @@ test("ten-participant TV shows every row and ranking at 1920x1080 and 1366x768 a
       await expect(row.locator(".tv-history-chart")).toHaveAttribute(
         "aria-label",
         new RegExp(`${countBefore + 1} registrerade kurser`),
+      );
+      await expect(tvPage.locator(".tv-index-value")).not.toHaveText(
+        indexValueBefore,
+      );
+      await expect(tvPage.locator(".tv-index-trend")).toHaveAttribute(
+        "aria-label",
+        new RegExp(`${indexPointsBefore + 1} registrerade punkter`),
       );
       await expectTenRowLayout(tvPage, 768);
 

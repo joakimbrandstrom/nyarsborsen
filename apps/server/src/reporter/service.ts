@@ -152,6 +152,7 @@ function sourceIdsForSelection(
   const wanted = [
     ...(eventId ? [eventId] : []),
     "market:quotes",
+    ...(summary.marketIndex ? ["market:index"] : []),
     ...(includeLeader && summary.marketLeader ? ["market:leader"] : []),
     ...(includeTrades ? ["trades:aggregate"] : []),
   ];

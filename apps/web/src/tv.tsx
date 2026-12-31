@@ -1,3 +1,4 @@
+import type { MarketIndex } from "@nyarsborsen/shared";
 import type { PublicParty } from "@nyarsborsen/shared/lobby";
 import type {
   FinalResults,
@@ -40,11 +41,15 @@ import {
   compactTickerText,
   companyAwardWinners,
   companyCeoName,
+  formatIndexValue,
   formatNewsTime,
   formatReturnBps,
+  indexChangeLabel,
+  indexTrendGeometry,
   investorAwardNames,
   historyGeometry,
   historyScale,
+  marketIndexDirection,
   marketMovers,
   moveDirection,
   priceMove,
@@ -344,16 +349,74 @@ function activeActivityName(party?: PublicParty): string | undefined {
     : undefined;
 }
 
+const indexTrendWidth = 84;
+const indexTrendHeight = 26;
+
+function MarketIndexBadge({ index }: Readonly<{ index?: MarketIndex | null }>) {
+  if (!index) return null;
+  const direction = marketIndexDirection(index.changePercent);
+  const value = formatIndexValue(index.value);
+  const change = indexChangeLabel(index.changePercent);
+  const geometry = indexTrendGeometry(
+    index.points,
+    indexTrendWidth,
+    indexTrendHeight,
+  );
+  const path = geometry.path
+    .map(
+      ([x, y], position) =>
+        `${position === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`,
+    )
+    .join(" ");
+  return (
+    <div
+      className="tv-index"
+      data-direction={direction}
+      role="group"
+      aria-label={`Marknadsindex ${index.name}`}
+    >
+      <span className="tv-index-name">{index.name}</span>
+      <strong className="tv-index-value">{value}</strong>
+      <span className="tv-move" data-direction={direction}>
+        {change}
+      </span>
+      {path && (
+        <svg
+          className="tv-index-trend"
+          viewBox={`0 0 ${indexTrendWidth} ${indexTrendHeight}`}
+          role="img"
+          aria-label={`Trend för ${index.name}: ${
+            index.points.length === 1
+              ? "1 registrerad punkt"
+              : `${index.points.length} registrerade punkter`
+          }`}
+        >
+          <line
+            className="tv-index-trend-baseline"
+            x1="3"
+            x2={indexTrendWidth - 3}
+            y1={geometry.baselineY}
+            y2={geometry.baselineY}
+          />
+          <path d={path} />
+        </svg>
+      )}
+    </div>
+  );
+}
+
 function BoardHeader({
   party,
   partyId,
   phase,
+  marketIndex,
   activityOverview = false,
   onShowActivity,
 }: {
   party?: PublicParty;
   partyId?: string;
   phase?: LivePhase;
+  marketIndex?: MarketIndex | null;
   activityOverview?: boolean;
   onShowActivity?: () => void;
 }) {
@@ -376,6 +439,7 @@ function BoardHeader({
         {party && <p className="tv-game-code">Spelkod {party.joinCode}</p>}
       </div>
       <div className="tv-header-actions">
+        <MarketIndexBadge index={marketIndex} />
         {activityOverview && onShowActivity && (
           <button
             type="button"
@@ -1533,6 +1597,7 @@ export function TvDashboard() {
           party={party}
           partyId={partyId ?? undefined}
           phase={partyId ? phase : undefined}
+          marketIndex={snapshot?.marketIndex}
           activityOverview={showActivityOverview}
           onShowActivity={() => setActivityOverview(false)}
         />

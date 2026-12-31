@@ -957,4 +957,96 @@ export const migrations = [
       END;
     `,
   },
+  {
+    version: 16,
+    sql: `
+      CREATE TABLE market_index_openings (
+        party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+        opened_revision INTEGER NOT NULL
+          CHECK (opened_revision BETWEEN 0 AND 9007199254740991),
+        opened_at TEXT NOT NULL
+      ) STRICT;
+
+      CREATE TABLE market_index_members (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        company_id TEXT NOT NULL,
+        initial_quote INTEGER NOT NULL
+          CHECK (initial_quote BETWEEN 1 AND 9007199254740991),
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        added_at TEXT NOT NULL,
+        PRIMARY KEY (party_id, company_id),
+        UNIQUE (party_id, ordinal),
+        FOREIGN KEY (party_id, company_id)
+          REFERENCES companies(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      INSERT INTO market_index_members (
+        party_id, company_id, initial_quote, ordinal, added_at
+      )
+      SELECT c.party_id, c.id, c.initial_quote,
+        ROW_NUMBER() OVER (
+          PARTITION BY c.party_id ORDER BY c.name_key, c.id
+        ) - 1,
+        p.created_at
+      FROM companies AS c
+      JOIN parties AS p ON p.id = c.party_id
+      WHERE p.state != 'lobby';
+
+      INSERT INTO market_index_openings (
+        party_id, opened_revision, opened_at
+      )
+      SELECT p.id,
+        COALESCE((
+          SELECT MIN(event.revision) FROM market_events AS event
+          WHERE event.party_id = p.id
+            AND event.kind = 'status'
+            AND json_extract(event.request_json, '$.state') = 'open'
+        ), 0),
+        COALESCE((
+          SELECT event.created_at FROM market_events AS event
+          WHERE event.party_id = p.id
+            AND event.kind = 'status'
+            AND json_extract(event.request_json, '$.state') = 'open'
+          ORDER BY event.revision
+          LIMIT 1
+        ), p.created_at)
+      FROM parties AS p
+      WHERE p.state != 'lobby';
+
+      CREATE TRIGGER market_index_openings_immutable
+      BEFORE UPDATE ON market_index_openings
+      BEGIN
+        SELECT RAISE(ABORT, 'market index opening is immutable');
+      END;
+
+      CREATE TRIGGER market_index_openings_preserved
+      BEFORE DELETE ON market_index_openings
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'market index opening is preserved');
+      END;
+
+      CREATE TRIGGER market_index_members_frozen
+      BEFORE INSERT ON market_index_members
+      WHEN EXISTS (
+        SELECT 1 FROM market_index_openings WHERE party_id = NEW.party_id
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'market index membership is frozen');
+      END;
+
+      CREATE TRIGGER market_index_members_immutable
+      BEFORE UPDATE ON market_index_members
+      BEGIN
+        SELECT RAISE(ABORT, 'market index membership is immutable');
+      END;
+
+      CREATE TRIGGER market_index_members_preserved
+      BEFORE DELETE ON market_index_members
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'market index membership is preserved');
+      END;
+    `,
+  },
 ] as const;

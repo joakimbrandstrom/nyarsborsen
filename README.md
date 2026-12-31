@@ -139,6 +139,21 @@ stacks with a rank impact, and existing parties without rank-specific rules
 keep them neutral at 0% unless configured or entered as a custom percentage.
 Historical results and already-locked rules are not changed.
 
+## NYÅRS10 market index
+
+The TV header includes a compact fictional **NYÅRS10** equal-weight index with
+its rounded value, signed percentage change and committed trend. It starts at
+100 when the market opens over the locked company roster (also with fewer than
+ten companies), uses each company's official quote divided by its own initial
+quote, and records a historical point only for actual committed quote events
+grouped by settlement/revision. Trading, previews and non-price events never
+move the index. Halting keeps the latest value, closing freezes the final value
+across server restart, and starting a new game creates a fresh isolated index.
+The index is a read-only public snapshot fact (also available to the optional
+reporter) and never affects quotes, dividends, trading, portfolio valuations or
+awards. Empty lobby state omits the badge, and the last snapshot stays visible
+while a disconnected TV reconnects.
+
 ## TV activity and result presentation
 
 The TV derives its content mode from the committed public snapshot: lobby,

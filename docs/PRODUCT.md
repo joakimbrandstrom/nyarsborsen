@@ -28,7 +28,9 @@ confirmation; the host retains the party-switch control.
 
 The TV presents the evening's phase from authoritative party and activity
 state. Between activities it shows the normal ten-company trading board,
-standings and news. When an activity starts and trading halts, it switches to a
+standings and news. A compact TV header shows the fictional equal-weight
+NYÅRS10 market index with its value, signed percentage change and committed
+trend. When an activity starts and trading halts, it switches to a
 prominent Swedish activity presentation with the activity name, the reason for
 the halt and essential market status; the TV can temporarily show the market
 overview without changing game state. After results are committed, the TV
@@ -95,6 +97,16 @@ or ending the game keeps the final award ceremony intact.
   minor currency units, round half-up to the nearest minor unit. Default
   positive price floor is 1.00 virtual SEK. Event bounds and rules are
   configurable, validated, and visible to players before opening.
+- NYÅRS10 is a fictional informational equal-weight index over the registered
+  listed companies frozen at market opening. It is the arithmetic mean of each
+  company's official quote divided by its own initial quote, multiplied by
+  100, so it starts at 100 when the market opens and still works with fewer
+  than ten companies. Its history contains only the opening point and actual
+  committed quote events, grouped by committed settlement/revision; it never
+  shows preview or partial settlement movement. It is a read-only public fact
+  available to the optional reporter and never influences quotes, dividends,
+  trading, portfolio valuations or awards. Halted and closed games keep the
+  latest frozen value, and a new game starts a fresh index.
 - Only a host-approved result affects prices. Every change has an immutable
   audit record with timestamp, company, previous/new quote and reason. Trading
   history is never silently rewritten. Corrections are visible, confirmed,
@@ -323,7 +335,8 @@ and reconnect derive identical values from the committed snapshot.
 Original premium Swedish exchange / New Year gala styling: dark navy and
 charcoal, cream typography, a subtle metallic accent, red/green gains/losses
 supported by signs and accessible text. Large readable TV dashboard with
-ticker, market open/closed state, QR/lobby, dramatic but brief news animation,
+ticker, market open/closed state, compact NYÅRS10 index value with signed
+change and trend, QR/lobby, dramatic but brief news animation,
 price charts, standings and final ceremony. The main TV dashboard fits all ten
 companies and all ten investor standings simultaneously at 1920×1080 and
 1366×768 without horizontal scrolling, clipping, overlap or vertical scrolling

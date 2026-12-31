@@ -52,6 +52,34 @@ new event and can reference a prior committed event. Preview computes the same
 changes without writing and confirmation can require its revision. Game and
 mission workflows can settle their results and prices in one transaction.
 
+## NYÅRS10 market index
+
+Schema migration 16 adds `market_index_openings` and `market_index_members`.
+When a lobby party first opens the market, the server snapshots the locked
+roster's company IDs, frozen initial quotes and opening revision/timestamp in
+the same writer transaction as the status event. Membership rows are immutable
+and cannot be added after the opening snapshot; existing parties opened before
+this migration are backfilled from their current company roster and earliest
+committed opening status. Each party and each new game has its own index rows.
+
+The index is derived on read for every public, player and host snapshot and
+exposed as the read-only `marketIndex` field (or `null` in the lobby/empty
+state). It is the equal-weight arithmetic mean of each frozen member's
+`officialQuote / initialQuote` multiplied by 100. `calculateMarketIndexScore`
+uses exact `BigInt` rational arithmetic and rounds the level and signed
+percentage change half-up to two decimals. History starts with the opening
+point at 100 and appends one point per committed `market_events` revision that
+has `price_points`, applying all changes in that event atomically before
+computing the value. Previews, trades, activity/status/dividend/meeting events
+without quote points and repeated idempotent settlements never append points;
+closing freezes the last committed value across restart, and a restarted game
+starts at 100 with no inherited membership. The TV header shows the index value,
+signed change and a compact step-style trend on the committed timestamp axis,
+and reacts to the existing public snapshot stream. The optional reporter reads
+the public index fact from the snapshot and exposes it in its bounded prompt
+summary with the `market:index` source ID and numeric grounding; the index has
+no write path into quotes, dividends, trading, portfolios or awards.
+
 ## Game settlement
 
 Host commands open or halt the market and record a public reason. Activities
