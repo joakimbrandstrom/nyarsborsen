@@ -1,19 +1,24 @@
-import { DEFAULT_MARKET_RULES, validateMarketRules } from "@nyarsborsen/shared";
+import {
+  DEFAULT_MARKET_RULES,
+  validateMarketRules,
+  type LastPlaceChoice,
+} from "@nyarsborsen/shared";
 import { describe, expect, it } from "vitest";
 import {
-  unplaceParticipant,
-  buildGameOutcomes,
   createRankEditorState,
-  describeEditorImpact,
-  hasMissingLastPlaceChoice,
-  moveParticipantRank,
-  parseCustomImpactBps,
-  placeParticipantNext,
-  rankOutcomesForCount,
+  unplaceParticipant,
+  setParticipantOutcome,
   setParticipantCustom,
   setParticipantLastPlace,
   setParticipantLastPlaceChoice,
-  setParticipantOutcome,
+  buildGameOutcomes,
+  hasMissingLastPlaceChoice,
+  parseCustomImpactBps,
+  placeParticipantNext,
+  moveParticipantRank,
+  rankOutcomesForCount,
+  describeEditorImpact,
+  type RankEditorOutcome,
 } from "../src/rank-editor.js";
 
 const companies = [
@@ -27,6 +32,18 @@ const penaltyRules = validateMarketRules({
   ...DEFAULT_MARKET_RULES,
   lastPlacePenalty: true,
 });
+
+function outcomeState(outcome: RankEditorOutcome) {
+  return setParticipantOutcome(createRankEditorState(), "flinga", outcome);
+}
+
+function lastPlaceState(outcome: RankEditorOutcome, choice?: LastPlaceChoice) {
+  let state = outcomeState(outcome);
+  state = setParticipantLastPlace(state, "flinga", true);
+  return choice
+    ? setParticipantLastPlaceChoice(state, "flinga", choice)
+    : state;
+}
 
 describe("ranked activity results editor state", () => {
   it("supports partial rankings, shared positions and explicit unranked participants without inferring last place", () => {
@@ -48,10 +65,7 @@ describe("ranked activity results editor state", () => {
   });
 
   it("moves and removes ranked participants while keeping explicit last-place choices separate", () => {
-    let state = createRankEditorState();
-    state = setParticipantOutcome(state, "flinga", "first");
-    state = setParticipantLastPlace(state, "flinga", true);
-    state = setParticipantLastPlaceChoice(state, "flinga", "penalty");
+    let state = lastPlaceState("first", "penalty");
     expect(hasMissingLastPlaceChoice(companies, state, penaltyRules)).toBe(
       false,
     );
@@ -80,9 +94,7 @@ describe("ranked activity results editor state", () => {
   });
 
   it("requires an explicit last-place impact choice and validates custom percentages", () => {
-    let state = createRankEditorState();
-    state = setParticipantOutcome(state, "flinga", "third");
-    state = setParticipantLastPlace(state, "flinga", true);
+    let state = lastPlaceState("third");
     expect(hasMissingLastPlaceChoice(companies, state, penaltyRules)).toBe(
       true,
     );
@@ -109,10 +121,7 @@ describe("ranked activity results editor state", () => {
   });
 
   it("resets explicit last-place flags and choices when a participant is unplaced", () => {
-    let state = createRankEditorState();
-    state = setParticipantOutcome(state, "flinga", "fourth");
-    state = setParticipantLastPlace(state, "flinga", true);
-    state = setParticipantLastPlaceChoice(state, "flinga", "penalty");
+    let state = lastPlaceState("fourth", "penalty");
     expect(state.lastPlace.flinga).toBe(true);
     expect(state.lastPlaceChoices.flinga).toBe("penalty");
 
@@ -127,8 +136,7 @@ describe("ranked activity results editor state", () => {
   });
 
   it("clamps rank moves to the roster size and describes configured versus scaled impacts inline", () => {
-    let state = createRankEditorState();
-    state = setParticipantOutcome(state, "flinga", "third");
+    let state = outcomeState("third");
     state = moveParticipantRank(state, "flinga", 1, 3);
     expect(state.outcomes.flinga).toBe("third");
     state = moveParticipantRank(state, "flinga", -1, 3);

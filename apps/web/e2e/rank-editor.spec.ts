@@ -1,10 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { HostSnapshot, PublicSnapshot } from "@nyarsborsen/shared/live";
 import {
+  openPage,
   api,
   expectNoHorizontalOverflow,
   getHostSecret,
-  openPage,
   startTestServer,
   stopTestServer,
 } from "./test-server.js";
@@ -17,17 +17,28 @@ test.afterAll(async () => {
   await stopTestServer();
 });
 
-const tenPlayers = [
-  { name: "Snöflingan", companyName: "Flinga AB" },
-  { name: "Norrskenet", companyName: "Polaris AB" },
-  { name: "Gnistret", companyName: "Gnista AB" },
-  { name: "Midvintersolen", companyName: "Isprisma AB" },
-  { name: "Kometen", companyName: "Stjärnfall AB" },
-  { name: "Vintergatan", companyName: "Vinterbana AB" },
-  { name: "Frostvinden", companyName: "Frostvind AB" },
-  { name: "Lyktan", companyName: "Lyktstolpen AB" },
-  { name: "Skymningen", companyName: "Skymningsljus AB" },
-  { name: "Glöden", companyName: "Girland AB" },
+const tenPlayers = Array.from({ length: 10 }, (_, index) => {
+  const number = String(index + 1).padStart(2, "0");
+  return { name: `Deltagare ${number}`, companyName: `Bolag ${number} AB` };
+});
+
+function playerAt(index: number) {
+  const player = tenPlayers[index];
+  if (!player) throw new Error(`Missing player ${index + 1}.`);
+  return player;
+}
+
+const RANK_LABELS = [
+  "Förstaplats",
+  "Andraplats",
+  "Tredjeplats",
+  "Fjärdeplats",
+  "Femteplats",
+  "Sjätteplats",
+  "Sjundeplats",
+  "Åttondeplats",
+  "Niondeplats",
+  "Tiondeplats",
 ] as const;
 
 async function setupParty(
@@ -70,11 +81,28 @@ async function setupParty(
   };
 }
 
-async function openHost(
-  hostPage: import("@playwright/test").Page,
+function placementRegion(hostPage: Page, name: string) {
+  return hostPage.getByRole("region", { name });
+}
+
+async function createStartedGame(
   partyId: string,
-  joinCode: string,
+  hostToken: string,
+  gameName: string,
+  keyPrefix: string,
 ) {
+  const game = await api<{ id: string }>(`/api/parties/${partyId}/games`, {
+    token: hostToken,
+    body: { name: gameName, idempotencyKey: `${keyPrefix}-game` },
+  });
+  await api(`/api/parties/${partyId}/games/${game.id}/start`, {
+    token: hostToken,
+    body: { idempotencyKey: `${keyPrefix}-start` },
+  });
+  return game;
+}
+
+async function openHost(hostPage: Page, partyId: string, joinCode: string) {
   await openPage(hostPage, `/host?party=${encodeURIComponent(partyId)}`);
   await hostPage.getByLabel("Spelkod", { exact: true }).fill(joinCode);
   await hostPage.getByLabel("Värdlösenord").fill(getHostSecret());
@@ -84,10 +112,7 @@ async function openHost(
   ).toBeVisible();
 }
 
-async function openActivity(
-  hostPage: import("@playwright/test").Page,
-  gameName: string,
-) {
+async function openActivity(hostPage: Page, gameName: string) {
   const activity = hostPage.locator("details.host-activity").filter({
     hasText: gameName,
   });
@@ -96,11 +121,21 @@ async function openActivity(
   return activity;
 }
 
-function cardFor(
-  hostPage: import("@playwright/test").Page,
-  companyName: string,
-) {
+function cardFor(hostPage: Page, companyName: string) {
   return hostPage.locator(".rank-card").filter({ hasText: companyName });
+}
+
+async function expectFocusedCardButton(
+  hostPage: Page,
+  companyName: string,
+  label: string,
+) {
+  await expect(
+    cardFor(hostPage, companyName).getByRole("button", {
+      name: label,
+      exact: true,
+    }),
+  ).toBeFocused();
 }
 
 test("mobile host ranks, ties, corrects, and settles ten participants in one preview", async ({
@@ -113,14 +148,7 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
     tenPlayers,
     { lastPlacePenalty: true },
   );
-  const game = await api<{ id: string }>(`/api/parties/${partyId}/games`, {
-    token: hostToken,
-    body: { name: gameName, idempotencyKey: "rank-editor-ten-game" },
-  });
-  await api(`/api/parties/${partyId}/games/${game.id}/start`, {
-    token: hostToken,
-    body: { idempotencyKey: "rank-editor-ten-start" },
-  });
+  await createStartedGame(partyId, hostToken, gameName, "rank-editor-ten");
 
   const hostContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -141,21 +169,11 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
     const activity = await openActivity(hostPage, gameName);
     await expectNoHorizontalOverflow(hostPage);
     await expect(activity.getByLabel("Svårighetsgrad")).toHaveValue("normal");
-    const firstSlot = hostPage.getByRole("region", {
-      name: "Placering 1: Förstaplats",
-    });
-    const secondSlot = hostPage.getByRole("region", {
-      name: "Placering 2: Andraplats",
-    });
-    const thirdSlot = hostPage.getByRole("region", {
-      name: "Placering 3: Tredjeplats",
-    });
-    const fifthSlot = hostPage.getByRole("region", {
-      name: "Placering 5: Femteplats",
-    });
-    const unrankedPool = hostPage.getByRole("region", {
-      name: "Ej placerade deltagare",
-    });
+    const firstSlot = placementRegion(hostPage, "Placering 1: Förstaplats");
+    const secondSlot = placementRegion(hostPage, "Placering 2: Andraplats");
+    const thirdSlot = placementRegion(hostPage, "Placering 3: Tredjeplats");
+    const fifthSlot = placementRegion(hostPage, "Placering 5: Femteplats");
+    const unrankedPool = placementRegion(hostPage, "Ej placerade deltagare");
 
     await expect(firstSlot).toContainText("+20,00 % → +10,00 %");
     await expect(firstSlot).toContainText("Normal (0,5×)");
@@ -170,29 +188,17 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
       await expect(unrankedPool).toContainText("Alla deltagare är placerade.");
       await expect(hostPage.locator(".rank-card")).toHaveCount(10);
       for (const [index, player] of tenPlayers.entries()) {
-        const slot = hostPage.getByRole("region", {
-          name: `Placering ${index + 1}: ${
-            [
-              "Förstaplats",
-              "Andraplats",
-              "Tredjeplats",
-              "Fjärdeplats",
-              "Femteplats",
-              "Sjätteplats",
-              "Sjundeplats",
-              "Åttondeplats",
-              "Niondeplats",
-              "Tiondeplats",
-            ][index]
-          }`,
-        });
+        const slot = placementRegion(
+          hostPage,
+          `Placering ${index + 1}: ${RANK_LABELS[index]}`,
+        );
         await expect(slot).toContainText(player.companyName);
       }
       await expectNoHorizontalOverflow(hostPage);
     });
 
     await test.step("reorder, share a position, correct and remove a placement", async () => {
-      const secondPlayerCard = cardFor(hostPage, tenPlayers[1].companyName);
+      const secondPlayerCard = cardFor(hostPage, playerAt(1).companyName);
       await secondPlayerCard
         .getByRole("button", { name: "Upp", exact: true })
         .tap();
@@ -204,7 +210,7 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
       await expect(firstSlot.locator(".rank-card")).toHaveCount(1);
       await expect(secondSlot.locator(".rank-card")).toHaveCount(1);
 
-      const fifthPlayerCard = cardFor(hostPage, tenPlayers[4].companyName);
+      const fifthPlayerCard = cardFor(hostPage, playerAt(4).companyName);
       await fifthPlayerCard
         .getByRole("button", { name: "Välj", exact: true })
         .tap();
@@ -216,17 +222,17 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
       await expect(thirdSlot.locator(".rank-card")).toHaveCount(1);
       await expect(fifthSlot.locator(".rank-card")).toHaveCount(1);
 
-      await cardFor(hostPage, tenPlayers[5].companyName)
+      await cardFor(hostPage, playerAt(5).companyName)
         .getByRole("button", { name: "Ta bort", exact: true })
         .tap();
-      await expect(unrankedPool).toContainText(tenPlayers[5].companyName);
+      await expect(unrankedPool).toContainText(playerAt(5).companyName);
       await expect(
-        hostPage.getByRole("region", { name: "Placering 6: Sjätteplats" }),
-      ).not.toContainText(tenPlayers[5].companyName);
+        placementRegion(hostPage, "Placering 6: Sjätteplats"),
+      ).not.toContainText(playerAt(5).companyName);
     });
 
     await test.step("apply difficulty, custom exact impact and explicit last place", async () => {
-      await cardFor(hostPage, tenPlayers[1].companyName)
+      await cardFor(hostPage, playerAt(1).companyName)
         .getByRole("button", { name: "Upp", exact: true })
         .tap();
       await expect(firstSlot).toContainText("Delad placering · 2");
@@ -239,19 +245,17 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
         /Egen ändring anges i exakta procent och påverkas inte av svårighetsgraden/,
       );
 
-      const customPlayer = tenPlayers[9];
+      const customPlayer = playerAt(9);
       const customCard = cardFor(hostPage, customPlayer.companyName);
       await customCard.locator("select").first().selectOption("custom");
-      const otherResults = hostPage.getByRole("region", {
-        name: "Övriga resultat",
-      });
+      const otherResults = placementRegion(hostPage, "Övriga resultat");
       await expect(otherResults).toContainText(customPlayer.companyName);
       await customCard.locator('input[type="number"]').fill("12.34");
       await expect(otherResults).toContainText(
         "Egen ändring – exakt procent, påverkas inte av svårighetsgraden",
       );
 
-      const lastPlayer = tenPlayers[3];
+      const lastPlayer = playerAt(3);
       const lastCard = cardFor(hostPage, lastPlayer.companyName);
       await lastCard.getByRole("checkbox").tap();
       const previewButton = activity.getByRole("button", {
@@ -276,8 +280,8 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
       ).toBeVisible();
       await expect(confirm).toContainText("Svårighetsgrad: Lätt (0,25×)");
       await expect(confirm.locator(".host-records > li")).toHaveCount(9);
-      await expect(confirm).toContainText(tenPlayers[0].companyName);
-      await expect(confirm).toContainText(tenPlayers[1].companyName);
+      await expect(confirm).toContainText(playerAt(0).companyName);
+      await expect(confirm).toContainText(playerAt(1).companyName);
       await expect(confirm).toContainText("105,00");
       await expect(confirm).toContainText(
         "Fjärdeplats · Sistaplatsavdrag valt",
@@ -288,7 +292,7 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
         "Egen ändring · Bas +12,34 % · Effekt +12,34 %",
       );
       await expect(confirm).toContainText("112,34");
-      await expect(confirm).not.toContainText(tenPlayers[5].companyName);
+      await expect(confirm).not.toContainText(playerAt(5).companyName);
       await expect(confirm).not.toContainText("Sistaplats · Bas");
       await expectNoHorizontalOverflow(hostPage);
 
@@ -325,7 +329,7 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
         hostPage.getByRole("button", { name: "Ändra resultat" }),
       ).toBeDisabled();
       await expect(
-        cardFor(hostPage, tenPlayers[0].companyName).locator("select").first(),
+        cardFor(hostPage, playerAt(0).companyName).locator("select").first(),
       ).toBeDisabled();
       releaseHostSnapshot();
       await expect(
@@ -373,14 +377,7 @@ test("drag-and-drop and keyboard controls rank, tie and remove participants on a
     "Tangentbordsrepetition",
     players,
   );
-  const game = await api<{ id: string }>(`/api/parties/${partyId}/games`, {
-    token: hostToken,
-    body: { name: gameName, idempotencyKey: "rank-editor-keyboard-game" },
-  });
-  await api(`/api/parties/${partyId}/games/${game.id}/start`, {
-    token: hostToken,
-    body: { idempotencyKey: "rank-editor-keyboard-start" },
-  });
+  await createStartedGame(partyId, hostToken, gameName, "rank-editor-keyboard");
   const hostContext = await browser.newContext({
     viewport: { width: 1366, height: 768 },
   });
@@ -388,15 +385,9 @@ test("drag-and-drop and keyboard controls rank, tie and remove participants on a
   try {
     await openHost(hostPage, partyId, joinCode);
     await openActivity(hostPage, gameName);
-    const firstSlot = hostPage.getByRole("region", {
-      name: "Placering 1: Förstaplats",
-    });
-    const secondSlot = hostPage.getByRole("region", {
-      name: "Placering 2: Andraplats",
-    });
-    const unrankedPool = hostPage.getByRole("region", {
-      name: "Ej placerade deltagare",
-    });
+    const firstSlot = placementRegion(hostPage, "Placering 1: Förstaplats");
+    const secondSlot = placementRegion(hostPage, "Placering 2: Andraplats");
+    const unrankedPool = placementRegion(hostPage, "Ej placerade deltagare");
 
     await test.step("drag cards onto ranked slots, tie them and drag one back", async () => {
       const firstCard = cardFor(hostPage, players[0].companyName);
@@ -471,32 +462,17 @@ test("drag-and-drop and keyboard controls rank, tie and remove participants on a
       await moveDown.focus();
       await hostPage.keyboard.press("Enter");
       await expect(secondSlot.locator(".rank-card")).toHaveCount(2);
-      await expect(
-        cardFor(hostPage, players[1].companyName).getByRole("button", {
-          name: "Ner",
-          exact: true,
-        }),
-      ).toBeFocused();
+      await expectFocusedCardButton(hostPage, players[1].companyName, "Ner");
       await expect(hostPage.locator(".rank-live-region")).toContainText(
         `${players[1].companyName} flyttades till Andraplats (delad placering).`,
       );
 
       await hostPage.keyboard.press("Shift+Tab");
-      await expect(
-        cardFor(hostPage, players[1].companyName).getByRole("button", {
-          name: "Upp",
-          exact: true,
-        }),
-      ).toBeFocused();
+      await expectFocusedCardButton(hostPage, players[1].companyName, "Upp");
       await hostPage.keyboard.press("Enter");
       await expect(firstSlot.locator(".rank-card")).toHaveCount(1);
       await expect(secondSlot.locator(".rank-card")).toHaveCount(1);
-      await expect(
-        cardFor(hostPage, players[1].companyName).getByRole("button", {
-          name: "Ner",
-          exact: true,
-        }),
-      ).toBeFocused();
+      await expectFocusedCardButton(hostPage, players[1].companyName, "Ner");
       await expect(hostPage.locator(".rank-live-region")).toContainText(
         `${players[1].companyName} flyttades till Förstaplats.`,
       );
@@ -519,14 +495,12 @@ test("stale preview blocks confirmation and Ändra resultat restores the editor 
     "Förhandsgranskningsrepetition",
     players,
   );
-  const game = await api<{ id: string }>(`/api/parties/${partyId}/games`, {
-    token: hostToken,
-    body: { name: gameName, idempotencyKey: "rank-editor-stale-game" },
-  });
-  await api(`/api/parties/${partyId}/games/${game.id}/start`, {
-    token: hostToken,
-    body: { idempotencyKey: "rank-editor-stale-start" },
-  });
+  const game = await createStartedGame(
+    partyId,
+    hostToken,
+    gameName,
+    "rank-editor-stale",
+  );
   const hostContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -591,10 +565,10 @@ test("stale preview blocks confirmation and Ändra resultat restores the editor 
       cardFor(hostPage, players[0].companyName).locator("select").first(),
     ).toBeEnabled();
     await expect(
-      hostPage.getByRole("region", { name: "Placering 1: Förstaplats" }),
+      placementRegion(hostPage, "Placering 1: Förstaplats"),
     ).toContainText(players[0].companyName);
     await expect(
-      hostPage.getByRole("region", { name: "Placering 2: Andraplats" }),
+      placementRegion(hostPage, "Placering 2: Andraplats"),
     ).toContainText(players[1].companyName);
 
     await previewButton.click();

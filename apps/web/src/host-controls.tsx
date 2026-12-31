@@ -115,6 +115,32 @@ function useHostCommand() {
   };
 }
 
+function RankButton({
+  id,
+  describedBy,
+  disabled,
+  onClick,
+  children,
+}: Readonly<{
+  id: string;
+  describedBy?: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}>) {
+  return (
+    <button
+      id={id}
+      type="button"
+      aria-describedby={describedBy}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
 function ControlPanel({
   title,
   children,
@@ -1086,54 +1112,50 @@ function GameResults({
       difficulty,
     );
     const removeButton = (
-      <button
+      <RankButton
         id={rankControlId(game.id, company.id, "remove")}
-        type="button"
-        aria-describedby={titleId}
+        describedBy={titleId}
         disabled={editingDisabled}
         onClick={() => unassign(company.id)}
       >
         Ta bort
-      </button>
+      </RankButton>
     );
     let actions: ReactNode;
     if (rank) {
       actions = (
         <>
-          <button
+          <RankButton
             id={rankControlId(game.id, company.id, "up")}
-            type="button"
-            aria-describedby={titleId}
+            describedBy={titleId}
             disabled={editingDisabled || (rankPosition ?? 1) <= 1}
             onClick={() => moveRank(company.id, -1)}
           >
             Upp
-          </button>
-          <button
+          </RankButton>
+          <RankButton
             id={rankControlId(game.id, company.id, "down")}
-            type="button"
-            aria-describedby={titleId}
+            describedBy={titleId}
             disabled={
               editingDisabled || (rankPosition ?? companyCount) >= companyCount
             }
             onClick={() => moveRank(company.id, 1)}
           >
             Ner
-          </button>
+          </RankButton>
           {removeButton}
         </>
       );
     } else if (outcome === "") {
       actions = (
-        <button
+        <RankButton
           id={rankControlId(game.id, company.id, "place")}
-          type="button"
-          aria-describedby={titleId}
+          describedBy={titleId}
           disabled={editingDisabled}
           onClick={() => placeNext(company.id)}
         >
           Placera
-        </button>
+        </RankButton>
       );
     } else {
       actions = removeButton;
