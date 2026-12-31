@@ -538,8 +538,9 @@ npm run test:e2e
 The automated suite includes
 `apps/web/e2e/ten-participant-rehearsal.spec.ts`, which runs host, TV and ten
 fictional player browser sessions through onboarding, trading, halts, ranked
-results, missions, restart recovery and new-game isolation, and writes final
-TV screenshots under `test-results/`. It is an automated simulation only;
+results, missions, portfolio returns and rank movement (#88), the NYÅRS10 index
+and trend (#89), restart recovery and new-game isolation, and writes refreshed
+final TV screenshots under `test-results/`. It is an automated simulation only;
 complete the manual LAN/device checklist and record actual device results in
 the runbook before claiming release readiness.
 

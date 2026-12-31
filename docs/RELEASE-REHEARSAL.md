@@ -63,8 +63,15 @@ keyboard/focus, label, contrast, 44px control and 10-second navigation smoke
 checks, phone layouts at 390px and 320px with ten participants, final awards
 with all ten final standings reachable through the ceremony pager, two server
 restarts, fresh-browser host recovery, TV reconnect status, all ten saved
-player sessions, and starting/joining/isolating a separate new game. It
-captures `test-results/ten-rehearsal-tv-1920x1080.png`,
+player sessions, and starting/joining/isolating a separate new game. It also
+verifies #88 portfolio returns and ranking movement (no indicator before a
+completed-activity baseline, signed text and accessible labels after the
+completed activity, mixed movement after a mission quote change, frozen final
+standings and fresh new-game state, and privacy of holdings/cash/trades) and #89
+NYÅRS10 index/trend (absent in lobby, 100 at opening, changes only after
+committed quote events, frozen through closure/restart/reconnect, fresh for a
+new game, and fitting inside the header at both TV sizes). It captures
+refreshed `test-results/ten-rehearsal-tv-1920x1080.png`,
 `test-results/ten-rehearsal-tv-1366x768.png`,
 `test-results/ten-rehearsal-final-awards-1920x1080.png` and
 `test-results/ten-rehearsal-final-awards-1366x768.png`.
@@ -313,21 +320,21 @@ not satisfy them and are not a claim of live-device validation.
 
 Recorded for this branch on 2026-12-31 (macOS, Node v24.24.0, Playwright
 Chromium headless shell, fresh temporary SQLite databases). Tested code commit:
-`20ea2220c4559902aed2cae394dfdaff184fe289`; documentation-only updates follow
+`9faeed4bbfa4852d680bc3515307482944fa62df`; documentation-only updates follow
 that commit.
 
-| Command                                 | Result                                                      |
-| --------------------------------------- | ----------------------------------------------------------- |
-| `npm ci --ignore-scripts`               | Passed (280 packages; one moderate dev-only advisory noted) |
-| `npm run lint`                          | Passed                                                      |
-| `npm run format:check`                  | Passed                                                      |
-| `npm run typecheck`                     | Passed                                                      |
-| `npm test`                              | Passed (41 files, 294 tests)                                |
-| `npm audit --omit=dev`                  | Passed (0 vulnerabilities)                                  |
-| `npm run build`                         | Passed                                                      |
-| `npm run test:e2e`                      | Passed (21 tests, 1.6m)                                     |
-| Targeted ten-participant Playwright run | Passed (1 test, 21.7s)                                      |
-| `node scripts/compose-smoke.mjs`        | Not run (Docker/container work out of scope; pending CI)    |
+| Command                                 | Result                                                    |
+| --------------------------------------- | --------------------------------------------------------- |
+| `npm ci --ignore-scripts`               | Passed (dependencies installed)                           |
+| `npm run lint`                          | Passed                                                    |
+| `npm run format:check`                  | Passed                                                    |
+| `npm run typecheck`                     | Passed                                                    |
+| `npm test`                              | Passed (45 files, 313 tests)                              |
+| `npm audit --omit=dev`                  | Passed (0 vulnerabilities)                                |
+| `npm run build`                         | Passed                                                    |
+| `npm run test:e2e`                      | Passed (23 tests, 1.8m)                                   |
+| Targeted ten-participant Playwright run | Passed (1 test, 22.3s)                                    |
+| `node scripts/compose-smoke.mjs`        | Not run locally (Docker work out of scope; PR CI runs it) |
 
 Performed checks:
 
@@ -345,6 +352,21 @@ Performed checks:
 - Private mission approval was verified against the TV and all other nine
   player views (no text leak), then refreshed for the owning player and host,
   with portfolio value, quote and news updates verified.
+- Portfolio returns and ranking movement (#88) were verified against public
+  snapshot values and exact starting-cash arithmetic. Before the completed
+  activity baseline existed, rows showed no movement indicator; closing the
+  settled activity created the baseline (all ten flat), a mission quote change
+  produced mixed up/down/flat movements with signed text and Swedish
+  accessible labels, and final standings stayed frozen and identical through
+  pager, reload, server restart, reconnect and new-game isolation. Public
+  snapshots contained no holdings, cash breakdowns, quantities or trades.
+- NYÅRS10 index/trend (#89) was verified end to end: absent in the lobby, 100.00
+  at opening with 1 point and 10 frozen members, unchanged by trades, manual
+  halt, activity start and preview, 105.90 (+5.90, 2 points) after the committed
+  ranked settlement, 107.55 (+7.55, 3 points) after the mission quote change,
+  frozen through closure/reload/reconnect/restart, and fresh at 100.00 with 1
+  member and no movement baseline in the new game. The index box stayed inside
+  the header and fit without overflow at 1920×1080 and 1366×768.
 - TV screenshots captured at 1920×1080 and 1366×768:
   `test-results/ten-rehearsal-tv-1920x1080.png`,
   `test-results/ten-rehearsal-tv-1366x768.png`,
@@ -365,14 +387,10 @@ Performed checks:
 
 Remaining issues and follow-ups:
 
-- Issues #88 (portfolio returns and rank movement indicators) and #89 (NYÅRS10
-  index and trend) are not implemented on base `65023b9` / the tested commit.
-  When they land, extend `ten-participant-rehearsal.spec.ts` to assert their
-  public values, labels, signed alternatives and fit in the ten-row/ten-standing
-  board at 1920×1080 and 1366×768, including initial/no-baseline state, ties,
-  settlement, final freeze, reconnect and fresh new-game state, then refresh the
-  screenshots and this record. The existing layout assertions already reject
-  header/standings/page overflow.
+- #88 and #89 are now integrated on this branch and covered by the automated
+  ten-participant rehearsal (initial/no-baseline state, settlement/quote
+  changes, ties/flat/up/down indicators, final freeze, reload/reconnect/restart
+  and fresh new-game state); no known #88/#89 issues remain from this run.
 - The manual LAN/device checklist, actual TV/phone rehearsal, backup/restore
   copy test and Docker Compose smoke have not been performed in this automated
   session. Browser coverage is Chromium headless simulation only and is not a
