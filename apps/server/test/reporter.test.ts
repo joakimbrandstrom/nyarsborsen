@@ -118,6 +118,19 @@ function sampleSummary(): ReporterSummary {
   return buildReporterSummary(snapshot);
 }
 
+function completionFetch(
+  calls: { url: string; init?: RequestInit }[],
+  content = '{"ok":true}',
+) {
+  return (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+}
+
 function eventSelection(summary: ReporterSummary): ReporterSelection {
   const event = summary.recentEvents[0] ?? null;
   return {
@@ -628,18 +641,7 @@ describe("reporter output validation and deterministic fallback", () => {
 
   it("calls a local OpenAI-compatible endpoint with bounded secret handling", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
-    const fetchImpl = (async (
-      url: string | URL | Request,
-      init?: RequestInit,
-    ) => {
-      calls.push({ url: String(url), init });
-      return new Response(
-        JSON.stringify({
-          choices: [{ message: { content: '{"ok":true}' } }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }) as typeof fetch;
+    const fetchImpl = completionFetch(calls);
     const client = createOpenAiCompatibleClient(
       {
         baseUrl: "http://127.0.0.1:11434/v1",
@@ -739,18 +741,7 @@ describe("reporter output validation and deterministic fallback", () => {
 
   it("adapts Chat Completions parameters for GPT-6 Luna and keeps local provider payloads unchanged", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
-    const fetchImpl = (async (
-      url: string | URL | Request,
-      init?: RequestInit,
-    ) => {
-      calls.push({ url: String(url), init });
-      return new Response(
-        JSON.stringify({
-          choices: [{ message: { content: '{"ok":true}' } }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }) as typeof fetch;
+    const fetchImpl = completionFetch(calls);
     const messages = [
       { role: "system", content: "system" },
       { role: "user", content: "user" },
@@ -1142,27 +1133,17 @@ describe("reporter API, authorization and fallback behavior", () => {
         completeTimeoutMs: 20,
         complete: () => new Promise<string>(() => {}),
       },
-      {
+      ...[
+        "Reporter model returned HTTP 401",
+        "Reporter model returned HTTP 403",
+        "Reporter model returned HTTP 429",
+      ].map((message) => ({
         autoStart: false,
         tickIntervalMs: 0,
         complete: async () => {
-          throw new Error("Reporter model returned HTTP 401");
+          throw new Error(message);
         },
-      },
-      {
-        autoStart: false,
-        tickIntervalMs: 0,
-        complete: async () => {
-          throw new Error("Reporter model returned HTTP 403");
-        },
-      },
-      {
-        autoStart: false,
-        tickIntervalMs: 0,
-        complete: async () => {
-          throw new Error("Reporter model returned HTTP 429");
-        },
-      },
+      })),
       {
         autoStart: false,
         tickIntervalMs: 0,
