@@ -746,6 +746,40 @@ async function expectIndexState(
   return index!;
 }
 
+const openTenIndexState = {
+  value: "100,00",
+  change: "0,00",
+  points: 1,
+  members: 10,
+} as const;
+
+const closedIndexState = {
+  value: "107,55",
+  change: "+7,55",
+  points: 3,
+  members: 10,
+} as const;
+
+function standaloneClosedStandings(snapshot: PublicSnapshot): string {
+  return JSON.stringify(
+    snapshot.standings.map(
+      ({ investorName, netValue, returnBps, rankMovement }) => ({
+        investorName,
+        netValue,
+        returnBps,
+        rankMovement,
+      }),
+    ),
+  );
+}
+
+async function expectClosedFinalPage(
+  page: Page,
+  expected: string,
+): Promise<void> {
+  expect(await freezeFinalStandingsPageOne(page)).toBe(expected);
+}
+
 async function expectNoIndex(page: Page, partyId: string) {
   const snapshot = await api<PublicSnapshot>(
     `/api/parties/${partyId}/snapshot/public`,
@@ -950,12 +984,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Handeln är öppen",
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "100,00",
-        change: "0,00",
-        points: 1,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, openTenIndexState);
       await expectTenBoardLayout(tvPage, 1080, { movementCount: 0 });
       await expectLeaderboardState(tvPage, partyId, { movement: "absent" });
 
@@ -1010,12 +1039,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       expect(await holder.locator(".player-balances").innerText()).not.toBe(
         portfolioBeforeTradeHolder,
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "100,00",
-        change: "0,00",
-        points: 1,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, openTenIndexState);
       await expectLeaderboardState(tvPage, partyId, { movement: "absent" });
 
       await hostPage
@@ -1035,12 +1059,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Handeln är pausad",
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "100,00",
-        change: "0,00",
-        points: 1,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, openTenIndexState);
       const publicSnapshot = await api<PublicSnapshot>(
         `/api/parties/${partyId}/snapshot/public`,
       );
@@ -1069,12 +1088,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(
         buyer.getByRole("button", { name: `Köp aktier i ${targetCompany}` }),
       ).toBeEnabled();
-      await expectIndexState(tvPage, partyId, {
-        value: "100,00",
-        change: "0,00",
-        points: 1,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, openTenIndexState);
       expect(await buyer.locator(".player-balances").innerText()).not.toBe(
         portfolioBeforeTrade,
       );
@@ -1131,12 +1145,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         "Handel pausad – aktivitet pågår",
       );
       await expect(tvPage.locator(".tv-status")).toContainText(activityName);
-      await expectIndexState(tvPage, partyId, {
-        value: "100,00",
-        change: "0,00",
-        points: 1,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, openTenIndexState);
       await expect(
         buyer.getByRole("region", { name: "Börshändelser" }),
       ).toContainText("Handel pausad – aktivitet pågår");
@@ -1207,12 +1216,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(confirm.locator(".host-records > li")).toHaveCount(10);
       await expect(confirm).toContainText("Tiondeplats");
       await expect(confirm).toContainText("120,00");
-      await expectIndexState(tvPage, partyId, {
-        value: "100,00",
-        change: "0,00",
-        points: 1,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, openTenIndexState);
       await hostPage
         .getByRole("button", { name: "Fastställ resultat" })
         .click();
@@ -1400,12 +1404,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(providerQuoteRow.locator(".tv-quote-value")).not.toHaveText(
         providerQuoteBeforeMission,
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, closedIndexState);
       const afterMissionLeaderboard = await expectLeaderboardState(
         tvPage,
         partyId,
@@ -1468,12 +1467,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         tvPage.getByRole("heading", { name: partyName }),
       ).toBeVisible();
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
-      await expectIndexState(tvPage, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, closedIndexState);
       await expectLeaderboardState(tvPage, partyId, { movement: "mixed" });
       expect(
         await tvPage.locator(".tv-standings .tv-ranking").innerText(),
@@ -1601,12 +1595,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Direktansluten",
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, closedIndexState);
       const closedSnapshot = await api<PublicSnapshot>(
         `/api/parties/${partyId}/snapshot/public`,
       );
@@ -1627,16 +1616,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         returnBps: "40",
         rankMovement: { direction: "down", positions: 1, previousRank: 1 },
       });
-      frozenClosedStandingsJson = JSON.stringify(
-        closedSnapshot.standings.map(
-          ({ investorName, netValue, returnBps, rankMovement }) => ({
-            investorName,
-            netValue,
-            returnBps,
-            rankMovement,
-          }),
-        ),
-      );
+      frozenClosedStandingsJson = standaloneClosedStandings(closedSnapshot);
 
       async function verifyFinalStandingsPages() {
         const standings = tvPage.locator(".tv-final-standings");
@@ -1820,31 +1800,15 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         "Direktansluten",
       );
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
-      await expectIndexState(tvPage, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, closedIndexState);
       await expectFinalCeremonyLayout(tvPage, 1080);
-      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
-        frozenFinalPageOneText,
-      );
+      await expectClosedFinalPage(tvPage, frozenFinalPageOneText);
       const restartedClosedSnapshot = await api<PublicSnapshot>(
         `/api/parties/${partyId}/snapshot/public`,
       );
-      expect(
-        JSON.stringify(
-          restartedClosedSnapshot.standings.map(
-            ({ investorName, netValue, returnBps, rankMovement }) => ({
-              investorName,
-              netValue,
-              returnBps,
-              rankMovement,
-            }),
-          ),
-        ),
-      ).toBe(frozenClosedStandingsJson);
+      expect(standaloneClosedStandings(restartedClosedSnapshot)).toBe(
+        frozenClosedStandingsJson,
+      );
       await expectNoHorizontalOverflow(tvPage);
 
       await tvPage.route("**/events", (route) => route.abort());
@@ -1852,15 +1816,8 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         /Återansluter…|Ingen anslutning/,
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
-      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
-        frozenFinalPageOneText,
-      );
+      await expectIndexState(tvPage, partyId, closedIndexState);
+      await expectClosedFinalPage(tvPage, frozenFinalPageOneText);
       await tvPage.unroute("**/events");
       await tvPage.reload();
       await expect(
@@ -1869,15 +1826,8 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Direktansluten",
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
-      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
-        frozenFinalPageOneText,
-      );
+      await expectIndexState(tvPage, partyId, closedIndexState);
+      await expectClosedFinalPage(tvPage, frozenFinalPageOneText);
 
       for (const index of tenPlayers.keys()) {
         const page = getPlayerPage(index);
@@ -2085,30 +2035,14 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(
         tvPage.getByRole("heading", { name: "Prisceremoni" }),
       ).toBeVisible();
-      await expectIndexState(tvPage, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
-      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
-        frozenFinalPageOneText,
-      );
+      await expectIndexState(tvPage, partyId, closedIndexState);
+      await expectClosedFinalPage(tvPage, frozenFinalPageOneText);
       const oldAfterNewGame = await api<PublicSnapshot>(
         `/api/parties/${partyId}/snapshot/public`,
       );
-      expect(
-        JSON.stringify(
-          oldAfterNewGame.standings.map(
-            ({ investorName, netValue, returnBps, rankMovement }) => ({
-              investorName,
-              netValue,
-              returnBps,
-              rankMovement,
-            }),
-          ),
-        ),
-      ).toBe(frozenClosedStandingsJson);
+      expect(standaloneClosedStandings(oldAfterNewGame)).toBe(
+        frozenClosedStandingsJson,
+      );
       await oldHostPage.close();
       await newTvPage.close();
       expect(slowestNavigationMs).toBeLessThan(10_000);
@@ -2160,27 +2094,11 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(
         oldTv.getByRole("heading", { name: "Gå med i nästa spel" }),
       ).toBeVisible();
-      await expectIndexState(oldTv, partyId, {
-        value: "107,55",
-        change: "+7,55",
-        points: 3,
-        members: 10,
-      });
-      expect(await freezeFinalStandingsPageOne(oldTv)).toBe(
-        frozenFinalPageOneText,
-      );
+      await expectIndexState(oldTv, partyId, closedIndexState);
+      await expectClosedFinalPage(oldTv, frozenFinalPageOneText);
       expect(
-        JSON.stringify(
-          (
-            await api<PublicSnapshot>(`/api/parties/${partyId}/snapshot/public`)
-          ).standings.map(
-            ({ investorName, netValue, returnBps, rankMovement }) => ({
-              investorName,
-              netValue,
-              returnBps,
-              rankMovement,
-            }),
-          ),
+        standaloneClosedStandings(
+          await api<PublicSnapshot>(`/api/parties/${partyId}/snapshot/public`),
         ),
       ).toBe(frozenClosedStandingsJson);
       await expectNoHorizontalOverflow(oldTv);
