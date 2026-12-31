@@ -139,6 +139,38 @@ stacks with a rank impact, and existing parties without rank-specific rules
 keep them neutral at 0% unless configured or entered as a custom percentage.
 Historical results and already-locked rules are not changed.
 
+## TV activity and result presentation
+
+The TV derives its content mode from the committed public snapshot: lobby,
+trading, activity or final awards. While an activity is active it automatically
+halts trading and the TV switches to a prominent Swedish activity view with the
+activity name, the reason trading is paused and essential market status. The
+host can use **Visa marknadsöversikt** on the TV to look at the normal stock
+board without changing the market state and **Visa aktivitet** to return.
+
+Once results are committed, the public snapshot includes an authoritative
+`activeActivityResult` for the active settled activity, never preview data. The
+TV briefly reveals the winner or shared winners, recorded placements with their
+actual committed price changes and impacts, highlights the top three and shows
+remaining placements compactly. The reveal has a clear **Dölj resultat** action,
+respects `prefers-reduced-motion`, suppresses the reporter overlay (and the news
+ticker) so announcements do not cover results, and automatically returns to the
+activity view after a configurable duration. The default is 12 seconds; add
+`revealMs` (1000–120000 milliseconds) to the TV URL to configure it, for example
+`/tv?party=...&revealMs=8000`. Presentation timers and local dismiss or replay
+controls never call host endpoints, reopen the market or close an activity.
+
+The active reveal stores one record per party in `sessionStorage`, keyed by
+`activityId:eventId`, so duplicate snapshots, reconnect and reload do not extend
+or replay a dismissed or expired reveal indefinitely. A fresh tab or restarted
+TV with no matching record suppresses results older than the reveal window
+(with a small clock-skew allowance) and stores an expired record instead of
+replaying stale results. Modes are always re-derived from authoritative
+snapshots, so reload and reconnect restore an active activity or trading state,
+a cancelled or closed activity returns to trading, and a closed market shows
+the final award ceremony instead of stale activity results. The lobby,
+ten-company trading layout and final ceremony are unchanged.
+
 ## Optional market events
 
 Optional market events are disabled by default and can be enabled per party in

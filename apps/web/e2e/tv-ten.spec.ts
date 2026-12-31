@@ -383,6 +383,12 @@ test("ten-participant TV shows every row and ranking at 1920x1080 and 1366x768 a
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Handel pausad – aktivitet pågår",
       );
+      await expect(
+        tvPage.getByRole("heading", { name: "TV-registreringen" }).first(),
+      ).toBeVisible();
+      await tvPage
+        .getByRole("button", { name: "Visa marknadsöversikt" })
+        .click();
       await expectTenRowLayout(tvPage, 768);
 
       const halted = await api<PublicSnapshot>(
@@ -399,6 +405,13 @@ test("ten-participant TV shows every row and ranking at 1920x1080 and 1366x768 a
           idempotencyKey: "tv-ten-realtime-settle",
         },
       });
+      await expect(
+        tvPage.getByRole("region", { name: "Resultat för TV-registreringen" }),
+      ).toBeVisible();
+      await tvPage.getByRole("button", { name: "Dölj resultat" }).click();
+      await tvPage
+        .getByRole("button", { name: "Visa marknadsöversikt" })
+        .click();
       await expect(row.locator(".tv-quote-value")).not.toHaveText(quoteBefore);
       await expect(row.locator(".tv-history-chart")).toHaveAttribute(
         "aria-label",
