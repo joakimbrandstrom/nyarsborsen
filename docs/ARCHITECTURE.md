@@ -557,6 +557,12 @@ External inference is disabled by default. When `REPORTER_LLM_BASE_URL` and
 OpenAI-compatible `/chat/completions` client sends instructions plus the
 untrusted JSON summary with a bounded timeout (100–15000 ms, default 4000 ms)
 and optional bearer key that never appears in logs or frontend responses.
+For `gpt-6-luna` model names (including dated suffixes), the request body sets
+`reasoning_effort: "none"`, `max_completion_tokens: 300`, `stream: false` and
+`store: false`, and omits `temperature`. Other model names preserve the
+existing local-provider payload with `temperature: 0.6`, `max_tokens: 240` and
+`stream: false`, without `reasoning_effort`, `max_completion_tokens` or
+`store`, so Ollama, vLLM and other OpenAI-compatible endpoints are unchanged.
 `REPORTER_LLM_BASE_URL` is a trusted operator-supplied environment trust
 boundary: the server does not enforce a host allowlist or SSRF guarantee and
 must only be pointed at a local/trusted model endpoint controlled by the

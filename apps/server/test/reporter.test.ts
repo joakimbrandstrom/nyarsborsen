@@ -118,6 +118,19 @@ function sampleSummary(): ReporterSummary {
   return buildReporterSummary(snapshot);
 }
 
+function completionFetch(
+  calls: { url: string; init?: RequestInit }[],
+  content = '{"ok":true}',
+) {
+  return (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+}
+
 function eventSelection(summary: ReporterSummary): ReporterSelection {
   const event = summary.recentEvents[0] ?? null;
   return {
@@ -569,6 +582,19 @@ describe("reporter output validation and deterministic fallback", () => {
       apiKey: "fictional-local-token",
       timeoutMs: 1200,
     });
+    expect(
+      readReporterLlmConfig({
+        REPORTER_LLM_BASE_URL: "https://api.openai.com/v1/",
+        REPORTER_LLM_MODEL: "gpt-6-luna",
+        REPORTER_LLM_API_KEY: "fictional-openai-token",
+        REPORTER_LLM_TIMEOUT_MS: "10000",
+      }),
+    ).toEqual({
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-6-luna",
+      apiKey: "fictional-openai-token",
+      timeoutMs: 10_000,
+    });
     expect(() =>
       readReporterLlmConfig({
         REPORTER_LLM_BASE_URL: "http://127.0.0.1:11434/v1",
@@ -615,18 +641,7 @@ describe("reporter output validation and deterministic fallback", () => {
 
   it("calls a local OpenAI-compatible endpoint with bounded secret handling", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
-    const fetchImpl = (async (
-      url: string | URL | Request,
-      init?: RequestInit,
-    ) => {
-      calls.push({ url: String(url), init });
-      return new Response(
-        JSON.stringify({
-          choices: [{ message: { content: '{"ok":true}' } }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }) as typeof fetch;
+    const fetchImpl = completionFetch(calls);
     const client = createOpenAiCompatibleClient(
       {
         baseUrl: "http://127.0.0.1:11434/v1",
@@ -722,6 +737,150 @@ describe("reporter output validation and deterministic fallback", () => {
       ),
     ).rejects.toThrow(/too large/);
     expect(streamCancelled).toBe(true);
+  });
+
+  it("adapts Chat Completions parameters for GPT-6 Luna and keeps local provider payloads unchanged", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = completionFetch(calls);
+    const messages = [
+      { role: "system", content: "system" },
+      { role: "user", content: "user" },
+    ];
+    const lunaClient = createOpenAiCompatibleClient(
+      {
+        baseUrl: "https://api.openai.com/v1",
+        model: "gpt-6-luna",
+        apiKey: "fictional-openai-token",
+        timeoutMs: 10_000,
+      },
+      fetchImpl,
+    );
+    await expect(
+      lunaClient(
+        { system: "system", user: "user" },
+        new AbortController().signal,
+      ),
+    ).resolves.toBe('{"ok":true}');
+    expect(calls[0]?.url).toBe("https://api.openai.com/v1/chat/completions");
+    expect(calls[0]?.init?.redirect).toBe("error");
+    expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe(
+      "Bearer fictional-openai-token",
+    );
+    const lunaPayload = JSON.parse(String(calls[0]?.init?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(lunaPayload).toEqual({
+      model: "gpt-6-luna",
+      messages,
+      reasoning_effort: "none",
+      max_completion_tokens: 300,
+      stream: false,
+      store: false,
+    });
+    expect(lunaPayload).not.toHaveProperty("temperature");
+    expect(lunaPayload).not.toHaveProperty("max_tokens");
+
+    const localClient = createOpenAiCompatibleClient(
+      {
+        baseUrl: "http://127.0.0.1:11434/v1",
+        model: "qwen2.5:14b",
+        timeoutMs: 4000,
+      },
+      fetchImpl,
+    );
+    await expect(
+      localClient(
+        { system: "system", user: "user" },
+        new AbortController().signal,
+      ),
+    ).resolves.toBe('{"ok":true}');
+    expect(calls[1]?.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    expect(
+      new Headers(calls[1]?.init?.headers).get("authorization"),
+    ).toBeNull();
+    const localPayload = JSON.parse(String(calls[1]?.init?.body)) as Record<
+      string,
+      unknown
+    >;
+    expect(localPayload).toEqual({
+      model: "qwen2.5:14b",
+      messages,
+      temperature: 0.6,
+      max_tokens: 240,
+      stream: false,
+    });
+    expect(localPayload).not.toHaveProperty("reasoning_effort");
+    expect(localPayload).not.toHaveProperty("max_completion_tokens");
+    expect(localPayload).not.toHaveProperty("store");
+  });
+
+  it("handles GPT-6 Luna authentication failures, rate limits, timeouts and malformed responses with bounded errors", async () => {
+    const secret = "fictional-openai-secret-token";
+    const config = {
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-6-luna",
+      apiKey: secret,
+      timeoutMs: 1000,
+    };
+    const request = { system: "system", user: "user" };
+    for (const status of [401, 403, 429]) {
+      const client = createOpenAiCompatibleClient(
+        config,
+        (async () =>
+          new Response("provider error", { status })) as typeof fetch,
+      );
+      let thrown: unknown;
+      try {
+        await client(request, new AbortController().signal);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toContain(`HTTP ${status}`);
+      expect((thrown as Error).message).not.toContain(secret);
+    }
+
+    for (const body of [
+      "not json",
+      JSON.stringify({ choices: [] }),
+      JSON.stringify({ choices: [{ message: { content: "" } }] }),
+    ]) {
+      const client = createOpenAiCompatibleClient(
+        config,
+        (async () =>
+          new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })) as typeof fetch,
+      );
+      await expect(
+        client(request, new AbortController().signal),
+      ).rejects.toThrow(/invalid JSON envelope|no message content/);
+    }
+
+    const timeoutClient = createOpenAiCompatibleClient(
+      config,
+      ((_: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          if (!signal) {
+            reject(new Error("missing timeout signal"));
+            return;
+          }
+          signal.addEventListener(
+            "abort",
+            () =>
+              reject(
+                new DOMException("The operation was aborted", "AbortError"),
+              ),
+            { once: true },
+          );
+        })) as typeof fetch,
+    );
+    await expect(
+      timeoutClient(request, AbortSignal.timeout(20)),
+    ).rejects.toThrow(/Reporter model request failed/);
   });
 });
 
@@ -973,6 +1132,22 @@ describe("reporter API, authorization and fallback behavior", () => {
         tickIntervalMs: 0,
         completeTimeoutMs: 20,
         complete: () => new Promise<string>(() => {}),
+      },
+      ...[
+        "Reporter model returned HTTP 401",
+        "Reporter model returned HTTP 403",
+        "Reporter model returned HTTP 429",
+      ].map((message) => ({
+        autoStart: false,
+        tickIntervalMs: 0,
+        complete: async () => {
+          throw new Error(message);
+        },
+      })),
+      {
+        autoStart: false,
+        tickIntervalMs: 0,
+        complete: async () => "not a valid reporter JSON response",
       },
     ];
     for (const [index, config] of failingConfigs.entries()) {

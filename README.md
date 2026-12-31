@@ -315,6 +315,28 @@ REPORTER_LLM_API_KEY=
 REPORTER_LLM_TIMEOUT_MS=4000
 ```
 
+To use OpenAI GPT-6 Luna through the official OpenAI API instead, set the
+following in your local `.env` or shell (Docker Compose forwards these four
+variables to the server):
+
+```dotenv
+REPORTER_LLM_BASE_URL=https://api.openai.com/v1
+REPORTER_LLM_MODEL=gpt-6-luna
+REPORTER_LLM_API_KEY=
+REPORTER_LLM_TIMEOUT_MS=10000
+```
+
+Set `REPORTER_LLM_API_KEY` to a server-side OpenAI API key locally; never commit
+a real key or expose it in frontend configuration. For `gpt-6-luna` requests
+the server sends `reasoning_effort: "none"`, `max_completion_tokens: 300`,
+`stream: false` and `store: false`, and omits `temperature`. Other/local model
+names keep the existing `temperature: 0.6`, `max_tokens: 240` and
+`stream: false` format so Ollama, vLLM and other OpenAI-compatible endpoints
+remain compatible. Authentication failures, rate limits, timeouts, malformed
+or ungrounded model output all fall back to deterministic Swedish reports
+without changing the game. Automated tests use fake API responses and never
+call the paid OpenAI API.
+
 `REPORTER_LLM_BASE_URL` must be an http(s) base URL without credentials, query
 or fragment (include `/v1` when your local server exposes
 `/chat/completions` under it), and both base URL and model must be set to
