@@ -279,6 +279,12 @@ test("ten-participant TV shows every row and ranking at 1920x1080 and 1366x768 a
       tvPage.getByRole("button", { name: "Helskärm" }),
     ).toBeVisible();
     await expect(tvPage.locator(".tv-news.tv-ticker")).toBeVisible();
+    await expect(
+      tvPage.locator(".tv-standings .tv-ranking-return"),
+    ).toHaveCount(10);
+    await expect(tvPage.locator(".tv-standings .tv-rank-movement")).toHaveCount(
+      10,
+    );
 
     await expectTenRowLayout(tvPage, 1080);
     await tvPage.screenshot({

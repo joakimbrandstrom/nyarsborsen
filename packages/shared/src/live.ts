@@ -104,6 +104,136 @@ export interface Standing {
   netValue: string;
 }
 
+export type RankMovementDirection = "up" | "down" | "flat";
+
+export interface RankMovement {
+  direction: RankMovementDirection;
+  /** Competition-rank positions gained (up) or lost (down); 0 when unchanged. */
+  positions: number;
+  /** Competition rank in the completed activity baseline snapshot. */
+  previousRank: number;
+}
+
+export interface LeaderboardStanding extends Standing {
+  /**
+   * Exact percentage return relative to the configured starting virtual cash,
+   * in integer basis points as a base-10 string, rounded half away from zero.
+   * Null when starting cash is zero and no percentage can be calculated.
+   */
+  returnBps: string | null;
+  /** Movement compared with the latest completed activity snapshot. */
+  rankMovement: RankMovement | null;
+}
+
+export interface LeaderboardSnapshotEntry {
+  companyId: string;
+  netValue: string;
+}
+
+const integerAmount = /^-?\d+$/;
+
+function parseMinorUnits(value: string | number, label: string): bigint {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) {
+      throw new RangeError(`${label} must be a safe integer`);
+    }
+    return BigInt(value);
+  }
+  if (!integerAmount.test(value)) {
+    throw new RangeError(`${label} must be an integer string`);
+  }
+  return BigInt(value);
+}
+
+/**
+ * Exact return in integer basis points (hundredths of a percent) relative to
+ * the configured starting cash, rounded half away from zero. Returns null
+ * when starting cash is zero instead of inventing a percentage.
+ */
+export function portfolioReturnBps(
+  netValue: string,
+  startingCash: number | string,
+): string | null {
+  const net = parseMinorUnits(netValue, "netValue");
+  const start = parseMinorUnits(startingCash, "startingCash");
+  if (start < 0n) throw new RangeError("startingCash must not be negative");
+  if (start === 0n) return null;
+  const difference = net - start;
+  const negative = difference < 0n;
+  const absolute = negative ? -difference : difference;
+  const rounded = (absolute * 20_000n + start) / (start * 2n);
+  return (negative ? -rounded : rounded).toString();
+}
+
+function competitionRanks(
+  standings: readonly LeaderboardSnapshotEntry[],
+): Map<string, number> | null {
+  const ids = new Set<string>();
+  const rows: { companyId: string; value: bigint }[] = [];
+  for (const standing of standings) {
+    if (
+      typeof standing.companyId !== "string" ||
+      !standing.companyId ||
+      ids.has(standing.companyId) ||
+      typeof standing.netValue !== "string" ||
+      !/^\d+$/.test(standing.netValue)
+    ) {
+      return null;
+    }
+    ids.add(standing.companyId);
+    rows.push({
+      companyId: standing.companyId,
+      value: BigInt(standing.netValue),
+    });
+  }
+  rows.sort((left, right) =>
+    left.value === right.value ? 0 : left.value > right.value ? -1 : 1,
+  );
+  const ranks = new Map<string, number>();
+  let rank = 0;
+  let previous: bigint | undefined;
+  for (const [index, row] of rows.entries()) {
+    if (row.value !== previous) rank = index + 1;
+    previous = row.value;
+    ranks.set(row.companyId, rank);
+  }
+  return ranks;
+}
+
+/**
+ * Computes movement against a completed-activity leaderboard snapshot using
+ * competition ranking: equal net values share a rank and the next rank skips.
+ * An absent, malformed or different-roster baseline yields no indicators.
+ */
+export function leaderboardRankMovements(
+  current: readonly LeaderboardSnapshotEntry[],
+  baseline: readonly LeaderboardSnapshotEntry[] | null,
+): Map<string, RankMovement> {
+  const movements = new Map<string, RankMovement>();
+  if (!baseline) return movements;
+  const currentRanks = competitionRanks(current);
+  const baselineRanks = competitionRanks(baseline);
+  if (
+    !currentRanks ||
+    !baselineRanks ||
+    currentRanks.size !== baselineRanks.size ||
+    [...currentRanks.keys()].some((companyId) => !baselineRanks.has(companyId))
+  ) {
+    return movements;
+  }
+  for (const [companyId, currentRank] of currentRanks) {
+    const previousRank = baselineRanks.get(companyId);
+    if (previousRank === undefined) continue;
+    const delta = previousRank - currentRank;
+    movements.set(companyId, {
+      direction: delta > 0 ? "up" : delta < 0 ? "down" : "flat",
+      positions: Math.abs(delta),
+      previousRank,
+    });
+  }
+  return movements;
+}
+
 export interface FinalResults {
   closedAt: string;
   revision: number;
@@ -239,7 +369,7 @@ export interface PublicSnapshot {
   news: MarketNews[];
   history: MarketHistory[];
   tradeTotals: CompanyTradeTotals[];
-  standings: Standing[];
+  standings: LeaderboardStanding[];
   announcedGames: GameSummary[];
   announcedDividends: PublicDividend[];
   optionalEvents: PublicOptionalEvent[];

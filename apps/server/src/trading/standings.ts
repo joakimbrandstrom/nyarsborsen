@@ -1,6 +1,14 @@
-import type { Standing } from "@nyarsborsen/shared/live";
+import {
+  leaderboardRankMovements,
+  portfolioReturnBps,
+} from "@nyarsborsen/shared";
+import type {
+  LeaderboardSnapshotEntry,
+  LeaderboardStanding,
+  Standing,
+} from "@nyarsborsen/shared/live";
 import type { DatabaseSync } from "node:sqlite";
-import type { CompanyRecord } from "../db/repository.js";
+import { createRepository, type CompanyRecord } from "../db/repository.js";
 
 type ValuationRow = {
   participantId: string;
@@ -8,6 +16,29 @@ type ValuationRow = {
   quantity: bigint;
   quote: bigint;
 };
+
+function parseSnapshot(json: string): LeaderboardSnapshotEntry[] | null {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return null;
+    const entries: LeaderboardSnapshotEntry[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+      const { companyId, netValue } = item as Record<string, unknown>;
+      if (
+        typeof companyId !== "string" ||
+        !companyId ||
+        typeof netValue !== "string"
+      ) {
+        return null;
+      }
+      entries.push({ companyId, netValue });
+    }
+    return entries;
+  } catch {
+    return null;
+  }
+}
 
 export function createStandingsReader(db: DatabaseSync) {
   const valuationRows = db.prepare(`
@@ -24,8 +55,23 @@ export function createStandingsReader(db: DatabaseSync) {
   const participants = db.prepare(
     "SELECT id, name FROM participants WHERE party_id = ?",
   );
+  const baselineRow = db.prepare(`
+    SELECT standings_json AS json
+    FROM activity_leaderboard_snapshots
+    WHERE party_id = ?
+    ORDER BY revision DESC
+    LIMIT 1
+  `);
+  const insertSnapshot = db.prepare(`
+    INSERT INTO activity_leaderboard_snapshots
+      (party_id, game_id, revision, captured_at, standings_json)
+    VALUES (?, ?, ?, ?, ?)
+  `);
 
-  return (partyId: string, companies: readonly CompanyRecord[]): Standing[] => {
+  function read(
+    partyId: string,
+    companies: readonly CompanyRecord[],
+  ): Standing[] {
     const names = new Map(
       (participants.all(partyId) as { id: string; name: string }[]).map(
         ({ id, name }) => [id, name],
@@ -54,5 +100,67 @@ export function createStandingsReader(db: DatabaseSync) {
         ...company,
         netValue: value.toString(),
       }));
-  };
+  }
+
+  function leaderboardFrom(
+    partyId: string,
+    standings: readonly Standing[],
+    startingCash: number,
+  ): LeaderboardStanding[] {
+    const stored = baselineRow.get(partyId) as { json: string } | undefined;
+    const baseline = stored ? parseSnapshot(stored.json) : null;
+    const movements = leaderboardRankMovements(standings, baseline);
+    return standings.map((standing) => {
+      let returnBps: string | null = null;
+      try {
+        returnBps = portfolioReturnBps(standing.netValue, startingCash);
+      } catch {
+        returnBps = null;
+      }
+      return {
+        ...standing,
+        returnBps,
+        rankMovement: movements.get(standing.companyId) ?? null,
+      };
+    });
+  }
+
+  function leaderboard(
+    partyId: string,
+    companies: readonly CompanyRecord[],
+    startingCash: number,
+  ): LeaderboardStanding[] {
+    return leaderboardFrom(partyId, read(partyId, companies), startingCash);
+  }
+
+  function capture(
+    partyId: string,
+    gameId: string,
+    revision: number,
+    capturedAt: string,
+  ): void {
+    const companies = createRepository(db).forParty(partyId).listCompanies();
+    const entries: LeaderboardSnapshotEntry[] = read(partyId, companies).map(
+      ({ companyId, netValue }) => ({ companyId, netValue }),
+    );
+    insertSnapshot.run(
+      partyId,
+      gameId,
+      revision,
+      capturedAt,
+      JSON.stringify(entries),
+    );
+  }
+
+  return { read, leaderboard, leaderboardFrom, capture };
+}
+
+export function captureLeaderboardSnapshot(
+  db: DatabaseSync,
+  partyId: string,
+  gameId: string,
+  revision: number,
+  capturedAt: string,
+): void {
+  createStandingsReader(db).capture(partyId, gameId, revision, capturedAt);
 }

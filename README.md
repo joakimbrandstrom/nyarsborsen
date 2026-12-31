@@ -182,6 +182,30 @@ available. Preview and confirmation stay a single consolidated step for all
 effective price changes, and settlement keeps the activity halt in place until
 the host closes the activity.
 
+## Portfolio returns and rank movement
+
+On the TV leaderboard each personal investor's public net portfolio value in
+virtual SEK is accompanied by a signed percentage return relative to the
+party's configured starting virtual cash (default 10,000.00 virtual SEK).
+Returns use exact integer minor-unit arithmetic and are display-only; holdings,
+cash breakdowns and individual trades are never exposed publicly. The API
+projects the exact return in basis points and the UI formats it with a Swedish
+sign and decimal comma.
+
+Rank movement compares the current leaderboard with the committed leaderboard
+snapshot from the last completed activity (a settled activity that the host
+closes while the market is open or halted). Merely announcing, settling or
+cancelling an activity, or reloading the browser, never creates a baseline. If
+no completed activity snapshot exists yet, or the baseline is invalid or has a
+different roster, rows show no movement indicator. Otherwise each row shows an
+accessible neutral (`= 0`), up (`▲ +N`) or down (`▼ −N`) indicator with signed
+text alongside the color. Ties use competition ranking on both snapshots:
+equal net values share a rank and the next rank skips, and unchanged positions
+show neutral. Final standings stay frozen and authoritative after the market
+closes; closing an activity afterwards does not change their displayed values
+or movement. The compact indicators and returns fit the ten-investor TV layout
+at 1920×1080 and 1366×768 and survive live updates, reload and reconnect.
+
 ## Optional market events
 
 Optional market events are disabled by default and can be enabled per party in

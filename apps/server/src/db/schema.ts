@@ -928,4 +928,33 @@ export const migrations = [
       ) STRICT;
     `,
   },
+  {
+    version: 15,
+    sql: `
+      CREATE TABLE activity_leaderboard_snapshots (
+        party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+        game_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+        captured_at TEXT NOT NULL,
+        standings_json TEXT NOT NULL
+          CHECK (json_valid(standings_json) AND json_type(standings_json) = 'array'),
+        PRIMARY KEY (party_id, game_id),
+        UNIQUE (party_id, revision),
+        FOREIGN KEY (party_id, game_id) REFERENCES games(party_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE TRIGGER activity_leaderboard_snapshots_immutable
+      BEFORE UPDATE ON activity_leaderboard_snapshots
+      BEGIN
+        SELECT RAISE(ABORT, 'leaderboard snapshots are immutable');
+      END;
+
+      CREATE TRIGGER activity_leaderboard_snapshots_preserved
+      BEFORE DELETE ON activity_leaderboard_snapshots
+      WHEN EXISTS (SELECT 1 FROM parties WHERE id = OLD.party_id)
+      BEGIN
+        SELECT RAISE(ABORT, 'leaderboard snapshots are preserved');
+      END;
+    `,
+  },
 ] as const;

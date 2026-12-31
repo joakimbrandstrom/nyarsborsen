@@ -2,10 +2,10 @@ import type { PublicParty } from "@nyarsborsen/shared/lobby";
 import type {
   FinalResults,
   CompanyTradeTotals,
+  LeaderboardStanding,
   MarketHistory,
   MarketNews,
   PublicSnapshot,
-  Standing,
 } from "@nyarsborsen/shared/live";
 import {
   createContext,
@@ -41,13 +41,17 @@ import {
   companyAwardWinners,
   companyCeoName,
   formatNewsTime,
+  formatReturnBps,
   investorAwardNames,
   historyGeometry,
   historyScale,
   marketMovers,
   moveDirection,
   priceMove,
+  rankMovementDisplay,
   rankStandings,
+  rankingReturnAriaLabel,
+  returnDirection,
   standingInvestorName,
   TICKER_PLACEMENT_MAX,
   tickerDurationSeconds,
@@ -762,10 +766,12 @@ function StandingsBoard({
   standings,
   final = false,
   pageSize = quotesPerPage,
+  startingCash,
 }: {
-  standings: Standing[];
+  standings: LeaderboardStanding[];
   final?: boolean;
   pageSize?: number;
+  startingCash?: number;
 }) {
   const ranked = rankStandings(standings);
   const pageCount = Math.max(1, Math.ceil(standings.length / pageSize));
@@ -778,18 +784,41 @@ function StandingsBoard({
     >
       <div className="tv-panel-heading">
         <h2>{final ? "Slutställning" : "Ledartavla"}</h2>
-        <span>Portföljvärde</span>
+        <span>Värde · avkastning mot startkapital</span>
       </div>
       {rows.length ? (
         <ol className="tv-ranking" role="list">
           {rows.map((standing) => {
-            const { companyId, companyName, netValue, rank } = standing;
+            const {
+              companyId,
+              companyName,
+              netValue,
+              rank,
+              returnBps,
+              rankMovement,
+            } = standing;
             const investorName = standingInvestorName(standing);
+            const movement = rankMovementDisplay(rankMovement);
+            const returnLabel = rankingReturnAriaLabel(returnBps, startingCash);
+            const direction = returnDirection(returnBps) ?? undefined;
             return (
               <li key={companyId} value={rank}>
                 <span className="tv-rank">
-                  <span className="tv-sr-only">Plats </span>
-                  {rank}
+                  <span className="tv-rank-number">
+                    <span className="tv-sr-only">Plats </span>
+                    {rank}
+                  </span>
+                  {movement && (
+                    <span
+                      className="tv-rank-movement"
+                      data-direction={movement.direction}
+                      role="img"
+                      aria-label={movement.ariaLabel}
+                      title={movement.ariaLabel}
+                    >
+                      <span aria-hidden="true">{movement.label}</span>
+                    </span>
+                  )}
                 </span>
                 <span className="tv-ranking-name">
                   <strong>{investorName}</strong>
@@ -797,11 +826,21 @@ function StandingsBoard({
                     <span className="tv-ranking-company">{companyName}</span>
                   )}
                 </span>
-                <AnimatedValue
-                  identity={companyId}
-                  className="tv-ranking-value"
-                  value={tvMoney(netValue)}
-                />
+                <span className="tv-ranking-figures">
+                  <AnimatedValue
+                    identity={companyId}
+                    className="tv-ranking-value"
+                    value={tvMoney(netValue)}
+                  />
+                  <span
+                    className="tv-ranking-return"
+                    data-direction={direction}
+                    title={returnLabel}
+                  >
+                    <span aria-hidden="true">{formatReturnBps(returnBps)}</span>
+                    <span className="tv-sr-only">{returnLabel}</span>
+                  </span>
+                </span>
               </li>
             );
           })}
@@ -838,7 +877,10 @@ function ExchangeBoard({ snapshot }: { snapshot: PublicSnapshot }) {
           companies={party.companies}
           className="tv-optional-events"
         />
-        <StandingsBoard standings={standings} />
+        <StandingsBoard
+          standings={standings}
+          startingCash={party.marketRules.initialCash}
+        />
         {movers.length > 0 && (
           <section className="tv-panel tv-movers">
             <h2>Största kursrörelser</h2>
@@ -967,11 +1009,15 @@ function Retrospective({
 function FinalCeremony({
   results,
   news,
+  standings,
+  startingCash,
 }: {
   results: FinalResults;
   news: MarketNews[];
+  standings: LeaderboardStanding[];
+  startingCash?: number;
 }) {
-  const { awards, companies, standings, mostApprovedMissions } = results;
+  const { awards, companies, mostApprovedMissions } = results;
   const topInvestor = standings[0];
   const topGrowth = companies.find(({ id }) => id === awards.growth[0]);
   const investorWinners = investorAwardNames(results).map((name) => ({
@@ -1014,7 +1060,12 @@ function FinalCeremony({
         </div>
       </section>
       <div className="tv-final">
-        <StandingsBoard standings={standings} final pageSize={4} />
+        <StandingsBoard
+          standings={standings}
+          final
+          pageSize={4}
+          startingCash={startingCash}
+        />
         <Retrospective news={news} companies={companies} />
       </div>
     </div>
@@ -1499,10 +1550,19 @@ export function TvDashboard() {
               <LobbyBoard party={party} />
             ) : contentMode === "final" ? (
               snapshot.finalResults ? (
-                <FinalCeremony results={snapshot.finalResults} news={news} />
+                <FinalCeremony
+                  results={snapshot.finalResults}
+                  news={news}
+                  standings={standings}
+                  startingCash={party.marketRules.initialCash}
+                />
               ) : (
                 <div className="tv-final">
-                  <StandingsBoard standings={standings} final />
+                  <StandingsBoard
+                    standings={standings}
+                    final
+                    startingCash={party.marketRules.initialCash}
+                  />
                   <QuoteBoard
                     party={party}
                     history={snapshot.history}
