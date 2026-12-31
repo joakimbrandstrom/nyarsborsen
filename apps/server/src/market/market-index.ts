@@ -88,41 +88,9 @@ export function readMarketIndex(
     )
     .all(partyId) as MemberRow[];
 
-  let openedRevision: number;
-  let openedAt: string;
-  let members: MemberRow[];
-  if (opening && frozenMembers.length > 0) {
-    openedRevision = opening.openedRevision;
-    openedAt = opening.openedAt;
-    members = frozenMembers;
-  } else {
-    // Legacy or directly seeded parties without an opening snapshot use their
-    // locked company roster as the frozen membership.
-    const baseline = db
-      .prepare(
-        `SELECT MIN(created_at) AS createdAt FROM price_points
-         WHERE party_id = ? AND revision = 0`,
-      )
-      .get(partyId) as { createdAt: string | null } | undefined;
-    const createdAt =
-      baseline?.createdAt ??
-      (
-        db
-          .prepare("SELECT created_at AS createdAt FROM parties WHERE id = ?")
-          .get(partyId) as { createdAt: string } | undefined
-      )?.createdAt;
-    if (!createdAt) return null;
-    openedRevision = 0;
-    openedAt = createdAt;
-    members = db
-      .prepare(
-        `SELECT id AS companyId, initial_quote AS initialQuote, quote
-         FROM companies WHERE party_id = ?
-         ORDER BY name_key, id`,
-      )
-      .all(partyId) as MemberRow[];
-  }
-  if (members.length === 0) return null;
+  if (!opening || frozenMembers.length === 0) return null;
+  const { openedRevision, openedAt } = opening;
+  const members = frozenMembers;
 
   const current = calculateMarketIndexScore(members);
   if (!current) return null;
