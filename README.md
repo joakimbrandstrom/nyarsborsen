@@ -260,6 +260,7 @@ quotes.
 The fictional market reporter is an optional party enhancement and is disabled
 by default for each party. In the host view, **"Börsreportern"** lets the host
 enable or disable it, choose the randomized frequency (default 3–8 minutes),
+set how long reports are shown (default 20 seconds, configurable 3–120 seconds),
 turn on quiet mode, trigger a report immediately and dismiss the current
 report on the TV. Automatic reports—including event-triggered reports—respect
 the configured shortest interval, so they never appear more often than that;
@@ -270,13 +271,19 @@ entry/reveal, the award ceremony/closed market, and quiet mode. A 30-second
 cooldown prevents bursts and manual retries. The scheduler runs once per
 party on the server, not per TV connection. Committed reports bump the party
 revision so existing realtime clients refresh; a bounded recent history is kept
-for reconnects.
+for reconnects. When the reporter is enabled and the host closes the market,
+it generates one closing report (AI when configured, otherwise the deterministic
+Swedish template) from the public final standings and awards. The TV shows that
+closed-market report first as an original space-opera crawl for the configured
+display time, then reveals the final ceremony and leaderboard; the crawl never
+appears while the market is lobby/open/halted.
 
 The TV shows an original lower-third news overlay with the Swedish headline,
 report, and relevant public company price movements. It slides in and out,
-respects `prefers-reduced-motion`, is readable on a 16:9 TV, and can be hidden
-on the TV or dismissed from the host view. Reporter state—including enabled and
-quiet settings, frequency, dismissals, bounded message history, cooldown and
+respects `prefers-reduced-motion` (the closing crawl becomes a static readable
+card), is readable on a 16:9 TV, and can be hidden on the TV or dismissed from
+the host view. Reporter state—including enabled and quiet settings, frequency,
+display time, dismissals, bounded message history, closing report, cooldown and
 scheduler baselines, scheduled due times and trigger idempotency receipts—is
 kept in memory for this server process only. Restarting the server resets the
 reporter to its disabled defaults and clears that state and history; this is
@@ -288,9 +295,11 @@ the host panel or mutate game state. Its compact deterministic summary contains
 only public facts: the market lifecycle, public company names, quotes and
 relative price movements, public event IDs and approved public results,
 announced public activities, the public price leader and aggregate bought/sold
-totals. It never includes private mission text, unapproved claims, individual
-investor holdings or trades, participant identities, recovery secrets,
-credentials or other private data. Public news `reason` strings from the
+totals. Regular reports never include private mission text, unapproved claims,
+individual investor holdings or trades, participant identities, recovery
+secrets, credentials or other private data. The closing report may use public
+final-standings and award display names already shown on the TV leaderboard,
+but never private data. Public news `reason` strings from the
 committed public snapshot (already shown publicly on the TV and player views)
 are included in the compact summary, and therefore would be sent to a
 configured model; private mission content is never included. Participant-supplied

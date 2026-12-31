@@ -184,7 +184,8 @@ function hasAnyRepeatedCharacterRun(text: string, minimum: number): boolean {
   let previous = "";
   let run = 0;
   for (const character of text) {
-    if (character === previous) {
+    // Long digit runs are valid numbers (for example 1000000,00), not spam.
+    if (character === previous && !isAsciiDigit(character)) {
       run += 1;
       if (run >= minimum) return true;
     } else {
@@ -351,6 +352,25 @@ export function collectAllowedNumbers(
     addDisplayValue(promptSummary.marketIndex.value, allowed);
     addDisplayValue(promptSummary.marketIndex.changePercent, allowed);
     addDisplayValue(promptSummary.marketIndex.memberCount, allowed);
+  }
+  if (promptSummary.final) {
+    addDisplayValue(promptSummary.final.companyCount, allowed);
+    addDisplayValue(promptSummary.final.awards.mostApprovedMissions, allowed);
+    for (const name of promptSummary.final.awards.investorNames) {
+      addDisplayValue(name, allowed);
+    }
+    for (const name of promptSummary.final.awards.growthCompanyNames) {
+      addDisplayValue(name, allowed);
+    }
+    for (const name of promptSummary.final.awards.missionCompanyNames) {
+      addDisplayValue(name, allowed);
+    }
+    for (const entry of promptSummary.final.leaderboard) {
+      addDisplayValue(entry.rank, allowed);
+      addDisplayValue(entry.investorName, allowed);
+      addDisplayValue(entry.companyName, allowed);
+      addDisplayValue(entry.netValueSek, allowed);
+    }
   }
   return allowed;
 }

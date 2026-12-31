@@ -45,6 +45,24 @@ export interface ReporterSummaryMarketIndex {
   memberCount: number;
 }
 
+export interface ReporterSummaryFinalEntry {
+  rank: number;
+  investorName: string;
+  companyName: string;
+  netValueSek: string;
+}
+
+export interface ReporterSummaryFinal {
+  companyCount: number;
+  leaderboard: ReporterSummaryFinalEntry[];
+  awards: {
+    investorNames: string[];
+    growthCompanyNames: string[];
+    missionCompanyNames: string[];
+    mostApprovedMissions: number;
+  };
+}
+
 export interface ReporterSummary {
   partyId: string;
   revision: number;
@@ -64,6 +82,7 @@ export interface ReporterSummary {
   };
   announcedActivities: { id: string; name: string }[];
   marketIndex: ReporterSummaryMarketIndex | null;
+  final: ReporterSummaryFinal | null;
   sourceIds: string[];
 }
 
@@ -97,6 +116,7 @@ export interface ReporterPromptSummary {
   aggregateTrading: ReporterSummary["aggregateTrading"];
   announcedActivities: { id: string; name: string }[];
   marketIndex: ReporterSummaryMarketIndex | null;
+  final: ReporterSummaryFinal | null;
   sourceIds: string[];
 }
 
@@ -115,6 +135,19 @@ export function formatSek(minor: number): string {
 export function percentChange(before: number, after: number): number {
   if (!Number.isFinite(before) || before <= 0) return 0;
   return Math.round(((after - before) / before) * 100 * 100) / 100;
+}
+
+function formatMinorString(value: string): string {
+  try {
+    const amount = BigInt(value);
+    const negative = amount < 0n;
+    const absolute = negative ? -amount : amount;
+    const whole = absolute / 100n;
+    const fraction = String(absolute % 100n).padStart(2, "0");
+    return `${negative ? "-" : ""}${whole},${fraction}`;
+  } catch {
+    return value;
+  }
 }
 
 function sumTradeTotal(values: readonly string[]): string {
@@ -244,12 +277,57 @@ export function buildReporterSummary(
       }
     : null;
 
+  const finalResults = snapshot.finalResults;
+  const final: ReporterSummaryFinal | null = finalResults
+    ? (() => {
+        const companyNames = new Map(
+          finalResults.companies.map(({ id, name }) => [id, name]),
+        );
+        const investorNames =
+          finalResults.awards.investorNames.length > 0
+            ? finalResults.awards.investorNames
+            : finalResults.standings
+                .filter(({ companyId }) =>
+                  finalResults.awards.investor.includes(companyId),
+                )
+                .map(
+                  ({ investorName, companyName }) =>
+                    investorName || companyName,
+                );
+        const awardCompanyNames = (ids: readonly string[]) =>
+          ids.flatMap((id) => {
+            const name = companyNames.get(id);
+            return name ? [name] : [];
+          });
+        return {
+          companyCount: finalResults.companies.length,
+          leaderboard: finalResults.standings
+            .slice(0, 5)
+            .map((standing, index) => ({
+              rank: index + 1,
+              investorName: standing.investorName || standing.companyName,
+              companyName: standing.companyName,
+              netValueSek: formatMinorString(standing.netValue),
+            })),
+          awards: {
+            investorNames,
+            growthCompanyNames: awardCompanyNames(finalResults.awards.growth),
+            missionCompanyNames: awardCompanyNames(
+              finalResults.awards.missions,
+            ),
+            mostApprovedMissions: finalResults.mostApprovedMissions,
+          },
+        };
+      })()
+    : null;
+
   const sourceIds = [
     "market:status",
     "market:quotes",
     ...(marketIndex ? ["market:index"] : []),
     ...(marketLeader ? ["market:leader"] : []),
     "trades:aggregate",
+    ...(final ? ["market:final"] : []),
     ...companies.map(({ id }) => `quote:${id}`),
     ...recentEvents.map(({ id }) => id),
     ...announcedActivities.map(({ id }) => `activity:${id}`),
@@ -273,6 +351,7 @@ export function buildReporterSummary(
     aggregateTrading: { totalBought, totalSold, companiesWithTrades },
     announcedActivities,
     marketIndex,
+    final,
     sourceIds,
   };
 }
@@ -324,6 +403,7 @@ export function toPromptSummary(
     aggregateTrading: summary.aggregateTrading,
     announcedActivities: summary.announcedActivities,
     marketIndex: summary.marketIndex,
+    final: summary.final,
     sourceIds: summary.sourceIds,
   };
 }

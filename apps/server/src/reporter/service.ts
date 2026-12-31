@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   DEFAULT_REPORTER_SETTINGS,
   REPORTER_COOLDOWN_MS,
-  REPORTER_DISPLAY_MS,
   REPORTER_HISTORY_LIMIT,
   REPORTER_PUBLIC_HISTORY_LIMIT,
   validateReporterSettings,
@@ -50,6 +49,8 @@ interface TriggerReceipt {
 interface PartyReporterState {
   settings: ReporterSettings;
   history: ReporterMessage[];
+  closingReport: ReporterMessage | null;
+  closingPending: boolean;
   initialized: boolean;
   lastReportAt: number | null;
   nextDueAt: number | null;
@@ -74,6 +75,7 @@ export interface ReporterService {
   publicState(partyId: string): PublicReporterState;
   hostState(partyId: string): HostReporterState;
   updateSettings(partyId: string, input: unknown): HostReporterState;
+  onPartyClosed(partyId: string): void;
   trigger(partyId: string, input: unknown): Promise<ReporterTriggerResult>;
   dismiss(partyId: string, input: unknown): ReporterDismissResult;
   tick(): Promise<void>;
@@ -191,6 +193,33 @@ function selectionForScheduled(summary: ReporterSummary): ReporterSelection {
   };
 }
 
+function selectionForClosing(summary: ReporterSummary): ReporterSelection {
+  const allowed = new Set(summary.sourceIds);
+  const wanted = [
+    "market:final",
+    "market:quotes",
+    "market:status",
+    "market:index",
+  ];
+  return {
+    trigger: "closing",
+    event: null,
+    sourceEventIds: [...new Set(wanted.filter((id) => allowed.has(id)))],
+  };
+}
+
+function requiredSourceIdFor(
+  summary: ReporterSummary,
+  selection: ReporterSelection,
+): string | undefined {
+  if (selection.trigger === "closing") {
+    return summary.sourceIds.includes("market:final")
+      ? "market:final"
+      : undefined;
+  }
+  return selection.event?.id;
+}
+
 function selectionForMarketActivity(
   summary: ReporterSummary,
   leaderChanged: boolean,
@@ -222,7 +251,7 @@ export function createReporterService(options: {
     if (!Number.isFinite(value)) return 0.5;
     return Math.min(Math.max(value, 0), 0.999999);
   };
-  const displayMs = config.displayMs ?? REPORTER_DISPLAY_MS;
+  const configuredDisplayMs = config.displayMs;
   const cooldownMs = config.cooldownMs ?? REPORTER_COOLDOWN_MS;
   const historyLimit = config.historyLimit ?? REPORTER_HISTORY_LIMIT;
   const eventMaxAgeMs = config.eventMaxAgeMs ?? defaultEventMaxAgeMs;
@@ -267,6 +296,8 @@ export function createReporterService(options: {
     state = {
       settings: copySettings(DEFAULT_REPORTER_SETTINGS),
       history: [],
+      closingReport: null,
+      closingPending: false,
       initialized: false,
       lastReportAt: null,
       nextDueAt: null,
@@ -278,6 +309,10 @@ export function createReporterService(options: {
     };
     states.set(partyId, state);
     return state;
+  }
+
+  function displayMsFor(settings: ReporterSettings): number {
+    return configuredDisplayMs ?? settings.displaySeconds * 1000;
   }
 
   function randomIntervalMs(settings: ReporterSettings): number {
@@ -373,7 +408,7 @@ export function createReporterService(options: {
       const validation = validateReporterModelOutput(
         raw,
         summary,
-        selection.event?.id,
+        requiredSourceIdFor(summary, selection),
       );
       if (!validation.ok) {
         return { ...fallback, source: "template" };
@@ -415,7 +450,7 @@ export function createReporterService(options: {
       id: randomUUID(),
       revision,
       createdAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + displayMs).toISOString(),
+      expiresAt: new Date(now + displayMsFor(state.settings)).toISOString(),
       headline: generated.headline,
       report: generated.report,
       trigger: selection.trigger,
@@ -431,6 +466,99 @@ export function createReporterService(options: {
     state.nextDueAt = now + randomIntervalMs(state.settings);
     updateBaselines(state, snapshot, summary);
     return message;
+  }
+
+  function commitClosingMessage(options: {
+    partyId: string;
+    state: PartyReporterState;
+    snapshot: PublicSnapshot;
+    summary: ReporterSummary;
+    generated: GeneratedReport;
+    now: number;
+  }): ReporterMessage {
+    const { partyId, state, snapshot, summary, generated, now } = options;
+    const revision = transaction(db, () => {
+      const row = readRevision.get(partyId) as { revision: number } | undefined;
+      if (!row) {
+        throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
+      }
+      const next = Number(row.revision) + 1;
+      bumpRevision.run(partyId);
+      return next;
+    });
+    const message: ReporterMessage = {
+      id: randomUUID(),
+      revision,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + displayMsFor(state.settings)).toISOString(),
+      headline: generated.headline,
+      report: generated.report,
+      trigger: "closing",
+      source: generated.source,
+      companyIds: generated.companyIds,
+      sourceEventIds: generated.sourceEventIds,
+      changes: generated.changes,
+      dismissed: false,
+    };
+    state.closingReport = message;
+    state.closingPending = false;
+    updateBaselines(state, snapshot, summary);
+    return message;
+  }
+
+  function isClosingState(snapshot: PublicSnapshot): boolean {
+    return (
+      snapshot.party.state === "closed" || snapshot.party.state === "archived"
+    );
+  }
+
+  async function generateClosingReport(
+    partyId: string,
+    state: PartyReporterState,
+  ): Promise<void> {
+    if (stopped || !state.settings.enabled) return;
+    const snapshot = readSnapshot(partyId);
+    if (!isClosingState(snapshot)) return;
+    const summary = buildReporterSummary(snapshot);
+    const selection = selectionForClosing(summary);
+    const generated = await generateReport(summary, selection);
+    if (stopped || !state.settings.enabled) return;
+    const current = readSnapshot(partyId);
+    if (!isClosingState(current)) return;
+    const freshSummary = buildReporterSummary(current);
+    const freshSelection = selectionForClosing(freshSummary);
+    const finalGenerated = finalizeGeneratedReport(
+      generated,
+      freshSummary,
+      freshSelection,
+    );
+    commitClosingMessage({
+      partyId,
+      state,
+      snapshot: current,
+      summary: freshSummary,
+      generated: finalGenerated,
+      now: nowMs(),
+    });
+  }
+
+  function onPartyClosed(partyId: string): void {
+    const state = getState(partyId);
+    if (
+      !state.settings.enabled ||
+      state.closingReport ||
+      state.closingPending
+    ) {
+      return;
+    }
+    const row = selectPartyState.get(partyId) as { state: string } | undefined;
+    if (!row || (row.state !== "closed" && row.state !== "archived")) return;
+    state.closingPending = true;
+    void generateClosingReport(partyId, state)
+      .catch(() => undefined)
+      .finally(() => {
+        state.closingPending = false;
+      });
   }
 
   function requireTriggerKey(value: unknown): string | undefined {
@@ -580,6 +708,9 @@ export function createReporterService(options: {
     summary: ReporterSummary,
     now: number,
   ): ReporterSelection | null {
+    if (original.trigger === "closing") {
+      return selectionForClosing(summary);
+    }
     if (original.event) {
       const event =
         summary.recentEvents.find(({ id }) => id === original.event?.id) ??
@@ -621,7 +752,7 @@ export function createReporterService(options: {
         sourceEventIds: generated.sourceEventIds,
       }),
       summary,
-      selection.event?.id,
+      requiredSourceIdFor(summary, selection),
     );
     if (!validation.ok) return { ...template, source: "template" };
     return {
@@ -732,6 +863,7 @@ export function createReporterService(options: {
     if (!row) return;
     if (row.state === "closed" || row.state === "archived") {
       state.nextDueAt = null;
+      onPartyClosed(partyId);
       return;
     }
     if (row.state !== "open") {
@@ -760,6 +892,8 @@ export function createReporterService(options: {
     return {
       active: activeMessage(state, now),
       messages: state.history.slice(0, REPORTER_PUBLIC_HISTORY_LIMIT),
+      closingReport: state.settings.enabled ? state.closingReport : null,
+      closingPending: state.settings.enabled && state.closingPending,
     };
   }
 
@@ -770,6 +904,8 @@ export function createReporterService(options: {
       settings: copySettings(state.settings),
       activeMessage: activeMessage(state, now),
       messages: state.history.slice(0, historyLimit),
+      closingReport: state.settings.enabled ? state.closingReport : null,
+      closingPending: state.settings.enabled && state.closingPending,
       llmConfigured: modelClient !== undefined,
       nextScheduledAt:
         state.settings.enabled && state.nextDueAt !== null
@@ -806,6 +942,14 @@ export function createReporterService(options: {
       } else {
         state.nextDueAt = null;
       }
+    }
+    const row = selectPartyState.get(partyId) as { state: string } | undefined;
+    if (
+      settings.enabled &&
+      row &&
+      (row.state === "closed" || row.state === "archived")
+    ) {
+      onPartyClosed(partyId);
     }
     return hostState(partyId);
   }
@@ -953,6 +1097,7 @@ export function createReporterService(options: {
     publicState,
     hostState,
     updateSettings,
+    onPartyClosed,
     trigger,
     dismiss,
     tick,

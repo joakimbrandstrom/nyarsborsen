@@ -74,11 +74,18 @@ export interface ReporterSnapshotSource {
   hostState(partyId: string): HostReporterState;
 }
 
-const emptyPublicReporter: PublicReporterState = { active: null, messages: [] };
+const emptyPublicReporter: PublicReporterState = {
+  active: null,
+  messages: [],
+  closingReport: null,
+  closingPending: false,
+};
 const emptyHostReporter: HostReporterState = {
   settings: { ...DEFAULT_REPORTER_SETTINGS },
   activeMessage: null,
   messages: [],
+  closingReport: null,
+  closingPending: false,
   llmConfigured: false,
   nextScheduledAt: null,
 };

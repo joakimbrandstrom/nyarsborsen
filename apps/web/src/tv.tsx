@@ -32,6 +32,7 @@ import {
   type ActivityResultEntry,
   type ResultRevealRecord,
 } from "./tv-activity.js";
+import { ClosingReportStage } from "./closing-crawl.js";
 import { PublicOptionalEvents } from "./optional-event-board.js";
 import { partyParamFrom } from "./party-param.js";
 import { ReporterOverlay } from "./reporter-overlay.js";
@@ -1614,27 +1615,29 @@ export function TvDashboard() {
             contentMode === "lobby" ? (
               <LobbyBoard party={party} />
             ) : contentMode === "final" ? (
-              snapshot.finalResults ? (
-                <FinalCeremony
-                  results={snapshot.finalResults}
-                  news={news}
-                  standings={standings}
-                  startingCash={party.marketRules.initialCash}
-                />
-              ) : (
-                <div className="tv-final">
-                  <StandingsBoard
+              <ClosingReportStage reporter={snapshot.reporter}>
+                {snapshot.finalResults ? (
+                  <FinalCeremony
+                    results={snapshot.finalResults}
+                    news={news}
                     standings={standings}
-                    final
                     startingCash={party.marketRules.initialCash}
                   />
-                  <QuoteBoard
-                    party={party}
-                    history={snapshot.history}
-                    tradeTotals={snapshot.tradeTotals}
-                  />
-                </div>
-              )
+                ) : (
+                  <div className="tv-final">
+                    <StandingsBoard
+                      standings={standings}
+                      final
+                      startingCash={party.marketRules.initialCash}
+                    />
+                    <QuoteBoard
+                      party={party}
+                      history={snapshot.history}
+                      tradeTotals={snapshot.tradeTotals}
+                    />
+                  </div>
+                )}
+              </ClosingReportStage>
             ) : contentMode === "activity" && activity ? (
               resultRevealVisible && committedResult ? (
                 <ResultReveal

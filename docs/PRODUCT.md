@@ -270,18 +270,25 @@ appear after the host closes the meeting.
 ## Optional market reporter
 
 The host can enable an optional fictional market reporter per party, refine
-its randomized cadence (default 3–8 minutes), enable quiet mode, trigger a
-report manually and dismiss the active report. The TV shows brief, witty,
-good-natured Swedish news flashes as an animated, dismissible lower-third
-overlay that returns to the normal exchange view, works without audio and
-respects reduced motion. Reports are generated only from committed public facts
-of the current party and never expose private mission content, unapproved
-claims, individual investor holdings/trades, credentials or guest identities.
+its randomized cadence (default 3–8 minutes), set display time (default 20
+seconds, configurable 3–120 seconds), enable quiet mode, trigger a report
+manually and dismiss the active report. The TV shows brief, witty, good-natured
+Swedish news flashes as an animated, dismissible lower-third overlay that
+returns to the normal exchange view, works without audio and respects reduced
+motion. When the reporter is enabled and the market closes, the reporter makes
+one closing report from public final standings and awards; the TV shows it as an
+original space-opera crawl for the configured display time before revealing the
+final ceremony and leaderboard. The closing crawl appears only while the market
+is closed/archived, never in lobby, open or halted states. Reports are generated
+only from committed public facts of the current party and never expose private
+mission content, unapproved claims, individual investor holdings/trades,
+credentials or private guest data; the closing report may mention public final
+leaderboard and award display names already shown on the TV.
 Automatic reports—including event-triggered reports—respect the configured
 shortest interval and a cooldown, so a busy game does not produce reports more
-often than the host's chosen minimum interval. Automatic interruptions are
-suppressed during lobby/join, active result entry or reveal, award
-ceremony/closed market and quiet mode. The reporter has no authority to trade, change quotes, approve missions,
+often than the host's chosen minimum interval. Automatic news interruptions are
+suppressed during lobby/join, active result entry or reveal, the closing
+ceremony and quiet mode. The reporter has no authority to trade, change quotes, approve missions,
 control the host panel or mutate game state, and scheduling or inference
 failures never block trading, settlement, game progress or awards. External
 inference is disabled by default; the optional server-side model may be OpenAI
