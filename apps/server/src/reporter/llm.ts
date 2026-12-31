@@ -17,6 +17,34 @@ export type ReporterModelClient = (
 ) => Promise<string>;
 
 const maxResponseBytes = 20_000;
+const gpt6LunaModelPattern = /^gpt-6-luna(?:$|[-_.:])/i;
+
+function buildChatCompletionsPayload(
+  config: ReporterLlmConfig,
+  request: ReporterModelRequest,
+) {
+  const messages = [
+    { role: "system", content: request.system },
+    { role: "user", content: request.user },
+  ];
+  if (gpt6LunaModelPattern.test(config.model.trim())) {
+    return {
+      model: config.model,
+      messages,
+      reasoning_effort: "none",
+      max_completion_tokens: 300,
+      stream: false,
+      store: false,
+    };
+  }
+  return {
+    model: config.model,
+    messages,
+    temperature: 0.6,
+    max_tokens: 240,
+    stream: false,
+  };
+}
 
 async function readBoundedResponse(response: Response): Promise<string> {
   const contentLength = response.headers.get("content-length");
@@ -89,16 +117,7 @@ export function createOpenAiCompatibleClient(
       response = await fetchImpl(endpoint, {
         method: "POST",
         headers,
-        body: JSON.stringify({
-          model: config.model,
-          messages: [
-            { role: "system", content: request.system },
-            { role: "user", content: request.user },
-          ],
-          temperature: 0.6,
-          max_tokens: 240,
-          stream: false,
-        }),
+        body: JSON.stringify(buildChatCompletionsPayload(config, request)),
         signal,
         redirect: "error",
       });

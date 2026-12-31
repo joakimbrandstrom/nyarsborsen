@@ -280,10 +280,12 @@ reveal, award ceremony/closed market and quiet mode, with a cooldown to avoid
 bursts. The reporter has no authority to trade, change quotes, approve missions,
 control the host panel or mutate game state, and scheduling or inference
 failures never block trading, settlement, game progress or awards. External
-inference is disabled by default; without it, or whenever a model fails or
-produces invalid or unsafe text, a deterministic Swedish template assembled
-from public facts is used. Host settings and bounded history are server-side
-in-memory state and reset to disabled defaults on server restart.
+inference is disabled by default; the optional server-side model may be OpenAI
+GPT-6 Luna through the official API or a self-hosted OpenAI-compatible provider.
+Without a model, or whenever a model fails or produces invalid or unsafe text,
+a deterministic Swedish template assembled from public facts is used. Host
+settings and bounded history are server-side in-memory state and reset to
+disabled defaults on server restart.
 
 The host can launch, cancel, skip or settle optional events without affecting
 unrelated results. Every command is transactional and idempotent: retrying a
