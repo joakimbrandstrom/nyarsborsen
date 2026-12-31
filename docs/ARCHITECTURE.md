@@ -518,8 +518,11 @@ and independent of core persistence. Host-only
 endpoints under `/api/parties/:partyId/reporter` update settings, trigger a
 manual report and dismiss the current message, always after party-scoped host
 session authorization. Settings are validated booleans and integer interval
-seconds (30–3600 s, minimum not above maximum; default random 180–480 s). A
-fixed 30-second cooldown applies to automatic and manual commits.
+seconds (30–3600 s, minimum not above maximum; default random 180–480 s).
+Automatic reports, including event-, leader-, trading- and scheduled triggers,
+wait at least the configured minimum interval since the previous report; the
+scheduled due time is randomized between the configured minimum and maximum. A
+fixed 30-second cooldown additionally applies to automatic and manual commits.
 
 One server-side scheduler ticks the reporter once per process, never per TV or
 client. It processes each configured party independently and locks per-party
