@@ -788,6 +788,34 @@ async function expectNoIndex(page: Page, partyId: string) {
   await expect(page.locator(".tv-index")).toHaveCount(0);
 }
 
+async function expectDirectTradeRejected(
+  page: Page,
+  partyId: string,
+  companyName: string,
+  idempotencyKey: string,
+  expectedMessage: RegExp,
+) {
+  const snapshot = await api<PublicSnapshot>(
+    `/api/parties/${partyId}/snapshot/public`,
+  );
+  const target = snapshot.party.companies.find(
+    ({ name }) => name === companyName,
+  );
+  if (!target) throw new Error("Trade target was not found.");
+  const playerToken = await readStoredToken(
+    page,
+    `nyarsborsen.player.${partyId}`,
+  );
+  await expectTradeRejected(
+    page,
+    partyId,
+    playerToken,
+    target.id,
+    idempotencyKey,
+    expectedMessage,
+  );
+}
+
 test.beforeAll(async () => {
   await startTestServer("ten-participant-rehearsal.sqlite");
   mkdirSync(join(repositoryRoot, "test-results"), { recursive: true });
@@ -835,6 +863,15 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
     const page = playerPages[index];
     if (!page) throw new Error(`Missing browser page for player ${index + 1}.`);
     return page;
+  };
+  const expectMissionNotExposed = async (text: string) => {
+    await expect(tvPage.getByText(text, { exact: true })).toHaveCount(0);
+    for (const index of tenPlayers.keys()) {
+      if (index === 1) continue;
+      await expect(
+        getPlayerPage(index).getByText(text, { exact: true }),
+      ).toHaveCount(0);
+    }
   };
   const timedOpen = async (page: Page, path: string) => {
     const startedAt = Date.now();
@@ -1060,22 +1097,10 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         "Handeln är pausad",
       );
       await expectIndexState(tvPage, partyId, openTenIndexState);
-      const publicSnapshot = await api<PublicSnapshot>(
-        `/api/parties/${partyId}/snapshot/public`,
-      );
-      const target = publicSnapshot.party.companies.find(
-        ({ name }) => name === targetCompany,
-      );
-      if (!target) throw new Error("Trade target was not found.");
-      const playerToken = await readStoredToken(
-        getPlayerPage(2),
-        `nyarsborsen.player.${partyId}`,
-      );
-      await expectTradeRejected(
+      await expectDirectTradeRejected(
         getPlayerPage(2),
         partyId,
-        playerToken,
-        target.id,
+        targetCompany,
         "ten-rehearsal-halted-trade",
         /stängd eller pausad/,
       );
@@ -1157,22 +1182,10 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
           name: `Köp aktier i ${playerAt(1).companyName}`,
         }),
       ).toBeDisabled();
-      const publicSnapshot = await api<PublicSnapshot>(
-        `/api/parties/${partyId}/snapshot/public`,
-      );
-      const target = publicSnapshot.party.companies.find(
-        ({ name }) => name === playerAt(1).companyName,
-      );
-      if (!target) throw new Error("Activity trade target was not found.");
-      const playerToken = await readStoredToken(
-        getPlayerPage(2),
-        `nyarsborsen.player.${partyId}`,
-      );
-      await expectTradeRejected(
+      await expectDirectTradeRejected(
         getPlayerPage(2),
         partyId,
-        playerToken,
-        target.id,
+        playerAt(1).companyName,
         "ten-rehearsal-activity-trade",
         /aktivitet pågår/,
       );
@@ -1365,15 +1378,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(
         hostPage.getByText(missionText, { exact: true }),
       ).toBeVisible();
-      await expect(tvPage.getByText(missionText, { exact: true })).toHaveCount(
-        0,
-      );
-      for (const index of tenPlayers.keys()) {
-        if (index === 1) continue;
-        await expect(
-          getPlayerPage(index).getByText(missionText, { exact: true }),
-        ).toHaveCount(0);
-      }
+      await expectMissionNotExposed(missionText);
 
       await provider.getByRole("button", { name: "Anmäl som utfört" }).click();
       const missionCard = hostPage
@@ -1389,15 +1394,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(provider.locator(".player-mission-state")).toHaveText(
         "Godkänt",
       );
-      await expect(tvPage.getByText(missionText, { exact: true })).toHaveCount(
-        0,
-      );
-      for (const index of tenPlayers.keys()) {
-        if (index === 1) continue;
-        await expect(
-          getPlayerPage(index).getByText(missionText, { exact: true }),
-        ).toHaveCount(0);
-      }
+      await expectMissionNotExposed(missionText);
       await expect(buyer.locator(".player-balances")).not.toHaveText(
         portfolioBeforeMission,
       );
