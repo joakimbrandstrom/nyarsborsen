@@ -51,6 +51,31 @@ updates after settlement plus reload, and checks player and host views
 width. Assertions wait for application state; they do not use fixed delays as
 proof of correctness.
 
+The dedicated ten-participant rehearsal
+(`apps/web/e2e/ten-participant-rehearsal.spec.ts`) uses a fresh temporary
+SQLite database and separate host, TV and ten fictional player browser
+sessions. It exercises QR/code onboarding, a trade, a manual halt with direct
+API trade rejection, an automatic activity halt, ranked 1st–10th physical-game
+settlement with result reveal and ticker, automatic reopen, private mission
+approval with privacy checks against the TV and all other players, reloads,
+ten-row/ten-standing TV layout at 1920×1080 and 1366×768, reduced-motion,
+keyboard/focus, label, contrast, 44px control and 10-second navigation smoke
+checks, phone layouts at 390px and 320px with ten participants, final awards
+with all ten final standings reachable through the ceremony pager, two server
+restarts, fresh-browser host recovery, TV reconnect status, all ten saved
+player sessions, and starting/joining/isolating a separate new game. It also
+verifies #88 portfolio returns and ranking movement (no indicator before a
+completed-activity baseline, signed text and accessible labels after the
+completed activity, mixed movement after a mission quote change, frozen final
+standings and fresh new-game state, and privacy of holdings/cash/trades) and #89
+NYÅRS10 index/trend (absent in lobby, 100 at opening, changes only after
+committed quote events, frozen through closure/restart/reconnect, fresh for a
+new game, and fitting inside the header at both TV sizes). It captures
+refreshed `test-results/ten-rehearsal-tv-1920x1080.png`,
+`test-results/ten-rehearsal-tv-1366x768.png`,
+`test-results/ten-rehearsal-final-awards-1920x1080.png` and
+`test-results/ten-rehearsal-final-awards-1366x768.png`.
+
 ```sh
 npm ci
 npx playwright install chromium
@@ -64,12 +89,14 @@ The test owns and removes its temporary database directory.
 
 1. Use a disposable database and a trusted local network. Start the server and
    check `/health` from the host, a phone and the TV browser.
-2. Create a party from `/host`. Join from at least three separate player
-   sessions. Confirm the join form shows the Swedish public-name notice beside
-   the player-name field, the TV shows each company with its CEO name and the
-   host sees each player. If participants were already joined before enabling
-   this version, confirm the host notified and received acceptance from them as
-   described above.
+2. Create a party from `/host`. For the actual ten-participant party, join from
+   ten separate player sessions/devices (use at least three for a smaller
+   rehearsal); the automated simulation verifies ten, but actual phones and
+   the TV still need the manual check below. Confirm the join form shows the
+   Swedish public-name notice beside the player-name field, the TV shows each
+   company with its CEO name and the host sees each player. If participants
+   were already joined before enabling this version, confirm the host notified
+   and received acceptance from them as described above.
 3. Open trading. Buy and sell a small number of shares. Confirm the virtual
    cash, holdings and quote history update, then halt trading manually and
    confirm a player cannot trade while halted. Confirm the player view displays
@@ -223,6 +250,156 @@ another party with a Swedish error before joining or recovering. Accepting or
 restoring a party adopts it in the scope, navigation and address without
 reloading; if the address rewrite fails a Swedish notice appears and
 navigation still points at the new party.
+
+## Manual LAN/device rehearsal checklist (ten participants)
+
+These checks use the actual TV and representative phones on the trusted party
+LAN. Leave them unchecked until performed; automated browser simulations do
+not satisfy them and are not a claim of live-device validation.
+
+- [ ] Actual TV (target 1920×1080 and 1366×768) and at least two representative
+      phones (one small phone and one larger phone) open `/health`, `/host`,
+      `/tv` and `/play` on the fixed LAN origin.
+- [ ] TV/host QR onboarding works on actual phones; ten participants can join
+      (or a smaller rehearsal uses at least three) and all ten names/companies
+      are visible and selectable without clipping on phones.
+- [ ] All ten company rows, ten standings, charts, ticker and result/activity
+      views fit the TV at both target resolutions without scrolling, clipping
+      or overlap; verify from across the room and with OS reduced motion.
+- [ ] Host recovery from a fresh browser/device after a server restart using
+      the party code and host password; TV/player reconnect status is visible
+      after a network interruption and recovers without stale halt/trading
+      state.
+- [ ] Manual halt and automatic activity halt reject direct trades; settle a
+      physical game with 1st–10th placements, ties and explicit last-place
+      choice and check the result reveal/ticker; verify reopen rules (manual
+      hold preserved, permanent closure protected).
+- [ ] Private mission text remains private on all devices and the TV until
+      approved or explicitly revealed; approval updates prices, news and
+      portfolios.
+- [ ] Close the market, verify ten-investor final standings and awards, then
+      start a separate new game and join from an old view; old results and
+      sessions remain isolated. Restart and verify both games remain reachable.
+- [ ] Keyboard-only navigation, visible focus, labels, screen-reader status,
+      contrast and QR/chart alternative text checked on actual TV/phone
+      browsers (the automated smoke is not a full WCAG audit).
+- [ ] Record TV/phone models, browser versions, app commit, date, failures and
+      follow-up actions.
+
+## Contingency and backup/restore
+
+- Keep the host awake on a trusted non-isolated LAN and use the fixed LAN
+  origin for QR codes and links. If guest Wi-Fi isolates devices, move the TV,
+  host and phones to a network that allows local device-to-device connections
+  or adjust guest-network policy. Have the six-character join code and host
+  recovery code ready in case a phone camera or QR fails.
+- If the server restarts or crashes, start it against the same SQLite database
+  and volume, check `/health`, recover the host from `/host` with the code and
+  host password, and reload the TV and player views. An active activity halt,
+  market state, mission decisions and final results are persisted in SQLite;
+  the optional market reporter intentionally resets to disabled defaults.
+- Before the party and before risky maintenance, take a consistent online
+  backup with
+  `sqlite3 data/nyarsborsen.sqlite ".backup 'data/nyarsborsen-backup.sqlite'"`
+  and verify
+  `sqlite3 data/nyarsborsen-backup.sqlite "PRAGMA integrity_check;"` prints
+  `ok`. Restore only to a separate database path
+  (`DB_PATH=data/nyarsborsen-restore.sqlite npm start`), verify `/health` and
+  the recovered host/player state, and leave the original database untouched
+  until the restored copy is confirmed. Backups contain participant display
+  names, game history and session-token hashes: store them offline with
+  restricted access and never log or share secrets.
+- If internet or the optional Spotify Jam is unavailable, the core market,
+  trading, missions and awards continue to work offline; hide or remove the
+  Jam invitation if needed. If the TV browser fails, open the same
+  `/tv?party=...` link on a backup laptop/browser or use the host view, and
+  use the host's JSON export before any reset. Do not delete the live database
+  to recover a party.
+
+## Automated rehearsal record
+
+Recorded for this branch on 2026-12-31 (macOS, Node v24.24.0, Playwright
+Chromium headless shell, fresh temporary SQLite databases). Tested code commit:
+`d28ce1fad9ea93a15b9cc97f7d8a2e54f3a02460`; documentation-only updates follow
+that commit.
+
+| Command                                 | Result                                                    |
+| --------------------------------------- | --------------------------------------------------------- |
+| `npm ci --ignore-scripts`               | Passed (dependencies installed)                           |
+| `npm run lint`                          | Passed                                                    |
+| `npm run format:check`                  | Passed                                                    |
+| `npm run typecheck`                     | Passed                                                    |
+| `npm test`                              | Passed (45 files, 313 tests)                              |
+| `npm audit --omit=dev`                  | Passed (0 vulnerabilities)                                |
+| `npm run build`                         | Passed                                                    |
+| `npm run test:e2e`                      | Passed (23 tests, 1.8m)                                   |
+| Targeted ten-participant Playwright run | Passed (1 test, 27.9s)                                    |
+| `node scripts/compose-smoke.mjs`        | Not run locally (Docker work out of scope; PR CI runs it) |
+
+Performed checks:
+
+- Ten fictional participants joined through the code/QR onboarding path; host
+  and TV QR images, accessible names, join code and 10 participant rows were
+  verified. All ten player views and the host view were checked at phone
+  widths (390px, plus 320px for the long-name player) without horizontal
+  overflow, with 44px trade controls.
+- Trading, manual halt, direct API trade rejection (HTTP 409), resume and
+  automatic activity halt with direct API trade rejection were verified.
+  Ranked 1st–10th settlement at hard difficulty produced the expected first
+  (+20%), second (+10%) and tenth (0%) quote changes, an incremented history
+  chart point, the TV result reveal, ticker and player alert history, and
+  automatic reopen only after closing the activity.
+- Private mission approval was verified against the TV and all other nine
+  player views (no text leak), then refreshed for the owning player and host,
+  with portfolio value, quote and news updates verified.
+- Portfolio returns and ranking movement (#88) were verified against public
+  snapshot values and exact starting-cash arithmetic. Before the completed
+  activity baseline existed, rows showed no movement indicator; closing the
+  settled activity created the baseline (all ten flat), a mission quote change
+  produced mixed up/down/flat movements with signed text and Swedish
+  accessible labels, and final standings stayed frozen and identical through
+  pager, reload, server restart, reconnect and new-game isolation. Public
+  snapshots contained no holdings, cash breakdowns, quantities or trades.
+- NYÅRS10 index/trend (#89) was verified end to end: absent in the lobby, 100.00
+  at opening with 1 point and 10 frozen members, unchanged by trades, manual
+  halt, activity start and preview, 105.90 (+5.90, 2 points) after the committed
+  ranked settlement, 107.55 (+7.55, 3 points) after the mission quote change,
+  frozen through closure/reload/reconnect/restart, and fresh at 100.00 with 1
+  member and no movement baseline in the new game. The index box stayed inside
+  the header and fit without overflow at 1920×1080 and 1366×768.
+- TV screenshots captured at 1920×1080 and 1366×768:
+  `test-results/ten-rehearsal-tv-1920x1080.png`,
+  `test-results/ten-rehearsal-tv-1366x768.png`,
+  `test-results/ten-rehearsal-final-awards-1920x1080.png` and
+  `test-results/ten-rehearsal-final-awards-1366x768.png` (gitignored local
+  artifacts). All ten quote rows and ten standings fit without clipping,
+  overlap or scrolling; final awards showed all three awards and all ten
+  final standings were reachable through the ceremony pager.
+- Reduced motion, keyboard focus, Swedish labels, QR/chart alternative text,
+  screen-reader status and contrast smoke checks passed with ten participants;
+  the slowest measured page navigation stayed below the 10-second limit.
+- Two server restarts preserved the host session, recovered a fresh browser
+  host with code + password, restored the TV reconnect status and all ten
+  player sessions, and kept mission/closed-market state. Starting a new game,
+  joining it from an old view, adjusting lobby rules, rejecting old host/player
+  tokens against the new party (HTTP 401/403), and keeping both games separate
+  after restart all passed.
+
+Remaining issues and follow-ups:
+
+- #88 and #89 are now integrated on this branch and covered by the automated
+  ten-participant rehearsal (initial/no-baseline state, settlement/quote
+  changes, ties/flat/up/down indicators, final freeze, reload/reconnect/restart
+  and fresh new-game state); no known #88/#89 issues remain from this run.
+- The manual LAN/device checklist, actual TV/phone rehearsal, backup/restore
+  copy test and Docker Compose smoke have not been performed in this automated
+  session. Browser coverage is Chromium headless simulation only and is not a
+  full WCAG audit.
+
+Readiness decision: the automated rehearsal scope passes and no concrete
+application bug was found, but final release readiness is **not** claimed
+until the manual LAN/device rehearsal, physical TV/phone checks, backup/restore
+test and remaining P0 gate items are completed and recorded.
 
 ## Release gate
 
