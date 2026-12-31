@@ -84,6 +84,34 @@ async function waitForFiniteAnimations(page: Page) {
   });
 }
 
+async function readBoxes(page: Page, selector: string) {
+  return page.locator(selector).evaluateAll((elements) =>
+    elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        top: box.top,
+        bottom: box.bottom,
+        left: box.left,
+        right: box.right,
+        width: box.width,
+        height: box.height,
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        text: element.textContent?.trim() ?? "",
+      };
+    }),
+  );
+}
+
+async function expectCeremonyHeadingConnected(page: Page) {
+  await expect(
+    page.getByRole("heading", { name: "Prisceremoni" }),
+  ).toBeVisible();
+  await expect(page.locator(".tv-status")).toContainText("Direktansluten");
+}
+
 async function expectIndexBadgeInsideHeader(page: Page, width: number) {
   const header = page.locator(".tv-header");
   const index = page.locator(".tv-index");
@@ -129,40 +157,17 @@ async function expectTenBoardLayout(
     );
   }
   await waitForFiniteAnimations(page);
-  const metrics = await page.evaluate(() => {
-    const viewport = { width: innerWidth, height: innerHeight };
+  const baseMetrics = await page.evaluate(() => {
     const doc = document.documentElement;
-    const rect = (selector: string) =>
-      [...document.querySelectorAll<HTMLElement>(selector)].map((element) => {
-        const box = element.getBoundingClientRect();
-        return {
-          top: box.top,
-          bottom: box.bottom,
-          left: box.left,
-          right: box.right,
-          width: box.width,
-          height: box.height,
-          scrollWidth: element.scrollWidth,
-          clientWidth: element.clientWidth,
-          text: element.textContent?.trim() ?? "",
-        };
-      });
     const header = document.querySelector<HTMLElement>(".tv-header");
     const ticker = document.querySelector<HTMLElement>(".tv-news.tv-ticker");
     const standings = document.querySelector<HTMLElement>(".tv-standings");
     const quoteTable = document.querySelector<HTMLElement>(".tv-quote-table");
     const headerBox = header?.getBoundingClientRect();
     return {
-      viewport,
+      viewport: { width: innerWidth, height: innerHeight },
       docScrollWidth: doc.scrollWidth,
       docScrollHeight: doc.scrollHeight,
-      rows: rect(".tv-quote-table tbody tr"),
-      rankings: rect(".tv-standings .tv-ranking li"),
-      returns: rect(".tv-standings .tv-ranking-return"),
-      movements: rect(".tv-rank-movement"),
-      companyNames: rect(".tv-quote-table .tv-company-name"),
-      ceos: rect(".tv-quote-table .tv-company-ceo"),
-      charts: rect(".tv-history-chart"),
       chartLabels: [
         ...document.querySelectorAll<HTMLCanvasElement>(".tv-history-chart"),
       ].map((canvas) => canvas.getAttribute("aria-label") ?? ""),
@@ -182,7 +187,16 @@ async function expectTenBoardLayout(
       ).length,
     };
   });
-
+  const metrics = {
+    ...baseMetrics,
+    rows: await readBoxes(page, ".tv-quote-table tbody tr"),
+    rankings: await readBoxes(page, ".tv-standings .tv-ranking li"),
+    returns: await readBoxes(page, ".tv-standings .tv-ranking-return"),
+    movements: await readBoxes(page, ".tv-rank-movement"),
+    companyNames: await readBoxes(page, ".tv-quote-table .tv-company-name"),
+    ceos: await readBoxes(page, ".tv-quote-table .tv-company-ceo"),
+    charts: await readBoxes(page, ".tv-history-chart"),
+  };
   expect(metrics.viewport.height).toBe(height);
   expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.viewport.width);
   expect(metrics.docScrollHeight).toBeLessThanOrEqual(metrics.viewport.height);
@@ -284,38 +298,22 @@ async function expectFinalCeremonyLayout(page: Page, height: number) {
   ).toBeVisible();
   await expect(page.locator(".tv-award")).toHaveCount(3);
   await waitForFiniteAnimations(page);
-  const metrics = await page.evaluate(() => {
-    const doc = document.documentElement;
-    const boxes = (selector: string) =>
-      [...document.querySelectorAll<HTMLElement>(selector)].map((element) => {
-        const box = element.getBoundingClientRect();
-        return {
-          top: box.top,
-          bottom: box.bottom,
-          left: box.left,
-          right: box.right,
-          width: box.width,
-          height: box.height,
-          scrollWidth: element.scrollWidth,
-          clientWidth: element.clientWidth,
-          scrollHeight: element.scrollHeight,
-          clientHeight: element.clientHeight,
-        };
-      });
-    return {
-      width: innerWidth,
-      height: innerHeight,
-      docScrollWidth: doc.scrollWidth,
-      docScrollHeight: doc.scrollHeight,
-      awards: boxes(".tv-award"),
-      standings: boxes(".tv-final-standings"),
-      ceremony: boxes(".tv-ceremony"),
-      rankingRows: boxes(".tv-final-standings .tv-ranking li"),
-      returns: boxes(".tv-final-standings .tv-ranking-return"),
-      movements: boxes(".tv-final-standings .tv-rank-movement"),
-    };
-  });
-
+  const metrics = {
+    width: await page.evaluate(() => innerWidth),
+    height: await page.evaluate(() => innerHeight),
+    docScrollWidth: await page.evaluate(
+      () => document.documentElement.scrollWidth,
+    ),
+    docScrollHeight: await page.evaluate(
+      () => document.documentElement.scrollHeight,
+    ),
+    awards: await readBoxes(page, ".tv-award"),
+    standings: await readBoxes(page, ".tv-final-standings"),
+    ceremony: await readBoxes(page, ".tv-ceremony"),
+    rankingRows: await readBoxes(page, ".tv-final-standings .tv-ranking li"),
+    returns: await readBoxes(page, ".tv-final-standings .tv-ranking-return"),
+    movements: await readBoxes(page, ".tv-final-standings .tv-rank-movement"),
+  };
   expect(metrics.height).toBe(height);
   expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.width);
   expect(metrics.docScrollHeight).toBeLessThanOrEqual(metrics.height);
@@ -750,6 +748,13 @@ const openTenIndexState = {
   value: "100,00",
   change: "0,00",
   points: 1,
+  members: 10,
+} as const;
+
+const settledIndexState = {
+  value: "105,90",
+  change: "+5,90",
+  points: 2,
   members: 10,
 } as const;
 
@@ -1242,12 +1247,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Handel pausad – aktivitet pågår",
       );
-      await expectIndexState(tvPage, partyId, {
-        value: "105,90",
-        change: "+5,90",
-        points: 2,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, settledIndexState);
       const settledPublic = await api<PublicSnapshot>(
         `/api/parties/${partyId}/snapshot/public`,
       );
@@ -1286,12 +1286,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
           name: `Köp aktier i ${playerAt(1).companyName}`,
         }),
       ).toBeEnabled();
-      await expectIndexState(tvPage, partyId, {
-        value: "105,90",
-        change: "+5,90",
-        points: 2,
-        members: 10,
-      });
+      await expectIndexState(tvPage, partyId, settledIndexState);
       const afterActivityLeaderboard = await expectLeaderboardState(
         tvPage,
         partyId,
@@ -1779,23 +1774,13 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       recoveryHostContext = undefined;
 
       await timedOpen(tvPage, tvHref);
-      await expect(
-        tvPage.getByRole("heading", { name: "Prisceremoni" }),
-      ).toBeVisible();
-      await expect(tvPage.locator(".tv-status")).toContainText(
-        "Direktansluten",
-      );
+      await expectCeremonyHeadingConnected(tvPage);
       await tvPage.route("**/snapshot/public", (route) => route.abort());
       await tvPage.reload();
       await expect(tvPage.locator(".tv-status")).toContainText("Återansluter…");
       await tvPage.unroute("**/snapshot/public");
       await tvPage.reload();
-      await expect(
-        tvPage.getByRole("heading", { name: "Prisceremoni" }),
-      ).toBeVisible();
-      await expect(tvPage.locator(".tv-status")).toContainText(
-        "Direktansluten",
-      );
+      await expectCeremonyHeadingConnected(tvPage);
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
       await expectIndexState(tvPage, partyId, closedIndexState);
       await expectFinalCeremonyLayout(tvPage, 1080);
@@ -1817,12 +1802,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expectClosedFinalPage(tvPage, frozenFinalPageOneText);
       await tvPage.unroute("**/events");
       await tvPage.reload();
-      await expect(
-        tvPage.getByRole("heading", { name: "Prisceremoni" }),
-      ).toBeVisible();
-      await expect(tvPage.locator(".tv-status")).toContainText(
-        "Direktansluten",
-      );
+      await expectCeremonyHeadingConnected(tvPage);
       await expectIndexState(tvPage, partyId, closedIndexState);
       await expectClosedFinalPage(tvPage, frozenFinalPageOneText);
 
