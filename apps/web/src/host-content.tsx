@@ -49,6 +49,9 @@ function readRules(form: FormData): MarketRules {
     maxImpactBps: minor("templateMaxImpactBps"),
     lastPlacePenalty: form.has("templateLastPlacePenalty"),
     dividendsEnabled: form.has("templateDividendsEnabled"),
+    maxMissionsPerPlayer: Math.trunc(
+      Number(form.get("templateMaxMissionsPerPlayer")),
+    ),
     optionalEvents: {
       insider: form.has("templateOptionalEvent:insider"),
       press_conference: form.has("templateOptionalEvent:press_conference"),
@@ -118,6 +121,18 @@ function RuleInputs({ rules }: Readonly<{ rules: MarketRules }>) {
             max="100"
             step="0.01"
             defaultValue={rules.maxImpactBps / 100}
+          />
+        </label>
+        <label>
+          Mallens max antal hemliga uppdrag per spelare{" "}
+          <input
+            name="templateMaxMissionsPerPlayer"
+            type="number"
+            required
+            min="1"
+            max="50"
+            step="1"
+            defaultValue={rules.maxMissionsPerPlayer}
           />
         </label>
       </div>
@@ -199,6 +214,10 @@ function TemplatePreview({
       <p>
         Utdelningar:{" "}
         {template.marketRules.dividendsEnabled ? "aktiverade" : "avstängda"}
+      </p>
+      <p>
+        Max antal hemliga uppdrag per spelare:{" "}
+        {template.marketRules.maxMissionsPerPlayer}
       </p>
       <ul className="host-records">
         {MARKET_IMPACT_KEYS.filter(

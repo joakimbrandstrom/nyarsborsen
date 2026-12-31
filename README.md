@@ -112,10 +112,12 @@ requests.
 In the authenticated host view, "Mallar och uppdrag" lets the host save
 versioned Swedish mission packs and party templates, preview rules and mission
 content, import or export JSON, and choose which mission packs a party uses
-before the market opens. A template can be selected when creating a party or
-applied while the party is still in the lobby. Opening the market locks rules
-and party settings; applying a template or changing settings afterwards is
-rejected and leaves the active market unchanged.
+before the market opens. The market rules also set the maximum number of secret
+missions each participant can receive per game (default 5). A template can be
+selected when creating a party or applied while the party is still in the
+lobby. Opening the market locks rules and party settings; applying a template
+or changing settings afterwards is rejected and leaves the active market
+unchanged.
 
 The reusable fixture pack at `fixtures/mission-packs/klassisk-sv.json` contains
 only Swedish mission ids and text, with no participant, session or party data.

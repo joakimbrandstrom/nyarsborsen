@@ -53,6 +53,8 @@ export function PlayerMissionsPanel({
   const current = active ?? missions[0];
   const history = missions.filter(({ id }) => id !== current?.id);
   const closed = party.state === "closed" || party.state === "archived";
+  const missionLimit = party.marketRules.maxMissionsPerPlayer;
+  const missionLimitReached = missions.length >= missionLimit;
   const waitingForSnapshot =
     waiting !== undefined &&
     !missions.some(
@@ -95,10 +97,16 @@ export function PlayerMissionsPanel({
       >
         <h2 id="private-mission-heading">Mitt hemliga uppdrag</h2>
         {!closed && (
-          <p>
-            Uppdrag är frivilliga. Du kan byta eller avstå utan påföljd medan
-            uppdraget pågår.
-          </p>
+          <>
+            <p>
+              Uppdrag är frivilliga. Du kan byta eller avstå utan påföljd medan
+              uppdraget pågår.
+            </p>
+            <p>
+              Du har fått {missions.length} av högst {missionLimit} hemliga
+              uppdrag.
+            </p>
+          </>
         )}
         {current ? (
           <div className="player-mission-card">
@@ -121,7 +129,12 @@ export function PlayerMissionsPanel({
             )}
           </div>
         ) : (
-          !closed && <p>Du kan välja att hämta ett uppdrag när det passar.</p>
+          !closed &&
+          (missionLimitReached ? (
+            <p>Du har nått gränsen för antal hemliga uppdrag.</p>
+          ) : (
+            <p>Du kan välja att hämta ett uppdrag när det passar.</p>
+          ))
         )}
         {closed ? (
           <p>Uppdragen är avslutade.</p>
@@ -140,7 +153,7 @@ export function PlayerMissionsPanel({
                 )}
                 <button
                   className="player-secondary"
-                  disabled={disabled}
+                  disabled={disabled || missionLimitReached}
                   type="button"
                   onClick={() => void act("swap")}
                 >
@@ -157,7 +170,7 @@ export function PlayerMissionsPanel({
               </>
             ) : (
               <button
-                disabled={disabled}
+                disabled={disabled || missionLimitReached}
                 type="button"
                 onClick={() => void act("assign")}
               >

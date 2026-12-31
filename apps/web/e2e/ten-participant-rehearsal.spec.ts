@@ -759,8 +759,8 @@ const settledIndexState = {
 } as const;
 
 const closedIndexState = {
-  value: "107,55",
-  change: "+7,55",
+  value: "106,01",
+  change: "+6,01",
   points: 3,
   members: 10,
 } as const;
@@ -1400,7 +1400,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       const afterMissionLeaderboard = await expectLeaderboardState(
         tvPage,
         partyId,
-        { movement: "mixed" },
+        { movement: "flat" },
       );
       const afterMissionByInvestor = new Map(
         afterMissionLeaderboard.standings.map((standing) => [
@@ -1409,14 +1409,14 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         ]),
       );
       expect(afterMissionByInvestor.get(playerAt(0).name)).toMatchObject({
-        netValue: "1005300",
-        returnBps: "53",
-        rankMovement: { direction: "up", positions: 1, previousRank: 2 },
+        netValue: "1002220",
+        returnBps: "22",
+        rankMovement: { direction: "flat", positions: 0, previousRank: 2 },
       });
       expect(afterMissionByInvestor.get(playerAt(2).name)).toMatchObject({
         netValue: "1004000",
         returnBps: "40",
-        rankMovement: { direction: "down", positions: 1, previousRank: 1 },
+        rankMovement: { direction: "flat", positions: 0, previousRank: 1 },
       });
       expect(afterMissionByInvestor.get(playerAt(1).name)).toMatchObject({
         netValue: "1000000",
@@ -1460,7 +1460,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       ).toBeVisible();
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
       await expectIndexState(tvPage, partyId, closedIndexState);
-      await expectLeaderboardState(tvPage, partyId, { movement: "mixed" });
+      await expectLeaderboardState(tvPage, partyId, { movement: "flat" });
       expect(
         await tvPage.locator(".tv-standings .tv-ranking").innerText(),
       ).toBe(leaderboardStableText);
@@ -1563,16 +1563,16 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         .locator(".tv-award")
         .filter({ hasText: "Flest godkända uppdrag" });
       await expect(
-        investorAward.getByText(playerAt(0).name, { exact: true }),
+        investorAward.getByText(playerAt(2).name, { exact: true }),
       ).toBeVisible();
       await expect(
-        investorAward.getByText(playerAt(0).companyName, { exact: true }),
+        investorAward.getByText(playerAt(2).companyName, { exact: true }),
       ).toHaveCount(0);
       await expect(
-        growthAward.getByText(playerAt(1).companyName, { exact: true }),
+        growthAward.getByText(playerAt(0).companyName, { exact: true }),
       ).toBeVisible();
       await expect(
-        growthAward.getByText(`Vd: ${playerAt(1).name}`, { exact: true }),
+        growthAward.getByText(`Vd: ${playerAt(0).name}`, { exact: true }),
       ).toBeVisible();
       await expect(missionAward.getByText("1", { exact: true })).toBeVisible();
       await expect(
@@ -1599,14 +1599,14 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         ]),
       );
       expect(closedByInvestor.get(playerAt(0).name)).toMatchObject({
-        netValue: "1005300",
-        returnBps: "53",
-        rankMovement: { direction: "up", positions: 1, previousRank: 2 },
+        netValue: "1002220",
+        returnBps: "22",
+        rankMovement: { direction: "flat", positions: 0, previousRank: 2 },
       });
       expect(closedByInvestor.get(playerAt(2).name)).toMatchObject({
         netValue: "1004000",
         returnBps: "40",
-        rankMovement: { direction: "down", positions: 1, previousRank: 1 },
+        rankMovement: { direction: "flat", positions: 0, previousRank: 1 },
       });
       frozenClosedStandingsJson = standaloneClosedStandings(closedSnapshot);
 
@@ -1651,27 +1651,27 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
             await expect(player2Row).toHaveCount(1);
             await expect(
               player0Row.locator(".tv-ranking-return [aria-hidden='true']"),
-            ).toHaveText("+0,53\u00a0%");
+            ).toHaveText("+0,22\u00a0%");
             await expect(
               player0Row.locator(".tv-rank-movement [aria-hidden='true']"),
-            ).toHaveText("▲ +1");
+            ).toHaveText("= 0");
             await expect(
               player0Row.locator(".tv-rank-movement"),
             ).toHaveAttribute(
               "aria-label",
-              "Plats upp 1 jämfört med senaste avslutade aktiviteten",
+              "Plats oförändrad jämfört med senaste avslutade aktiviteten",
             );
             await expect(
               player2Row.locator(".tv-ranking-return [aria-hidden='true']"),
             ).toHaveText("+0,40\u00a0%");
             await expect(
               player2Row.locator(".tv-rank-movement [aria-hidden='true']"),
-            ).toHaveText("▼ −1");
+            ).toHaveText("= 0");
             await expect(
               player2Row.locator(".tv-rank-movement"),
             ).toHaveAttribute(
               "aria-label",
-              "Plats ner 1 jämfört med senaste avslutade aktiviteten",
+              "Plats oförändrad jämfört med senaste avslutade aktiviteten",
             );
           }
           seen.add(await standings.innerText());
@@ -1680,10 +1680,8 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         for (const player of tenPlayers) {
           expect(combined).toContain(player.name);
         }
-        expect(combined).toContain("▲ +1");
-        expect(combined).toContain("▼ −1");
         expect(combined).toContain("= 0");
-        expect(combined).toContain("+0,53");
+        expect(combined).toContain("+0,22");
         await pager.getByRole("button", { name: "Nästa sida" }).click();
         await expect(pager).toContainText("Sida 1 av 3");
       }

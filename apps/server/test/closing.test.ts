@@ -357,13 +357,13 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
         companyId: firstId,
         companyName: first.player.company.name,
         investorName: first.player.name,
-        netValue: "1003000",
+        netValue: "1000200",
       },
       {
         companyId: secondId,
         companyName: second.player.company.name,
         investorName: second.player.name,
-        netValue: "1003000",
+        netValue: "1000200",
       },
       {
         companyId: third.player.company.id,
@@ -382,12 +382,12 @@ it("snapshots tied awards once, freezes trade and valuation, and authorizes expo
       {
         name: first.player.company.name,
         ceoName: first.player.name,
-        quote: 11500,
+        quote: 10100,
       },
       {
         name: second.player.company.name,
         ceoName: second.player.name,
-        quote: 11500,
+        quote: 10100,
       },
       {
         name: third.player.company.name,

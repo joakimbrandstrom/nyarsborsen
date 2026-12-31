@@ -409,8 +409,12 @@ trusted party host.
 ## Private missions
 
 The server ships a fixed Swedish mission catalog and assigns a random task
-when an authenticated player opts in. A player can decline or swap an active
-task without a quote event. The host can review claims or record an exposure.
+when an authenticated player opts in. Each participant can receive at most
+`maxMissionsPerPlayer` missions per party (default 5, host-configurable in the
+market rules before opening), counting assigned, swapped and declined records;
+assignment and swap are rejected once the limit is reached. A player can
+decline or swap an active task without a quote event. The host can review
+claims or record an exposure.
 Approval and exposure use the frozen market rules and commit the decision and
 quote event together. A retried terminal decision returns the existing result.
 The player projection counts approved records for that player.
