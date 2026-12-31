@@ -4,9 +4,13 @@ import {
   buildTickerEntries,
   companyAwardWinners,
   companyCeoName,
+  formatIndexValue,
   formatNewsTime,
   formatReturnBps,
+  indexChangeLabel,
+  indexTrendGeometry,
   investorAwardNames,
+  marketIndexDirection,
   marketMovers,
   moveDirection,
   priceMove,
@@ -78,6 +82,65 @@ describe("TV market formatting", () => {
       direction: "flat",
       label: "= 0",
       ariaLabel: "Plats oförändrad jämfört med senaste avslutade aktiviteten",
+    });
+  });
+
+  it("formats the NYÅRS10 index with signed change and a truthful step trend", () => {
+    expect(formatIndexValue(100)).toBe("100,00");
+    expect(formatIndexValue(103.33)).toBe("103,33");
+    expect(indexChangeLabel(3.33)).toBe("+3,33\u00a0%");
+    expect(indexChangeLabel(-1)).toBe("−1,00\u00a0%");
+    expect(indexChangeLabel(0)).toBe("0,00\u00a0%");
+    expect(marketIndexDirection(0.01)).toBe("up");
+    expect(marketIndexDirection(-0.01)).toBe("down");
+    expect(marketIndexDirection(0)).toBe("flat");
+
+    const points = [
+      {
+        revision: 1,
+        value: 100,
+        changePercent: 0,
+        createdAt: "2026-12-31T20:00:00.000Z",
+      },
+      {
+        revision: 2,
+        value: 110,
+        changePercent: 10,
+        createdAt: "2026-12-31T20:10:00.000Z",
+      },
+      {
+        revision: 3,
+        value: 105,
+        changePercent: 5,
+        createdAt: "2026-12-31T20:20:00.000Z",
+      },
+    ];
+    const geometry = indexTrendGeometry(points, 100, 40);
+    expect(geometry.baselineY).toBe(20);
+    expect(geometry.path).toEqual([
+      [3, 20],
+      [50, 20],
+      [50, 4],
+      [97, 4],
+      [97, 12],
+    ]);
+    expect(geometry.last).toEqual([97, 12]);
+
+    const single = indexTrendGeometry([points[0]!], 100, 40);
+    expect(single.path).toEqual([
+      [3, 20],
+      [97, 20],
+    ]);
+    const flat = indexTrendGeometry(
+      points.map((point) => ({ ...point, value: 100, changePercent: 0 })),
+      100,
+      40,
+    );
+    expect(flat.path.every(([, y]) => y === 20)).toBe(true);
+    expect(indexTrendGeometry([], 100, 40)).toEqual({
+      path: [],
+      baselineY: 20,
+      last: [97, 20],
     });
   });
 

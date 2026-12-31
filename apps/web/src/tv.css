@@ -238,6 +238,69 @@ main.tv-board::before {
   outline-offset: 3px;
 }
 
+.tv-index {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  min-width: 0;
+  padding: 0.18em 0.55em;
+  border: 1px solid rgba(227, 200, 138, 0.38);
+  border-radius: 0.5rem;
+  background: linear-gradient(180deg, rgba(24, 35, 51, 0.9), #0e1622);
+  white-space: nowrap;
+}
+
+.tv-index-name {
+  color: var(--tv-gold);
+  font-size: 0.78em;
+  font-weight: 760;
+  letter-spacing: 0.1em;
+}
+
+.tv-index-value {
+  font-size: 1.02em;
+  font-weight: 760;
+}
+
+.tv-index .tv-move {
+  font-size: 0.84em;
+}
+
+.tv-index-trend {
+  flex: 0 0 auto;
+  width: 4.8em;
+  height: 1.6em;
+  overflow: visible;
+  color: var(--tv-gold);
+}
+
+.tv-index-trend-baseline {
+  stroke: var(--tv-line);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+.tv-index-trend path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.tv-index[data-direction="up"] .tv-index-trend {
+  color: var(--tv-up);
+}
+
+.tv-index[data-direction="down"] .tv-index-trend {
+  color: var(--tv-down);
+}
+
+.tv-index[data-direction="flat"] .tv-index-trend {
+  color: var(--tv-gold);
+}
+
 .tv-view-nav {
   display: flex;
   gap: 1em;
@@ -929,6 +992,43 @@ main.tv-board::before {
   }
 }
 
+@media (max-width: 1500px) {
+  .tv-header {
+    column-gap: 0.6rem;
+  }
+
+  .tv-header-actions {
+    column-gap: 0.35rem;
+  }
+
+  .tv-header h1 {
+    font-size: clamp(1.6rem, 2.25vw, 3.4rem);
+  }
+
+  .tv-header-actions button {
+    padding: 0.4em 0.58em;
+  }
+
+  .tv-index {
+    gap: 0.25em;
+    padding: 0.1em 0.35em;
+    font-size: 0.92em;
+  }
+
+  .tv-index-name {
+    font-size: 0.68em;
+    letter-spacing: 0.06em;
+  }
+
+  .tv-index-trend {
+    width: 3.2em;
+  }
+
+  .tv-status p {
+    font-size: clamp(0.88rem, 1.02vw, 1.25rem);
+  }
+}
+
 @media (max-width: 900px) {
   .tv-exchange,
   .tv-final {
@@ -1507,6 +1607,7 @@ main.tv-board::before {
   .tv-panel,
   .tv-news.tv-ticker,
   .tv-status,
+  .tv-index,
   .tv-board button {
     border-width: 2px;
   }
@@ -1521,10 +1622,16 @@ main.tv-board::before {
   .tv-panel,
   .tv-news.tv-ticker,
   .tv-status,
+  .tv-index,
   .tv-board button {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
+  }
+
+  .tv-index-trend path,
+  .tv-index-trend-baseline {
+    stroke: CanvasText;
   }
 
   .tv-board button[aria-pressed="true"] {

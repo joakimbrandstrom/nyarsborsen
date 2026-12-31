@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "../db/database.js";
 import { LobbyError } from "../lobby/errors.js";
 import { requireFields, requireName } from "../lobby/validation.js";
+import { openMarketIndex } from "./market-index.js";
 import { readActiveActivity } from "./market-state.js";
 import { readMarketRules } from "./rules.js";
 
@@ -117,6 +118,7 @@ export function changeMarketStatus(
         JSON.stringify(lockedRules),
         partyId,
       );
+      openMarketIndex(db, partyId, receipt.revision, receipt.createdAt);
     }
     db.prepare(
       "UPDATE parties SET state = ?, revision = ?, roster_locked = 1 WHERE id = ?",

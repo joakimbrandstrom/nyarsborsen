@@ -19,6 +19,7 @@ import type { PartyRepository } from "../db/repository.js";
 import type { createLobby } from "../lobby/service.js";
 import { requireRoleSession } from "../lobby/session.js";
 import { createClosingService } from "../market/closing.js";
+import { readMarketIndex } from "../market/market-index.js";
 import {
   readAnnouncedDividends,
   readHostDividends,
@@ -391,6 +392,7 @@ export function createSnapshotReader(
       finalResults,
       nextGame: lobby.projectPublicNextGame(party.id),
       reporter: reporter?.publicState(party.id) ?? emptyPublicReporter,
+      marketIndex: readMarketIndex(db, party.id, party.state),
     };
   }
 

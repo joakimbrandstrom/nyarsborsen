@@ -50,6 +50,16 @@ function signedPercent(value: number): string {
   return `${percentSign(value)}${text} %`;
 }
 
+function marketIndexSentence(summary: ReporterSummary): string {
+  const index = summary.marketIndex;
+  if (!index) return "";
+  const value = index.value.toFixed(2).replace(".", ",");
+  const change = Math.abs(index.changePercent).toFixed(2).replace(".", ",");
+  const sign =
+    index.changePercent > 0 ? "+" : index.changePercent < 0 ? "-" : "";
+  return ` ${index.name} står på ${value} (${sign}${change} %).`;
+}
+
 function sortedEventChanges(
   event: ReporterSummaryEvent,
 ): ReporterSummaryEventChange[] {
@@ -331,7 +341,10 @@ export function buildTemplateReport(
   ];
   return {
     headline: clip(text.headline, REPORTER_MAX_HEADLINE_LENGTH),
-    report: clip(text.report, REPORTER_MAX_REPORT_LENGTH),
+    report: clip(
+      `${text.report}${marketIndexSentence(summary)}`,
+      REPORTER_MAX_REPORT_LENGTH,
+    ),
     sourceEventIds: [...selection.sourceEventIds],
     companyIds,
     changes,

@@ -94,6 +94,16 @@ export {
 } from "./live.js";
 
 export {
+  calculateMarketIndexScore,
+  MARKET_INDEX_BASE_VALUE,
+  MARKET_INDEX_NAME,
+  type MarketIndex,
+  type MarketIndexComponentQuote,
+  type MarketIndexPoint,
+  type MarketIndexScore,
+} from "./market-index.js";
+
+export {
   DEFAULT_REPORTER_SETTINGS,
   REPORTER_COOLDOWN_MS,
   REPORTER_DISPLAY_MS,

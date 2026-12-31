@@ -31,6 +31,7 @@ import type {
   PublicShareholderMeeting,
 } from "./shareholder-meetings.js";
 import type { HostReporterState, PublicReporterState } from "./reporter.js";
+import type { MarketIndex } from "./market-index.js";
 
 export interface RevisionNotice {
   revision: number;
@@ -380,6 +381,8 @@ export interface PublicSnapshot {
   nextGame: NextGameLink | null;
   /** Optional market reporter messages and bounded reconnect history. */
   reporter: PublicReporterState;
+  /** Read-only fictional NYÅRS10 equal-weight index, or null before opening. */
+  marketIndex: MarketIndex | null;
 }
 
 export interface PlayerSnapshot extends PublicSnapshot, PlayerMissions {

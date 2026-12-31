@@ -2,6 +2,7 @@ import {
   companyCeoName,
   investorAwardNames,
   standingInvestorName,
+  type MarketIndex,
 } from "@nyarsborsen/shared";
 import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import type {
@@ -21,6 +22,10 @@ const wholeNumber = new Intl.NumberFormat("sv-SE");
 const signedPercent = new Intl.NumberFormat("sv-SE", {
   style: "percent",
   signDisplay: "exceptZero",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const indexValue = new Intl.NumberFormat("sv-SE", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
@@ -122,6 +127,111 @@ export function rankingReturnAriaLabel(
   return startingCash === undefined
     ? `Avkastning ${value} mot startkapitalet`
     : `Avkastning ${value} mot startkapitalet ${tvMoney(startingCash)} virtuella SEK`;
+}
+
+export function formatIndexValue(value: number): string {
+  return Number.isFinite(value) ? indexValue.format(value) : "–";
+}
+
+export function indexChangeLabel(changePercent: number): string {
+  return Number.isFinite(changePercent)
+    ? signedPercent.format(changePercent / 100)
+    : "–";
+}
+
+export function marketIndexDirection(changePercent: number): MoveDirection {
+  if (changePercent > 0) return "up";
+  if (changePercent < 0) return "down";
+  return "flat";
+}
+
+export const MIN_INDEX_TREND_RANGE_PERCENT = 1;
+
+export interface IndexTrendGeometry {
+  path: [number, number][];
+  baselineY: number;
+  last: [number, number];
+}
+
+/**
+ * Compact step-style NYÅRS10 trend on the actual commit time axis. Flat,
+ * single-point and unchanged histories remain a straight baseline instead of
+ * inventing movement between committed points.
+ */
+export function indexTrendGeometry(
+  points: readonly MarketIndex["points"][number][],
+  width: number,
+  height: number,
+  minimumRangePercent = MIN_INDEX_TREND_RANGE_PERCENT,
+): IndexTrendGeometry {
+  const insetX = Math.min(3, width / 4);
+  const insetY = Math.min(4, height / 4);
+  const left = insetX;
+  const right = Math.max(left, width - insetX);
+  const top = insetY;
+  const bottom = Math.max(top, height - insetY);
+  const middle = (top + bottom) / 2;
+  const half = Math.max(0, (bottom - top) / 2);
+  const safeMinimum =
+    Number.isFinite(minimumRangePercent) && minimumRangePercent > 0
+      ? minimumRangePercent
+      : MIN_INDEX_TREND_RANGE_PERCENT;
+  const normalized = points
+    .map((point) => ({
+      revision: point.revision,
+      value: point.value,
+      time: Date.parse(point.createdAt),
+    }))
+    .filter(
+      (point) =>
+        Number.isFinite(point.value) &&
+        point.value > 0 &&
+        Number.isFinite(point.time),
+    )
+    .sort(
+      (first, second) =>
+        first.time - second.time || first.revision - second.revision,
+    );
+  if (normalized.length === 0) {
+    return { path: [], baselineY: middle, last: [right, middle] };
+  }
+  const start = normalized[0]!.time;
+  const end = normalized.at(-1)!.time;
+  const span = end - start;
+  const maxAbsRatio = normalized.reduce(
+    (maximum, point) => Math.max(maximum, Math.abs((point.value - 100) / 100)),
+    0,
+  );
+  const ratio = Math.max(safeMinimum / 100, maxAbsRatio);
+  const xFor = (time: number) =>
+    span <= 0 ? right : left + ((time - start) / span) * (right - left);
+  const yFor = (value: number) =>
+    middle - Math.max(-1, Math.min(1, (value - 100) / 100 / ratio)) * half;
+  const coordinates = normalized.map(
+    (point) => [xFor(point.time), yFor(point.value)] as [number, number],
+  );
+  let path: [number, number][];
+  if (span <= 0) {
+    const y = coordinates.at(-1)![1];
+    path = [
+      [left, y],
+      [right, y],
+    ];
+  } else {
+    path = [coordinates[0]!];
+    let previous = coordinates[0]!;
+    for (const current of coordinates.slice(1)) {
+      if (current[0] > previous[0]) {
+        path.push([current[0], previous[1]]);
+        if (current[1] !== previous[1]) path.push(current);
+      } else if (current[1] !== previous[1]) {
+        path.push(current);
+      }
+      previous = current;
+    }
+    if (previous[0] < right) path.push([right, previous[1]]);
+  }
+  return { path, baselineY: middle, last: coordinates.at(-1)! };
 }
 
 export interface TickerChange {

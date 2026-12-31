@@ -426,6 +426,82 @@ describe("reporter output validation and deterministic fallback", () => {
     ).toEqual({ ok: false, reason: "repetitive_text" });
   });
 
+  it("passes only verified public NYÅRS10 facts to the reporter", () => {
+    const summary = sampleSummary();
+    expect(summary.marketIndex).toBeNull();
+    expect(summary.sourceIds).not.toContain("market:index");
+
+    summary.marketIndex = {
+      name: "NYÅRS10",
+      value: 103.33,
+      changePercent: 3.33,
+      memberCount: 2,
+    };
+    summary.sourceIds = [...summary.sourceIds, "market:index"];
+    const prompt = buildReporterPrompt(summary, {
+      trigger: "scheduled",
+      event: null,
+      sourceEventIds: ["market:quotes", "market:index"],
+    });
+    const promptData = JSON.parse(
+      prompt.user.slice(
+        prompt.user.indexOf("UNTRUSTED PUBLIC DATA (JSON):\n") +
+          "UNTRUSTED PUBLIC DATA (JSON):\n".length,
+      ),
+    ) as {
+      marketIndex: {
+        name: string;
+        value: number;
+        changePercent: number;
+        memberCount: number;
+      };
+      sourceIds: string[];
+    };
+    expect(promptData.marketIndex).toEqual({
+      name: "NYÅRS10",
+      value: 103.33,
+      changePercent: 3.33,
+      memberCount: 2,
+    });
+    expect(promptData.sourceIds).toContain("market:index");
+
+    const candidate = buildTemplateReport(summary, {
+      trigger: "scheduled",
+      event: null,
+      sourceEventIds: ["market:quotes", "market:index"],
+    });
+    expect(candidate.report).toContain("NYÅRS10 står på 103,33 (+3,33 %)");
+    expect(
+      validateReporterModelOutput(
+        JSON.stringify({
+          headline: candidate.headline,
+          report: candidate.report,
+          sourceEventIds: candidate.sourceEventIds,
+        }),
+        summary,
+      ),
+    ).toMatchObject({ ok: true });
+
+    const valid = JSON.stringify({
+      headline: "Börsrapport: NYÅRS10 i fokus",
+      report: "NYÅRS10 står på 103,33 (+3,33 %) i en lugn kväll på börsen.",
+      sourceEventIds: ["market:index"],
+    });
+    expect(validateReporterModelOutput(valid, summary)).toMatchObject({
+      ok: true,
+    });
+    expect(
+      validateReporterModelOutput(
+        JSON.stringify({
+          headline: "Börsrapport: NYÅRS10 i fokus",
+          report: "NYÅRS10 står på 104,50 (+4,50 %) i en lugn kväll på börsen.",
+          sourceEventIds: ["market:index"],
+        }),
+        summary,
+      ),
+    ).toEqual({ ok: false, reason: "ungrounded_number" });
+  });
+
   it("builds Swedish fallback reports from public facts that pass grounded validation", () => {
     const summary = sampleSummary();
     const eventCandidate = buildTemplateReport(

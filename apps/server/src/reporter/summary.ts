@@ -38,6 +38,13 @@ export interface ReporterSummaryLeader {
   changePercent: number;
 }
 
+export interface ReporterSummaryMarketIndex {
+  name: string;
+  value: number;
+  changePercent: number;
+  memberCount: number;
+}
+
 export interface ReporterSummary {
   partyId: string;
   revision: number;
@@ -56,6 +63,7 @@ export interface ReporterSummary {
     companiesWithTrades: number;
   };
   announcedActivities: { id: string; name: string }[];
+  marketIndex: ReporterSummaryMarketIndex | null;
   sourceIds: string[];
 }
 
@@ -88,6 +96,7 @@ export interface ReporterPromptSummary {
   topMovers: ReporterSummaryLeader[];
   aggregateTrading: ReporterSummary["aggregateTrading"];
   announcedActivities: { id: string; name: string }[];
+  marketIndex: ReporterSummaryMarketIndex | null;
   sourceIds: string[];
 }
 
@@ -225,10 +234,20 @@ export function buildReporterSummary(
     id,
     name,
   }));
+  const publicIndex = snapshot.marketIndex ?? null;
+  const marketIndex: ReporterSummaryMarketIndex | null = publicIndex
+    ? {
+        name: publicIndex.name,
+        value: publicIndex.value,
+        changePercent: publicIndex.changePercent,
+        memberCount: publicIndex.memberCompanyIds.length,
+      }
+    : null;
 
   const sourceIds = [
     "market:status",
     "market:quotes",
+    ...(marketIndex ? ["market:index"] : []),
     ...(marketLeader ? ["market:leader"] : []),
     "trades:aggregate",
     ...companies.map(({ id }) => `quote:${id}`),
@@ -253,6 +272,7 @@ export function buildReporterSummary(
     topMovers,
     aggregateTrading: { totalBought, totalSold, companiesWithTrades },
     announcedActivities,
+    marketIndex,
     sourceIds,
   };
 }
@@ -303,6 +323,7 @@ export function toPromptSummary(
     topMovers: summary.topMovers,
     aggregateTrading: summary.aggregateTrading,
     announcedActivities: summary.announcedActivities,
+    marketIndex: summary.marketIndex,
     sourceIds: summary.sourceIds,
   };
 }
