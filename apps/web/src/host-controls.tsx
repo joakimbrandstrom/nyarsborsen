@@ -1137,7 +1137,8 @@ function GameResults({
             id={rankControlId(game.id, company.id, "down")}
             describedBy={titleId}
             disabled={
-              editingDisabled || (rankPosition ?? companyCount) >= companyCount
+              editingDisabled ||
+              (rankPosition ?? companyCount) >= availableRanks.length
             }
             onClick={() => moveRank(company.id, 1)}
           >
@@ -1481,7 +1482,7 @@ function GameResults({
         <div className="host-confirm">
           <h3>Förhandsgranskade kurser</h3>
           <p>Svårighetsgrad: {difficultyLabels[pending.input.difficulty]}</p>
-          {stalePreview && (
+          {stalePreview && !settled && (
             <output>
               Börsläget har ändrats. Ändra resultat och förhandsgranska igen.
             </output>
