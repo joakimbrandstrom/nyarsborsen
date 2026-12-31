@@ -15,6 +15,9 @@ function ClosingCrawl({
   children: ReactNode;
 }>) {
   const reportId = message.id;
+  const [durationMs] = useState(() =>
+    Math.max(1_000, reportRemainingMs(message.expiresAt)),
+  );
   const [finished, setFinished] = useState(
     () => reportRemainingMs(message.expiresAt) <= 0,
   );
@@ -29,7 +32,6 @@ function ClosingCrawl({
 
   if (finished) return <>{children}</>;
 
-  const durationMs = Math.max(1_000, reportRemainingMs(message.expiresAt));
   const style = {
     "--closing-crawl-duration": `${durationMs}ms`,
   } as CSSProperties;

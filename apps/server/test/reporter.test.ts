@@ -1333,6 +1333,25 @@ describe("reporter API, authorization and fallback behavior", () => {
         error: "invalid_reporter_settings",
       });
     }
+    for (const displaySeconds of [3, 120]) {
+      const valid = await app.inject({
+        method: "POST",
+        url: `${partyPath}/reporter/settings`,
+        headers: auth(host.token),
+        payload: {
+          enabled: false,
+          quiet: false,
+          minIntervalSeconds: 30,
+          maxIntervalSeconds: 60,
+          displaySeconds,
+        },
+      });
+      expect(valid.statusCode).toBe(200);
+      expect(
+        valid.json<{ reporter: HostReporterState }>().reporter.settings
+          .displaySeconds,
+      ).toBe(displaySeconds);
+    }
     await enableReporter(app, setup, { displaySeconds: 12 });
     expect((await hostSnapshot()).reporter.settings.displaySeconds).toBe(12);
     expect((await publicSnapshot()).reporter).toMatchObject({
@@ -1379,6 +1398,44 @@ describe("reporter API, authorization and fallback behavior", () => {
     expect((await publicSnapshot()).reporter.closingReport?.id).toBe(
       closingReport?.id,
     );
+
+    const disabled = await app.inject({
+      method: "POST",
+      url: `${partyPath}/reporter/settings`,
+      headers: auth(host.token),
+      payload: {
+        enabled: false,
+        quiet: false,
+        minIntervalSeconds: 30,
+        maxIntervalSeconds: 60,
+        displaySeconds: 12,
+      },
+    });
+    expect(disabled.statusCode).toBe(200);
+    expect((await publicSnapshot()).reporter).toMatchObject({
+      closingReport: null,
+      closingPending: false,
+    });
+
+    const lateSetup = await createParty(app, "Sen slutrapportbörsen");
+    const lateBefore = await lateSetup.publicSnapshot();
+    const lateClose = await lateSetup.hostPost("/market/close", {
+      expectedRevision: lateBefore.party.revision,
+      idempotencyKey: "late-close-disabled",
+    });
+    expect(lateClose.statusCode).toBe(200);
+    expect((await lateSetup.publicSnapshot()).reporter).toMatchObject({
+      closingReport: null,
+      closingPending: false,
+    });
+    await enableReporter(app, lateSetup, { displaySeconds: 15 });
+    await waitFor(
+      async () =>
+        (await lateSetup.publicSnapshot()).reporter.closingReport !== null,
+    );
+    expect(
+      (await lateSetup.publicSnapshot()).reporter.closingReport,
+    ).toMatchObject({ trigger: "closing" });
   });
 
   it("uses validated model output for the closing crawl and falls back on unsafe output", async () => {
