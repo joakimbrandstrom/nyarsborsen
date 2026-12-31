@@ -502,7 +502,18 @@ polls the single SQLite writer's committed revision every 500 ms while
 clients are connected. New connections receive the current revision, and
 Fastify closes streams during shutdown. Clients reload a role-scoped
 snapshot on reconnect and ignore older revisions. Public snapshots include
-company quotes, recent news, chart history and aggregate standings. Chart
+company quotes, recent news, chart history and aggregate standings. The TV
+news ticker selects from that public news projection only: it de-duplicates
+by stable event id, aggregates only identical generic mission lines (keeping
+the newest revision and timestamp; their reason stays generic and is redacted
+again client-side), gives market status changes and activity results a
+bounded priority boost (the newest two critical events stay visible while the
+remaining slots go to the newest events of any kind) and orders the selected
+events newest first, so critical halts and results stay visible without
+starving newer routine news. It caps marquee text length and renders zero,
+one or many events without duplicate or empty loops (calm empty state, static
+single short event, scrolling strip for longer or multiple events). It is
+read-only and never alters the market or the AI reporter overlay. Chart
 history per company includes every committed price point: the revision-0
 initial price point and all quote events, ordered by revision with timestamps.
 The TV builds step-style price charts from those points on one shared

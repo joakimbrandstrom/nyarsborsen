@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { formatGamePlacements } from "./activity-results.js";
 import { useLiveSnapshot, type LivePhase } from "./live.js";
@@ -23,8 +24,10 @@ import { ReporterOverlay } from "./reporter-overlay.js";
 import { PublicShareholderMeetings } from "./shareholder-meeting-board.js";
 import {
   buildTickerEntries,
+  compactTickerText,
   companyAwardWinners,
   companyCeoName,
+  formatNewsTime,
   investorAwardNames,
   historyGeometry,
   historyScale,
@@ -33,8 +36,10 @@ import {
   priceMove,
   rankStandings,
   standingInvestorName,
+  TICKER_PLACEMENT_MAX,
   tickerDurationSeconds,
   tickerGroupRepeatCount,
+  tickerUsesStaticStrip,
   tvLiveAnnouncement,
   tvMoney,
   type AwardWinner,
@@ -314,15 +319,39 @@ function LobbyBoard({ party }: { party: PublicParty }) {
   );
 }
 
+const historyStrokeVar: Record<MoveDirection, string> = {
+  up: "--tv-up",
+  down: "--tv-down",
+  flat: "--tv-gold",
+};
+
+const historyStrokeFallback: Record<MoveDirection, string> = {
+  up: "#74dfb5",
+  down: "#ff9f97",
+  flat: "#e3c88a",
+};
+
+function historyStrokeColor(
+  styles: CSSStyleDeclaration,
+  forced: boolean,
+  direction: MoveDirection,
+): string {
+  if (forced) return styles.color || "CanvasText";
+  return (
+    styles.getPropertyValue(historyStrokeVar[direction]).trim() ||
+    historyStrokeFallback[direction]
+  );
+}
+
 function HistoryChart({
   company,
   points,
   scale,
-}: {
+}: Readonly<{
   company: PublicParty["companies"][number];
   points: MarketHistory["points"];
   scale: HistoryScale;
-}) {
+}>) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [forcedColors, setForcedColors] = useState(
     () =>
@@ -355,22 +384,7 @@ function HistoryChart({
       forcedColors ||
       (typeof window.matchMedia === "function" &&
         window.matchMedia("(forced-colors: active)").matches);
-    context.strokeStyle = forced
-      ? styles.color || "CanvasText"
-      : styles
-          .getPropertyValue(
-            direction === "up"
-              ? "--tv-up"
-              : direction === "down"
-                ? "--tv-down"
-                : "--tv-gold",
-          )
-          .trim() ||
-        (direction === "up"
-          ? "#74dfb5"
-          : direction === "down"
-            ? "#ff9f97"
-            : "#e3c88a");
+    context.strokeStyle = historyStrokeColor(styles, forced, direction);
     const { width, height } = element;
     const geometry = historyGeometry(
       {
@@ -437,12 +451,14 @@ function HistoryChart({
   );
 }
 
+const directionWords: Record<MoveDirection, string> = {
+  up: "ökning",
+  down: "minskning",
+  flat: "oförändrad",
+};
+
 function directionWord(direction: MoveDirection): string {
-  return direction === "up"
-    ? "ökning"
-    : direction === "down"
-      ? "minskning"
-      : "oförändrad";
+  return directionWords[direction];
 }
 
 function Move({ before, after }: { before: number; after: number }) {
@@ -463,11 +479,11 @@ function AnimatedValue({
   identity,
   value,
   className,
-}: {
+}: Readonly<{
   identity: string;
   value: string;
   className: string;
-}) {
+}>) {
   const element = useRef<HTMLSpanElement>(null);
   const previous = useRef<{ identity: string; value: string } | null>(null);
 
@@ -475,16 +491,12 @@ function AnimatedValue({
     const prior = previous.current;
     previous.current = { identity, value };
     const node = element.current;
-    if (
-      !node ||
-      !prior ||
-      prior.identity !== identity ||
-      prior.value === value
-    ) {
+    if (!node || prior?.identity !== identity || prior?.value === value) {
       return;
     }
     node.classList.remove("tv-value-changed");
-    void node.offsetWidth;
+    // Force a reflow so the pop animation restarts on every change.
+    node.getBoundingClientRect();
     node.classList.add("tv-value-changed");
     const timer = window.setTimeout(() => {
       node.classList.remove("tv-value-changed");
@@ -872,26 +884,35 @@ function FinalCeremony({
 
 function TickerItem({
   entry,
+  compact = false,
   ariaHidden = false,
-}: {
+}: Readonly<{
   entry: TickerEntry;
+  /** Marquee/static strip: single line with capped text. */
+  compact?: boolean;
   ariaHidden?: boolean;
-}) {
+}>) {
+  const time = formatNewsTime(entry.createdAt);
   return (
     <span
       className="tv-ticker-item"
       data-result={entry.result ? "true" : undefined}
       aria-hidden={ariaHidden ? "true" : undefined}
     >
-      <time dateTime={entry.createdAt}>
-        {newsTime.format(new Date(entry.createdAt))}
-      </time>
-      <span className="tv-ticker-reason">{entry.reason}</span>
-      {entry.placements.map((placement) => (
-        <span className="tv-ticker-placement" key={placement}>
-          {placement}
+      {time && <time dateTime={entry.createdAt}>{time}</time>}
+      <span className="tv-ticker-reason" title={entry.reason}>
+        {compact ? entry.shortReason : entry.reason}
+      </span>
+      {entry.placements.map((placement, index) => (
+        <span className="tv-ticker-placement" key={`${index}-${placement}`}>
+          {compact
+            ? compactTickerText(placement, TICKER_PLACEMENT_MAX)
+            : placement}
         </span>
       ))}
+      {entry.count > 1 && (
+        <span className="tv-ticker-count">· {entry.count} händelser</span>
+      )}
       {entry.change && (
         <span className="tv-ticker-change">
           {entry.change.companyName}{" "}
@@ -902,47 +923,87 @@ function TickerItem({
           >
             {entry.change.label}
           </span>
+          {entry.change.otherCompanies > 0 && (
+            <span className="tv-ticker-others">
+              {" "}
+              +{entry.change.otherCompanies} bolag
+            </span>
+          )}
         </span>
       )}
     </span>
   );
 }
 
+function TickerShell({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <section className="tv-news tv-ticker" aria-label="Börsnytt">
+      <h2>Börsnytt</h2>
+      {children}
+    </section>
+  );
+}
+
 function NewsTicker({
   news,
   companies,
-}: {
+}: Readonly<{
   news: MarketNews[];
   companies: PublicParty["companies"];
-}) {
+}>) {
   const motion = useTvMotion();
   const entries = buildTickerEntries(news, companies, 4);
 
   if (!entries.length) {
     return (
-      <section className="tv-news tv-ticker" aria-label="Börsnytt">
-        <h2>Börsnytt</h2>
-        <p className="tv-muted">Börsens händelser visas här.</p>
-      </section>
+      <TickerShell>
+        <p className="tv-muted">
+          Inga händelser ännu – börsens nyheter visas här.
+        </p>
+      </TickerShell>
     );
   }
 
   if (!motion) {
     return (
-      <section className="tv-news tv-ticker" aria-label="Börsnytt">
-        <h2>Börsnytt</h2>
-        <ul className="tv-ticker-list" role="list" tabIndex={0}>
+      <TickerShell>
+        {/* The reduced-motion ticker is a scrollable region: it must stay
+            keyboard-focusable (WCAG 2.1.1) and keep list semantics for
+            assistive tech, hence the explicit role and tabIndex. */}
+        <ul
+          className="tv-ticker-list"
+          aria-label="Senaste händelser"
+          role="list" // NOSONAR explicit list role is intentional a11y documentation
+          tabIndex={0} // NOSONAR scrollable news region must be keyboard-focusable
+        >
           {entries.map((entry) => (
             <li key={entry.id}>
               <TickerItem entry={entry} />
             </li>
           ))}
         </ul>
-      </section>
+      </TickerShell>
     );
   }
 
-  const repeatCount = tickerGroupRepeatCount(entries);
+  // One short event is shown once, statically: no repeating placeholder
+  // loop. A richer or longer single event scrolls instead of clipping.
+  const repeatCount =
+    entries.length === 1 ? 1 : tickerGroupRepeatCount(entries);
+  const staticSingle =
+    entries.length === 1 && tickerUsesStaticStrip(entries[0]!);
+  if (staticSingle) {
+    return (
+      <TickerShell>
+        <div className="tv-ticker-viewport">
+          <div className="tv-ticker-static">
+            <TickerItem entry={entries[0]!} compact />
+          </div>
+        </div>
+      </TickerShell>
+    );
+  }
+
   const style = {
     "--tv-ticker-duration": `${tickerDurationSeconds(entries, repeatCount)}s`,
   } as CSSProperties;
@@ -952,14 +1013,14 @@ function NewsTicker({
         <TickerItem
           key={`${group}-${iteration}-${entry.id}`}
           entry={entry}
+          compact
           ariaHidden={group === "primary" && iteration > 0}
         />
       )),
     );
 
   return (
-    <section className="tv-news tv-ticker" aria-label="Börsnytt">
-      <h2>Börsnytt</h2>
+    <TickerShell>
       <div className="tv-ticker-viewport">
         <div className="tv-ticker-track" style={style}>
           <div className="tv-ticker-group">{renderGroup("primary")}</div>
@@ -968,7 +1029,7 @@ function NewsTicker({
           </div>
         </div>
       </div>
-    </section>
+    </TickerShell>
   );
 }
 

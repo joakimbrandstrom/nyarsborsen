@@ -743,8 +743,37 @@ main.tv-board::before {
   font-size: 0.85em;
 }
 
+.tv-ticker-static {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tv-ticker-static .tv-ticker-item {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* Ellipsis safety if a static reason still exceeds the strip width. */
+.tv-ticker-static .tv-ticker-reason {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tv-ticker-reason {
   font-weight: 650;
+}
+
+.tv-ticker-count {
+  color: var(--tv-muted);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tv-ticker-others {
+  color: var(--tv-muted);
+  white-space: nowrap;
 }
 
 .tv-ticker-placement {
@@ -1018,6 +1047,15 @@ main.tv-board::before {
 @media (max-width: 720px) {
   .tv-awards {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Reduced motion: decorative entrance/pop animations must not run. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-value-changed,
+  .tv-ticker-item[data-result="true"],
+  .tv-award {
+    animation: none;
   }
 }
 

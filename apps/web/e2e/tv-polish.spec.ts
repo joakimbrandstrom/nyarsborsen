@@ -1,11 +1,37 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { PublicSnapshot } from "@nyarsborsen/shared/live";
+import type { MarketNews, PublicSnapshot } from "@nyarsborsen/shared/live";
 import {
   getHostSecret,
   openPage,
   startTestServer,
   stopTestServer,
 } from "./test-server.js";
+
+async function mockPublicSnapshotNews(
+  page: Page,
+  build: (snapshot: PublicSnapshot) => MarketNews[],
+): Promise<void> {
+  await page.route("**/snapshot/public", async (route) => {
+    const response = await route.fetch();
+    const snapshot = (await response.json()) as PublicSnapshot;
+    snapshot.news = build(snapshot);
+    await route.fulfill({ response, json: snapshot });
+  });
+}
+
+async function reloadExpectParty(page: Page, partyName: string): Promise<void> {
+  await page.reload();
+  await expect(page.getByRole("heading", { name: partyName })).toBeVisible();
+}
+
+async function expectTickerStaticItems(
+  page: Page,
+  count: number,
+): Promise<void> {
+  await expect(page.locator(".tv-ticker-static .tv-ticker-item")).toHaveCount(
+    count,
+  );
+}
 
 test.beforeAll(async () => {
   await startTestServer("tv-polish.sqlite");
@@ -105,23 +131,11 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
 
       const ticker = tvPage.getByRole("region", { name: "Börsnytt" });
       await expect(ticker).toBeVisible();
-      await expect(ticker.locator(".tv-ticker-track")).toBeVisible();
-      await expect(
-        ticker.locator('.tv-ticker-group[aria-hidden="true"]'),
-      ).toHaveCount(1);
-      const tickerWidths = await ticker.evaluate((element) => {
-        const viewport = element.querySelector<HTMLElement>(
-          ".tv-ticker-viewport",
-        );
-        const group = element.querySelector<HTMLElement>(".tv-ticker-group");
-        return {
-          viewport: viewport?.clientWidth ?? 0,
-          group: group?.getBoundingClientRect().width ?? 0,
-        };
-      });
-      expect(tickerWidths.viewport).toBeGreaterThan(0);
-      expect(tickerWidths.group).toBeGreaterThanOrEqual(
-        tickerWidths.viewport - 1,
+      // A single event is shown once, statically: no repeating marquee loop.
+      await expect(ticker.locator(".tv-ticker-track")).toHaveCount(0);
+      await expectTickerStaticItems(tvPage, 1);
+      await expect(ticker.locator(".tv-ticker-static")).toContainText(
+        "Handeln är öppen.",
       );
       await expect(tvPage.locator('.tv-sr-only[role="status"]')).toContainText(
         "Handeln är öppen",
@@ -148,6 +162,33 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
     });
 
+    await test.step("scrolls a single long event instead of clipping it", async () => {
+      await mockPublicSnapshotNews(tvPage, (snapshot) => [
+        {
+          id: "long-single-e2e",
+          revision: snapshot.party.revision,
+          kind: "game",
+          reason: "MycketInformation. ".repeat(10),
+          createdAt: new Date().toISOString(),
+          placements: [],
+          changes: [],
+        },
+      ]);
+      await reloadExpectParty(tvPage, partyName);
+      const ticker = tvPage.getByRole("region", { name: "Börsnytt" });
+      await expect(ticker.locator(".tv-ticker-static")).toHaveCount(0);
+      await expect(ticker.locator(".tv-ticker-track")).toBeVisible();
+      // One event scrolls once per loop: no repeated placeholder copies.
+      await expect(
+        ticker.locator(
+          '.tv-ticker-group:not([aria-hidden="true"]) .tv-ticker-item',
+        ),
+      ).toHaveCount(1);
+      await tvPage.unroute("**/snapshot/public");
+      await reloadExpectParty(tvPage, partyName);
+      await expectTickerStaticItems(tvPage, 1);
+    });
+
     await test.step("follows the operating system reduced-motion setting without TV-only controls", async () => {
       await expect(
         tvPage.getByRole("button", { name: /^(Rörelse|Ljud) (på|av)$/ }),
@@ -158,7 +199,16 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
         "off",
       );
       await expect(tvPage.locator(".tv-ticker-track")).toHaveCount(0);
+      await expect(tvPage.locator(".tv-ticker-static")).toHaveCount(0);
       await expect(tvPage.locator(".tv-ticker-list")).toBeVisible();
+      // The scrollable reduced-motion list stays keyboard reachable with
+      // explicit list semantics.
+      const tickerList = tvPage.locator(".tv-ticker-list");
+      await expect(tickerList).toHaveAttribute("tabindex", "0");
+      await expect(tickerList).toHaveAttribute("role", "list");
+      await tickerList.focus();
+      await expect(tickerList).toBeFocused();
+      await expect(tickerList).toContainText("Handeln är öppen.");
       const quoteAnimation = await tvPage
         .locator(".tv-quote-value")
         .first()
@@ -170,7 +220,9 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
         "data-tv-motion",
         "on",
       );
-      await expect(tvPage.locator(".tv-ticker-track")).toBeVisible();
+      // Still one event: static strip, no scrolling loop and no list.
+      await expect(tvPage.locator(".tv-ticker-track")).toHaveCount(0);
+      await expectTickerStaticItems(tvPage, 1);
       await expect(tvPage.locator(".tv-ticker-list")).toHaveCount(0);
       await tvPage.reload();
       await expect(
@@ -227,9 +279,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
       await tvPage.setViewportSize({ width: 1280, height: 720 });
       await tvPage.emulateMedia({ reducedMotion: "reduce" });
 
-      await tvPage.route("**/snapshot/public", async (route) => {
-        const response = await route.fetch();
-        const snapshot = (await response.json()) as PublicSnapshot;
+      await mockPublicSnapshotNews(tvPage, (snapshot) => {
         const company = snapshot.party.companies[0];
         if (!company) throw new Error("TV snapshot has no company.");
         const outcomes = [
@@ -244,7 +294,7 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
           "ninth",
           "tenth",
         ] as const;
-        snapshot.news = [
+        return [
           {
             id: "ranked-result-e2e",
             revision: snapshot.party.revision,
@@ -262,12 +312,8 @@ test("TV header keeps fullscreen/status and the board follows OS reduced motion 
           },
           ...snapshot.news,
         ];
-        await route.fulfill({ response, json: snapshot });
       });
-      await tvPage.reload();
-      await expect(
-        tvPage.getByRole("heading", { name: partyName }),
-      ).toBeVisible();
+      await reloadExpectParty(tvPage, partyName);
       await expect(tvPage.locator(".tv-ticker-list")).toContainText(
         "Tiondeplats",
       );
