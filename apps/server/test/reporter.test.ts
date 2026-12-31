@@ -1315,37 +1315,29 @@ describe("reporter API, authorization and fallback behavior", () => {
       setup;
     const initial = await hostSnapshot();
     expect(initial.reporter.settings.displaySeconds).toBe(20);
-    for (const invalidDisplay of [2, 121, 1.5]) {
-      const invalid = await app.inject({
+    const settingsPayload = (enabled: boolean, displaySeconds: number) => ({
+      enabled,
+      quiet: false,
+      minIntervalSeconds: 30,
+      maxIntervalSeconds: 60,
+      displaySeconds,
+    });
+    const postSettings = (payload: unknown) =>
+      app.inject({
         method: "POST",
         url: `${partyPath}/reporter/settings`,
         headers: auth(host.token),
-        payload: {
-          enabled: true,
-          quiet: false,
-          minIntervalSeconds: 30,
-          maxIntervalSeconds: 60,
-          displaySeconds: invalidDisplay,
-        },
+        payload: payload as Record<string, unknown>,
       });
+    for (const invalidDisplay of [2, 121, 1.5]) {
+      const invalid = await postSettings(settingsPayload(true, invalidDisplay));
       expect(invalid.statusCode).toBe(400);
       expect(invalid.json()).toMatchObject({
         error: "invalid_reporter_settings",
       });
     }
     for (const displaySeconds of [3, 120]) {
-      const valid = await app.inject({
-        method: "POST",
-        url: `${partyPath}/reporter/settings`,
-        headers: auth(host.token),
-        payload: {
-          enabled: false,
-          quiet: false,
-          minIntervalSeconds: 30,
-          maxIntervalSeconds: 60,
-          displaySeconds,
-        },
-      });
+      const valid = await postSettings(settingsPayload(false, displaySeconds));
       expect(valid.statusCode).toBe(200);
       expect(
         valid.json<{ reporter: HostReporterState }>().reporter.settings
@@ -1399,18 +1391,7 @@ describe("reporter API, authorization and fallback behavior", () => {
       closingReport?.id,
     );
 
-    const disabled = await app.inject({
-      method: "POST",
-      url: `${partyPath}/reporter/settings`,
-      headers: auth(host.token),
-      payload: {
-        enabled: false,
-        quiet: false,
-        minIntervalSeconds: 30,
-        maxIntervalSeconds: 60,
-        displaySeconds: 12,
-      },
-    });
+    const disabled = await postSettings(settingsPayload(false, 12));
     expect(disabled.statusCode).toBe(200);
     expect((await publicSnapshot()).reporter).toMatchObject({
       closingReport: null,
