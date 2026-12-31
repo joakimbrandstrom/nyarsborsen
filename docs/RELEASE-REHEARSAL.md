@@ -320,7 +320,7 @@ not satisfy them and are not a claim of live-device validation.
 
 Recorded for this branch on 2026-12-31 (macOS, Node v24.24.0, Playwright
 Chromium headless shell, fresh temporary SQLite databases). Tested code commit:
-`9faeed4bbfa4852d680bc3515307482944fa62df`; documentation-only updates follow
+`27fb59ee64efd9aced446df24919d014ba38eb39`; documentation-only updates follow
 that commit.
 
 | Command                                 | Result                                                    |
@@ -333,7 +333,7 @@ that commit.
 | `npm audit --omit=dev`                  | Passed (0 vulnerabilities)                                |
 | `npm run build`                         | Passed                                                    |
 | `npm run test:e2e`                      | Passed (23 tests, 1.8m)                                   |
-| Targeted ten-participant Playwright run | Passed (1 test, 22.3s)                                    |
+| Targeted ten-participant Playwright run | Passed (1 test, 24.0s)                                    |
 | `node scripts/compose-smoke.mjs`        | Not run locally (Docker work out of scope; PR CI runs it) |
 
 Performed checks:
