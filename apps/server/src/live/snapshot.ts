@@ -101,7 +101,7 @@ export function createSnapshotReader(
   const optionalEventReader = createOptionalEventReader(db);
   const shareholderMeetingReader = createShareholderMeetingReader(db);
   const closing = createClosingService(db);
-  const readStandings = createStandingsReader(db);
+  const standingsReader = createStandingsReader(db);
   const newsRows = db.prepare(`
     SELECT event.id, event.revision, event.kind,
       CASE WHEN event.kind = 'mission' THEN 'Ett hemligt uppdrag påverkade kursen.'
@@ -359,6 +359,7 @@ export function createSnapshotReader(
     const activeActivity = finalResults
       ? null
       : party.marketStatus.activeActivity;
+    const startingCash = party.marketRules.initialCash;
     return {
       party: finalResults
         ? { ...party, companies: finalResults.companies }
@@ -369,9 +370,17 @@ export function createSnapshotReader(
       news: readNews(party.id),
       history: readHistory(party),
       tradeTotals: readTradeTotals(party),
-      standings:
-        finalResults?.standings ??
-        readStandings(party.id, scoped.listCompanies()),
+      standings: finalResults
+        ? standingsReader.leaderboardFrom(
+            party.id,
+            finalResults.standings,
+            startingCash,
+          )
+        : standingsReader.leaderboard(
+            party.id,
+            scoped.listCompanies(),
+            startingCash,
+          ),
       announcedGames: finalResults
         ? []
         : games.filter(({ state }) => state === "announced"),

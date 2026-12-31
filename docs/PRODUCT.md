@@ -284,6 +284,41 @@ Launch, cancellation, skip and settlement are shown in public event news;
 cancelling or skipping never changes quotes. Event templates and play are
 voluntary and work without alcohol.
 
+## Portfolio returns and rank movement
+
+The TV leaderboard shows each personal investor's public net portfolio value in
+virtual SEK together with a clearly labeled signed percentage return relative
+to the party's configured starting virtual cash (`initialCash`, 10,000.00
+virtual SEK by default). The return is derived from the authoritative
+marked-to-market net value using exact integer minor units:
+`(net value - starting cash) / starting cash`, rounded half away from zero to
+whole basis points (hundredths of a percent). It is display-only and never
+changes portfolio valuation, trading or awards. When configured starting cash
+is zero no percentage is invented; a neutral dash is shown instead. Only the
+public investor name, company name, net value, derived percentage and rank
+movement are projected; holdings, cash breakdowns, quantities and trades stay
+private.
+
+Ranking movement compares the current public leaderboard with the committed
+leaderboard snapshot of the most recently completed activity. A completed
+activity is a settled activity that the host closes while the market is not
+closed; closing it captures an immutable snapshot atomically in the same
+transaction. Announcing, starting or settling an activity, cancelling an
+activity, browser refresh and reconnect do not create or change the baseline.
+Before any completed activity snapshot exists, no movement indicator is shown.
+Once one exists, rows show a neutral (`= 0`), up (`▲ +N`) or down (`▼ −N`)
+indicator with signed text and an accessible Swedish label, so color alone
+never conveys movement. Ranks use competition ranking on both the current and
+baseline leaderboards: investors with equal net values share a rank and the
+next rank skips, including ties across the baseline boundary. Movement is the
+baseline rank minus the current rank, so unchanged positions explicitly show
+neutral. A missing, malformed or different-roster baseline shows no indicator
+instead of inventing movement. Permanent market closure freezes the
+authoritative final standings; later activity lifecycle changes do not alter
+their displayed values or movement. The ten-person TV layout keeps the value,
+return and compact movement indicator on each row, and live updates, reload
+and reconnect derive identical values from the committed snapshot.
+
 ## Visual identity
 Original premium Swedish exchange / New Year gala styling: dark navy and
 charcoal, cream typography, a subtle metallic accent, red/green gains/losses

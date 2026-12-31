@@ -152,6 +152,40 @@ receipt, and reusing a key for a different trade is rejected. Portfolio
 valuation uses exact integer arithmetic, with position value and net value
 encoded as decimal strings in minor units.
 
+## Portfolio returns and leaderboard movement
+
+Public snapshot standings carry derived `returnBps` and `rankMovement` fields
+in addition to the existing public investor/company names and integer
+`netValue`. `returnBps` is an exact base-10 integer string of basis points
+(hundredths of a percent) computed server-side by shared
+`portfolioReturnBps` from the authoritative net value and the party's locked
+`marketRules.initialCash`, rounded half away from zero; it is null when
+starting cash is zero. `rankMovement` is computed by shared
+`leaderboardRankMovements` using competition ranking (equal net values share a
+rank and the next rank skips) on both current standings and the baseline.
+Movement is baseline rank minus current rank, with explicit up, down and flat
+directions plus position count and previous rank.
+
+Schema migration 15 adds `activity_leaderboard_snapshots`, keyed by party and
+activity with a unique committed party revision, immutable triggers and only
+`companyId`/`netValue` public entries. `closeGame` inserts the snapshot in the
+same transaction as closing a settled activity when the party is not closed or
+archived. Announcements, starts, settlements, cancellations, browser refreshes
+and reconnects never insert snapshots, so the reference point is the latest
+completed activity by committed revision. Existing databases migrate with an
+empty table, so they show no movement indicator until an activity completes.
+The latest snapshot is validated against the current roster and integer net
+values; an absent, malformed or different-roster baseline yields null
+movement instead of invented indicators.
+
+`FinalResults` stored JSON keeps its existing frozen shape for compatibility.
+The public snapshot projection enriches stored final standings with derived
+return and movement values from the locked starting cash and immutable baseline.
+Closing an activity after permanent market closure skips snapshot capture so
+the authoritative final standings and their indicators remain frozen. No
+trading, valuation or award calculation changes; the public projection still
+never exposes holdings, cash ledger entries, trades or participant IDs.
+
 ## Activity-driven trading halts
 
 Schema migration 11 extends `games` with immutable activity lifecycle fields

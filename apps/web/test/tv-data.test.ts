@@ -5,10 +5,14 @@ import {
   companyAwardWinners,
   companyCeoName,
   formatNewsTime,
+  formatReturnBps,
   investorAwardNames,
   marketMovers,
   moveDirection,
   priceMove,
+  rankMovementDisplay,
+  rankingReturnAriaLabel,
+  returnDirection,
   historyGeometry,
   historyScale,
   MIN_HISTORY_RATIO,
@@ -32,6 +36,49 @@ describe("TV market formatting", () => {
     expect(priceMove(10000, 12000).label).toBe("+20,00\u00a0%");
     expect(priceMove(10000, 9500).label).toBe("−5,00\u00a0%");
     expect(priceMove(10000, 10000).label).toBe("0,00\u00a0%");
+  });
+
+  it("formats signed portfolio returns and ranking movement as text alternatives", () => {
+    expect(formatReturnBps("200")).toBe("+2,00\u00a0%");
+    expect(formatReturnBps("-100")).toBe("−1,00\u00a0%");
+    expect(formatReturnBps("0")).toBe("0,00\u00a0%");
+    expect(formatReturnBps("-5")).toBe("−0,05\u00a0%");
+    expect(formatReturnBps(null)).toBe("–");
+    expect(formatReturnBps("123456")).toBe("+1\u00a0234,56\u00a0%");
+    expect(returnDirection("200")).toBe("up");
+    expect(returnDirection("-100")).toBe("down");
+    expect(returnDirection("0")).toBe("flat");
+    expect(returnDirection(null)).toBeNull();
+    expect(rankingReturnAriaLabel("200", 1_000_000)).toBe(
+      "Avkastning +2,00\u00a0% mot startkapitalet 10\u00a0000,00 virtuella SEK",
+    );
+    expect(rankingReturnAriaLabel(null)).toBe("Avkastning kan inte beräknas");
+    expect(rankMovementDisplay(null)).toBeNull();
+    expect(
+      rankMovementDisplay({ direction: "up", positions: 2, previousRank: 3 }),
+    ).toEqual({
+      direction: "up",
+      label: "▲ +2",
+      ariaLabel: "Plats upp 2 jämfört med senaste avslutade aktiviteten",
+    });
+    expect(
+      rankMovementDisplay({
+        direction: "down",
+        positions: 1,
+        previousRank: 1,
+      }),
+    ).toEqual({
+      direction: "down",
+      label: "▼ −1",
+      ariaLabel: "Plats ner 1 jämfört med senaste avslutade aktiviteten",
+    });
+    expect(
+      rankMovementDisplay({ direction: "flat", positions: 0, previousRank: 2 }),
+    ).toEqual({
+      direction: "flat",
+      label: "= 0",
+      ariaLabel: "Plats oförändrad jämfört med senaste avslutade aktiviteten",
+    });
   });
 
   it("ranks movers by absolute change and shares tied leaderboard positions", () => {

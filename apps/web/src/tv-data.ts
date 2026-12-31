@@ -7,6 +7,8 @@ import type { PublicCompany } from "@nyarsborsen/shared/lobby";
 import type {
   MarketHistory,
   MarketNews,
+  RankMovement,
+  RankMovementDirection,
   Standing,
 } from "@nyarsborsen/shared/live";
 import { formatGamePlacements } from "./activity-results.js";
@@ -58,6 +60,68 @@ export function moveDirection(before: number, after: number): MoveDirection {
   if (after > before) return "up";
   if (after < before) return "down";
   return "flat";
+}
+
+/** Signed Swedish percentage from exact integer basis points (hundredths of %). */
+export function formatReturnBps(returnBps: string | null): string {
+  if (returnBps === null) return "–";
+  const bps = BigInt(returnBps);
+  const negative = bps < 0n;
+  const absolute = negative ? -bps : bps;
+  const fraction = (absolute % 100n).toString().padStart(2, "0");
+  const sign = negative ? "−" : bps > 0n ? "+" : "";
+  return `${sign}${wholeNumber.format(absolute / 100n)},${fraction}\u00a0%`;
+}
+
+export function returnDirection(
+  returnBps: string | null,
+): MoveDirection | null {
+  if (returnBps === null) return null;
+  const bps = BigInt(returnBps);
+  return bps > 0n ? "up" : bps < 0n ? "down" : "flat";
+}
+
+export interface RankMovementDisplay {
+  direction: RankMovementDirection;
+  /** Signed/shape text alternative so color alone never conveys movement. */
+  label: string;
+  ariaLabel: string;
+}
+
+export function rankMovementDisplay(
+  movement: RankMovement | null,
+): RankMovementDisplay | null {
+  if (!movement) return null;
+  if (movement.direction === "up") {
+    return {
+      direction: "up",
+      label: `▲ +${movement.positions}`,
+      ariaLabel: `Plats upp ${movement.positions} jämfört med senaste avslutade aktiviteten`,
+    };
+  }
+  if (movement.direction === "down") {
+    return {
+      direction: "down",
+      label: `▼ −${movement.positions}`,
+      ariaLabel: `Plats ner ${movement.positions} jämfört med senaste avslutade aktiviteten`,
+    };
+  }
+  return {
+    direction: "flat",
+    label: "= 0",
+    ariaLabel: "Plats oförändrad jämfört med senaste avslutade aktiviteten",
+  };
+}
+
+export function rankingReturnAriaLabel(
+  returnBps: string | null,
+  startingCash?: number,
+): string {
+  if (returnBps === null) return "Avkastning kan inte beräknas";
+  const value = formatReturnBps(returnBps);
+  return startingCash === undefined
+    ? `Avkastning ${value} mot startkapitalet`
+    : `Avkastning ${value} mot startkapitalet ${tvMoney(startingCash)} virtuella SEK`;
 }
 
 export interface TickerChange {
@@ -399,7 +463,7 @@ export function marketMovers(companies: readonly PublicCompany[]) {
     .slice(0, 3);
 }
 
-export function rankStandings(standings: readonly Standing[]) {
+export function rankStandings<T extends Standing>(standings: readonly T[]) {
   let rank = 0;
   let previous: string | undefined;
   return standings.map((standing, index) => {

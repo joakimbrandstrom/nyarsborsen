@@ -96,7 +96,7 @@ function requireParty(scoped: PartyRepository) {
 }
 
 export function createClosingService(db: DatabaseSync) {
-  const readStandings = createStandingsReader(db);
+  const readStandings = createStandingsReader(db).read;
   const read = db.prepare(`
     SELECT idempotency_key AS key, results_json AS json FROM final_market_results WHERE party_id = ?
   `);

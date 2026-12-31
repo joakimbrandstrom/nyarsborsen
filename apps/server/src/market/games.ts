@@ -22,6 +22,7 @@ import {
 } from "./events.js";
 import { readActiveActivity, readPartyMarketState } from "./market-state.js";
 import { readMarketRules } from "./rules.js";
+import { captureLeaderboardSnapshot } from "../trading/standings.js";
 
 const rankOutcomes = ACTIVITY_RANK_IMPACT_KEYS;
 type RankOutcome = (typeof rankOutcomes)[number];
@@ -718,6 +719,9 @@ export function closeGame(
       request,
       now,
     );
+    if (party.state !== "closed" && party.state !== "archived") {
+      captureLeaderboardSnapshot(db, partyId, gameId, revision, now);
+    }
     return getGame(db, partyId, gameId);
   });
 }

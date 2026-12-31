@@ -87,6 +87,8 @@ export {
 export {
   companyCeoName,
   investorAwardNames,
+  leaderboardRankMovements,
+  portfolioReturnBps,
   standingInvestorName,
   storedDisplayName,
 } from "./live.js";
@@ -115,6 +117,10 @@ export type {
   GamePlacement,
   GameResultOutcome,
   LastPlaceChoice,
+  LeaderboardSnapshotEntry,
+  LeaderboardStanding,
+  RankMovement,
+  RankMovementDirection,
 } from "./live.js";
 
 export type {
