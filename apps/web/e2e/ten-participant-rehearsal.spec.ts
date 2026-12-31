@@ -84,9 +84,21 @@ async function waitForFiniteAnimations(page: Page) {
   });
 }
 
-async function expectTenBoardLayout(page: Page, height: number) {
+async function expectTenBoardLayout(
+  page: Page,
+  height: number,
+  options: { movementCount?: number } = {},
+) {
   await expect(page.locator(".tv-quote-table tbody tr")).toHaveCount(10);
   await expect(page.locator(".tv-standings .tv-ranking li")).toHaveCount(10);
+  await expect(page.locator(".tv-standings .tv-ranking-return")).toHaveCount(
+    10,
+  );
+  if (options.movementCount !== undefined) {
+    await expect(page.locator(".tv-rank-movement")).toHaveCount(
+      options.movementCount,
+    );
+  }
   await waitForFiniteAnimations(page);
   const metrics = await page.evaluate(() => {
     const viewport = { width: innerWidth, height: innerHeight };
@@ -107,6 +119,8 @@ async function expectTenBoardLayout(page: Page, height: number) {
         };
       });
     const header = document.querySelector<HTMLElement>(".tv-header");
+    const index = document.querySelector<HTMLElement>(".tv-index");
+    const indexBox = index?.getBoundingClientRect();
     const ticker = document.querySelector<HTMLElement>(".tv-news.tv-ticker");
     const standings = document.querySelector<HTMLElement>(".tv-standings");
     const quoteTable = document.querySelector<HTMLElement>(".tv-quote-table");
@@ -117,6 +131,8 @@ async function expectTenBoardLayout(page: Page, height: number) {
       docScrollHeight: doc.scrollHeight,
       rows: rect(".tv-quote-table tbody tr"),
       rankings: rect(".tv-standings .tv-ranking li"),
+      returns: rect(".tv-standings .tv-ranking-return"),
+      movements: rect(".tv-rank-movement"),
       companyNames: rect(".tv-quote-table .tv-company-name"),
       ceos: rect(".tv-quote-table .tv-company-ceo"),
       charts: rect(".tv-history-chart"),
@@ -127,6 +143,23 @@ async function expectTenBoardLayout(page: Page, height: number) {
       headerClientWidth: header?.clientWidth ?? 0,
       headerBottom: headerBox?.bottom ?? Infinity,
       headerText: header?.textContent ?? "",
+      indexInsideHeader: Boolean(index && header?.contains(index)),
+      indexBox: indexBox
+        ? {
+            top: indexBox.top,
+            bottom: indexBox.bottom,
+            left: indexBox.left,
+            right: indexBox.right,
+            width: indexBox.width,
+            height: indexBox.height,
+            text: index?.textContent?.trim() ?? "",
+            label: index?.getAttribute("aria-label") ?? "",
+            trendLabel:
+              index
+                ?.querySelector(".tv-index-trend")
+                ?.getAttribute("aria-label") ?? "",
+          }
+        : null,
       quoteTableRight: quoteTable?.getBoundingClientRect().right ?? Infinity,
       standingsBottom: standings?.getBoundingClientRect().bottom ?? Infinity,
       tickerTop: ticker?.getBoundingClientRect().top ?? 0,
@@ -145,6 +178,7 @@ async function expectTenBoardLayout(page: Page, height: number) {
   expect(metrics.docScrollHeight).toBeLessThanOrEqual(metrics.viewport.height);
   expect(metrics.rows).toHaveLength(10);
   expect(metrics.rankings).toHaveLength(10);
+  expect(metrics.returns).toHaveLength(10);
   expect(metrics.companyNames).toHaveLength(10);
   expect(metrics.ceos).toHaveLength(10);
   expect(metrics.charts).toHaveLength(10);
@@ -152,8 +186,25 @@ async function expectTenBoardLayout(page: Page, height: number) {
     metrics.chartLabels.every((label) => label.includes("Kurshistorik för")),
   ).toBe(true);
   expect(metrics.headerText).toContain("Direktansluten");
+  expect(metrics.headerText).toContain("NYÅRS10");
   expect(metrics.headerScrollWidth).toBeLessThanOrEqual(
     metrics.headerClientWidth + 1,
+  );
+  expect(metrics.indexInsideHeader).toBe(true);
+  expect(metrics.indexBox).not.toBeNull();
+  expect(metrics.indexBox!.text).toContain("NYÅRS10");
+  expect(metrics.indexBox!.label).toBe("Marknadsindex NYÅRS10");
+  expect(metrics.indexBox!.trendLabel).toMatch(
+    /^Trend för NYÅRS10: \d+ registrerad(e)? punkt(er)?$/,
+  );
+  expect(metrics.indexBox!.width).toBeGreaterThan(0);
+  expect(metrics.indexBox!.height).toBeGreaterThan(0);
+  expect(metrics.indexBox!.left).toBeGreaterThanOrEqual(0);
+  expect(metrics.indexBox!.right).toBeLessThanOrEqual(
+    metrics.viewport.width + 0.5,
+  );
+  expect(metrics.indexBox!.bottom).toBeLessThanOrEqual(
+    metrics.headerBottom + 0.5,
   );
   expect(metrics.quoteTableRight).toBeLessThanOrEqual(metrics.viewport.width);
   expect(metrics.standingsBottom).toBeLessThanOrEqual(metrics.tickerTop + 0.5);
@@ -183,6 +234,26 @@ async function expectTenBoardLayout(page: Page, height: number) {
         metrics.rankings[index - 1]!.bottom - 0.5,
       );
     }
+    const returned = metrics.returns[index]!;
+    expect(returned.width).toBeGreaterThan(0);
+    expect(returned.height).toBeGreaterThan(0);
+    expect(returned.left).toBeGreaterThanOrEqual(ranking.left - 0.5);
+    expect(returned.right).toBeLessThanOrEqual(metrics.viewport.width + 0.5);
+    expect(returned.top).toBeGreaterThanOrEqual(ranking.top - 0.5);
+    expect(returned.bottom).toBeLessThanOrEqual(ranking.bottom + 0.5);
+    expect(returned.scrollWidth).toBeLessThanOrEqual(returned.clientWidth + 1);
+    const movement = metrics.movements[index];
+    if (movement) {
+      expect(movement.width).toBeGreaterThan(0);
+      expect(movement.height).toBeGreaterThan(0);
+      expect(movement.left).toBeGreaterThanOrEqual(ranking.left - 0.5);
+      expect(movement.right).toBeLessThanOrEqual(metrics.viewport.width + 0.5);
+      expect(movement.top).toBeGreaterThanOrEqual(ranking.top - 0.5);
+      expect(movement.bottom).toBeLessThanOrEqual(ranking.bottom + 0.5);
+      expect(movement.scrollWidth).toBeLessThanOrEqual(
+        movement.clientWidth + 1,
+      );
+    }
   }
   for (const company of metrics.companyNames) {
     expect(company.height).toBeGreaterThan(0);
@@ -198,6 +269,18 @@ async function expectTenBoardLayout(page: Page, height: number) {
     expect(chart.left).toBeGreaterThanOrEqual(0);
     expect(chart.right).toBeLessThanOrEqual(metrics.viewport.width + 0.5);
   }
+}
+
+async function freezeFinalStandingsPageOne(page: Page) {
+  const standings = page.locator(".tv-final-standings");
+  const pager = standings.locator(".tv-pager");
+  await pager.getByRole("button", { name: "Nästa sida" }).click();
+  for (let step = 0; step < 3; step += 1) {
+    if ((await pager.innerText()).includes("Sida 1 av 3")) break;
+    await pager.getByRole("button", { name: "Nästa sida" }).click();
+  }
+  await expect(pager).toContainText("Sida 1 av 3");
+  return standings.locator(".tv-ranking").innerText();
 }
 
 async function expectFinalCeremonyLayout(page: Page, height: number) {
@@ -224,6 +307,10 @@ async function expectFinalCeremonyLayout(page: Page, height: number) {
           clientHeight: element.clientHeight,
         };
       });
+    const header = document.querySelector<HTMLElement>(".tv-header");
+    const index = document.querySelector<HTMLElement>(".tv-index");
+    const indexBox = index?.getBoundingClientRect();
+    const headerBox = header?.getBoundingClientRect();
     return {
       width: innerWidth,
       height: innerHeight,
@@ -232,6 +319,26 @@ async function expectFinalCeremonyLayout(page: Page, height: number) {
       awards: boxes(".tv-award"),
       standings: boxes(".tv-final-standings"),
       ceremony: boxes(".tv-ceremony"),
+      rankingRows: boxes(".tv-final-standings .tv-ranking li"),
+      returns: boxes(".tv-final-standings .tv-ranking-return"),
+      movements: boxes(".tv-final-standings .tv-rank-movement"),
+      indexInsideHeader: Boolean(index && header?.contains(index)),
+      headerBottom: headerBox?.bottom ?? Infinity,
+      indexBox: indexBox
+        ? {
+            top: indexBox.top,
+            bottom: indexBox.bottom,
+            left: indexBox.left,
+            right: indexBox.right,
+            width: indexBox.width,
+            height: indexBox.height,
+            text: index?.textContent?.trim() ?? "",
+            trendLabel:
+              index
+                ?.querySelector(".tv-index-trend")
+                ?.getAttribute("aria-label") ?? "",
+          }
+        : null,
     };
   });
 
@@ -240,10 +347,29 @@ async function expectFinalCeremonyLayout(page: Page, height: number) {
   expect(metrics.docScrollHeight).toBeLessThanOrEqual(metrics.height);
   expect(metrics.awards).toHaveLength(3);
   expect(metrics.ceremony).toHaveLength(1);
+  expect(metrics.rankingRows.length).toBeGreaterThan(0);
+  expect(metrics.returns).toHaveLength(metrics.rankingRows.length);
+  expect(metrics.movements).toHaveLength(metrics.rankingRows.length);
+  expect(metrics.indexInsideHeader).toBe(true);
+  expect(metrics.indexBox).not.toBeNull();
+  expect(metrics.indexBox!.text).toContain("NYÅRS10");
+  expect(metrics.indexBox!.trendLabel).toMatch(
+    /^Trend för NYÅRS10: \d+ registrerad(e)? punkt(er)?$/,
+  );
+  expect(metrics.indexBox!.width).toBeGreaterThan(0);
+  expect(metrics.indexBox!.height).toBeGreaterThan(0);
+  expect(metrics.indexBox!.left).toBeGreaterThanOrEqual(0);
+  expect(metrics.indexBox!.right).toBeLessThanOrEqual(metrics.width + 0.5);
+  expect(metrics.indexBox!.bottom).toBeLessThanOrEqual(
+    metrics.headerBottom + 0.5,
+  );
   for (const box of [
     ...metrics.awards,
     ...metrics.standings,
     ...metrics.ceremony,
+    ...metrics.rankingRows,
+    ...metrics.returns,
+    ...metrics.movements,
   ]) {
     expect(box.width).toBeGreaterThan(0);
     expect(box.height).toBeGreaterThan(0);
@@ -419,6 +545,253 @@ async function readStoredToken(page: Page, key: string): Promise<string> {
   return session.token;
 }
 
+const wholeNumberFormat = new Intl.NumberFormat("sv-SE");
+
+function expectedReturnBps(netValue: string, startingCash: number): string {
+  const net = BigInt(netValue);
+  const starting = BigInt(startingCash);
+  const difference = net - starting;
+  const negative = difference < 0n;
+  const absolute = negative ? -difference : difference;
+  const rounded = (absolute * 20_000n + starting) / (starting * 2n);
+  return (negative ? -rounded : rounded).toString();
+}
+
+function formatReturnBpsForDisplay(returnBps: string | null): string {
+  if (returnBps === null) return "–";
+  const bps = BigInt(returnBps);
+  const negative = bps < 0n;
+  const absolute = negative ? -bps : bps;
+  const fraction = (absolute % 100n).toString().padStart(2, "0");
+  const sign = negative ? "−" : bps > 0n ? "+" : "";
+  return `${sign}${wholeNumberFormat.format(absolute / 100n)},${fraction}\u00a0%`;
+}
+
+function expectedMovementDisplay(
+  movement: {
+    direction: "up" | "down" | "flat";
+    positions: number;
+  } | null,
+) {
+  if (!movement) return null;
+  if (movement.direction === "up") {
+    return {
+      label: `▲ +${movement.positions}`,
+      ariaLabel: `Plats upp ${movement.positions} jämfört med senaste avslutade aktiviteten`,
+    };
+  }
+  if (movement.direction === "down") {
+    return {
+      label: `▼ −${movement.positions}`,
+      ariaLabel: `Plats ner ${movement.positions} jämfört med senaste avslutade aktiviteten`,
+    };
+  }
+  return {
+    label: "= 0",
+    ariaLabel: "Plats oförändrad jämfört med senaste avslutade aktiviteten",
+  };
+}
+
+async function expectLeaderboardState(
+  page: Page,
+  partyId: string,
+  expectations: {
+    movement?: "absent" | "flat" | "mixed";
+  } = {},
+) {
+  const snapshot = await api<PublicSnapshot>(
+    `/api/parties/${partyId}/snapshot/public`,
+  );
+  const startingCash = snapshot.party.marketRules.initialCash;
+  expect(snapshot.standings).toHaveLength(10);
+  expect(snapshot).not.toHaveProperty("portfolio");
+  expect(snapshot).not.toHaveProperty("player");
+  const serialized = JSON.stringify(snapshot.standings);
+  expect(serialized).not.toContain('"holdings"');
+  expect(serialized).not.toContain('"cash"');
+  expect(serialized).not.toContain('"trades"');
+  expect(serialized).not.toContain('"quantity"');
+  const serializedPublic = JSON.stringify(snapshot);
+  expect(serializedPublic).not.toContain('"holdings"');
+  expect(serializedPublic).not.toContain('"portfolio"');
+  expect(serializedPublic).not.toContain('"trades"');
+  expect(serializedPublic).not.toContain('"cash"');
+  await expect(page.locator(".tv-standings .tv-panel-heading")).toContainText(
+    "Värde · avkastning mot startkapital",
+  );
+  await expect(page.locator(".tv-standings .tv-ranking-return")).toHaveCount(
+    10,
+  );
+  const rows = page.locator(".tv-standings .tv-ranking li");
+  await expect(rows).toHaveCount(10);
+  let movementCount = 0;
+  for (const standing of snapshot.standings) {
+    expect(standing).not.toHaveProperty("holdings");
+    expect(standing).not.toHaveProperty("cash");
+    expect(standing).not.toHaveProperty("trades");
+    expect(standing).not.toHaveProperty("quantity");
+    expect(standing.returnBps).toBe(
+      expectedReturnBps(standing.netValue, startingCash),
+    );
+    const row = rows.filter({
+      has: page.locator(".tv-ranking-name strong", {
+        hasText: standing.investorName,
+      }),
+    });
+    await expect(row).toHaveCount(1);
+    const expectedReturn = formatReturnBpsForDisplay(standing.returnBps);
+    const returnNode = row.locator(".tv-ranking-return");
+    await expect(returnNode.locator('[aria-hidden="true"]')).toHaveText(
+      expectedReturn,
+    );
+    await expect(returnNode).toHaveAttribute(
+      "title",
+      new RegExp(`Avkastning .* mot startkapitalet 10\\s000,00 virtuella SEK`),
+    );
+    await expect(returnNode.locator(".tv-sr-only")).toHaveText(
+      new RegExp(
+        `^Avkastning .* mot startkapitalet 10\\s000,00 virtuella SEK$`,
+      ),
+    );
+    const movementDisplay = expectedMovementDisplay(standing.rankMovement);
+    const movementNode = row.locator(".tv-rank-movement");
+    if (!movementDisplay) {
+      await expect(movementNode).toHaveCount(0);
+    } else {
+      movementCount += 1;
+      await expect(movementNode).toHaveCount(1);
+      await expect(movementNode).toHaveAttribute(
+        "aria-label",
+        movementDisplay.ariaLabel,
+      );
+      await expect(movementNode.locator('[aria-hidden="true"]')).toHaveText(
+        movementDisplay.label,
+      );
+    }
+  }
+  if (expectations.movement === "absent") {
+    expect(
+      snapshot.standings.every(({ rankMovement }) => rankMovement === null),
+    ).toBe(true);
+    expect(movementCount).toBe(0);
+    await expect(page.locator(".tv-rank-movement")).toHaveCount(0);
+  } else if (expectations.movement === "flat") {
+    expect(movementCount).toBe(10);
+    await expect(page.locator(".tv-rank-movement")).toHaveText(
+      Array.from({ length: 10 }, () => "= 0"),
+    );
+    await expect(page.locator(".tv-rank-movement").first()).toHaveAttribute(
+      "aria-label",
+      "Plats oförändrad jämfört med senaste avslutade aktiviteten",
+    );
+  } else if (expectations.movement === "mixed") {
+    expect(movementCount).toBe(10);
+    const player0 = snapshot.standings.find(
+      ({ investorName }) => investorName === playerAt(0).name,
+    );
+    const player2 = snapshot.standings.find(
+      ({ investorName }) => investorName === playerAt(2).name,
+    );
+    expect(player0?.rankMovement).toEqual({
+      direction: "up",
+      positions: 1,
+      previousRank: 2,
+    });
+    expect(player2?.rankMovement).toEqual({
+      direction: "down",
+      positions: 1,
+      previousRank: 1,
+    });
+    const player0Row = rows.filter({
+      has: page.locator(".tv-ranking-name strong", {
+        hasText: playerAt(0).name,
+      }),
+    });
+    const player2Row = rows.filter({
+      has: page.locator(".tv-ranking-name strong", {
+        hasText: playerAt(2).name,
+      }),
+    });
+    await expect(
+      player0Row.locator(".tv-rank-movement [aria-hidden='true']"),
+    ).toHaveText("▲ +1");
+    await expect(player0Row.locator(".tv-rank-movement")).toHaveAttribute(
+      "aria-label",
+      "Plats upp 1 jämfört med senaste avslutade aktiviteten",
+    );
+    await expect(
+      player2Row.locator(".tv-rank-movement [aria-hidden='true']"),
+    ).toHaveText("▼ −1");
+    await expect(player2Row.locator(".tv-rank-movement")).toHaveAttribute(
+      "aria-label",
+      "Plats ner 1 jämfört med senaste avslutade aktiviteten",
+    );
+  }
+  return snapshot;
+}
+
+async function expectIndexState(
+  page: Page,
+  partyId: string,
+  expected: {
+    value: string;
+    change: string;
+    points: number;
+    members: number;
+  },
+) {
+  const snapshot = await api<PublicSnapshot>(
+    `/api/parties/${partyId}/snapshot/public`,
+  );
+  const index = snapshot.marketIndex;
+  expect(index, "public snapshot marketIndex").not.toBeNull();
+  expect(index!.name).toBe("NYÅRS10");
+  expect(index!.baseValue).toBe(100);
+  expect(index!.value).toBeCloseTo(Number(expected.value.replace(",", ".")));
+  expect(index!.changePercent).toBeCloseTo(
+    Number(expected.change.replace(",", ".")),
+  );
+  expect(index!.memberCompanyIds).toHaveLength(expected.members);
+  expect(new Set(index!.memberCompanyIds).size).toBe(expected.members);
+  expect(index!.points).toHaveLength(expected.points);
+  expect(index!.points[0]).toMatchObject({ value: 100, changePercent: 0 });
+  expect(index!.points.at(-1)!.value).toBeCloseTo(index!.value);
+  const badge = page.locator(".tv-index");
+  await expect(badge).toHaveCount(1);
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveAttribute("aria-label", "Marknadsindex NYÅRS10");
+  await expect(badge).toHaveAttribute(
+    "data-direction",
+    expected.change.startsWith("+")
+      ? "up"
+      : expected.change.startsWith("−")
+        ? "down"
+        : "flat",
+  );
+  await expect(page.locator(".tv-index-name")).toHaveText("NYÅRS10");
+  await expect(page.locator(".tv-index-value")).toHaveText(expected.value);
+  await expect(page.locator(".tv-index .tv-move")).toContainText(
+    expected.change,
+  );
+  const pointLabel =
+    expected.points === 1
+      ? "1 registrerad punkt"
+      : `${expected.points} registrerade punkter`;
+  await expect(page.locator(".tv-index-trend")).toHaveAttribute(
+    "aria-label",
+    `Trend för NYÅRS10: ${pointLabel}`,
+  );
+  return index!;
+}
+
+async function expectNoIndex(page: Page, partyId: string) {
+  const snapshot = await api<PublicSnapshot>(
+    `/api/parties/${partyId}/snapshot/public`,
+  );
+  expect(snapshot.marketIndex).toBeNull();
+  await expect(page.locator(".tv-index")).toHaveCount(0);
+}
+
 test.beforeAll(async () => {
   await startTestServer("ten-participant-rehearsal.sqlite");
   mkdirSync(join(repositoryRoot, "test-results"), { recursive: true });
@@ -459,6 +832,8 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
   let newPartyId = "";
   let newCode = "";
   let missionText = "";
+  let frozenFinalPageOneText = "";
+  let frozenClosedStandingsJson = "";
   let slowestNavigationMs = 0;
   const getPlayerPage = (index: number) => {
     const page = playerPages[index];
@@ -604,6 +979,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
     });
 
     await test.step("open trading, trade, manually halt, reject direct trades, and resume", async () => {
+      await expectNoIndex(tvPage, partyId);
       await hostPage.getByRole("button", { name: "Öppna handeln" }).click();
       await hostPage.getByRole("button", { name: "Bekräfta öppning" }).click();
       await expect(
@@ -612,9 +988,17 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Handeln är öppen",
       );
-      await expectTenBoardLayout(tvPage, 1080);
+      await expectIndexState(tvPage, partyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 10,
+      });
+      await expectTenBoardLayout(tvPage, 1080, { movementCount: 0 });
+      await expectLeaderboardState(tvPage, partyId, { movement: "absent" });
 
       const buyer = getPlayerPage(0);
+      const holder = getPlayerPage(2);
       const targetCompany = playerAt(1).companyName;
       const portfolioBeforeTrade = await buyer
         .locator(".player-balances")
@@ -638,6 +1022,40 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         companyRow.getByRole("cell", { name: "2 / 0" }),
       ).toBeVisible();
 
+      const portfolioBeforeTradeHolder = await holder
+        .locator(".player-balances")
+        .innerText();
+      await holder
+        .getByRole("button", {
+          name: `Köp aktier i ${playerAt(0).companyName}`,
+        })
+        .click();
+      await holder.getByLabel("Antal aktier").fill("2");
+      await holder.getByRole("button", { name: "Förhandsgranska" }).click();
+      await holder.getByRole("button", { name: "Bekräfta köp" }).click();
+      await expect(
+        holder.getByRole("status").filter({ hasText: "Köpte 2 aktier" }),
+      ).toBeVisible();
+      await expect(
+        holder.getByText(`${playerAt(0).companyName} · 2 aktier`),
+      ).toBeVisible();
+      const holderCompanyRow = tvPage.getByRole("row").filter({
+        has: tvPage.getByRole("rowheader", { name: playerAt(0).companyName }),
+      });
+      await expect(
+        holderCompanyRow.getByRole("cell", { name: "2 / 0" }),
+      ).toBeVisible();
+      expect(await holder.locator(".player-balances").innerText()).not.toBe(
+        portfolioBeforeTradeHolder,
+      );
+      await expectIndexState(tvPage, partyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 10,
+      });
+      await expectLeaderboardState(tvPage, partyId, { movement: "absent" });
+
       await hostPage
         .getByLabel("Anledning till ändringen (valfri)")
         .fill("Manuell paus i repetitionen");
@@ -655,6 +1073,12 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Handeln är pausad",
       );
+      await expectIndexState(tvPage, partyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 10,
+      });
       const publicSnapshot = await api<PublicSnapshot>(
         `/api/parties/${partyId}/snapshot/public`,
       );
@@ -683,6 +1107,12 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(
         buyer.getByRole("button", { name: `Köp aktier i ${targetCompany}` }),
       ).toBeEnabled();
+      await expectIndexState(tvPage, partyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 10,
+      });
       expect(await buyer.locator(".player-balances").innerText()).not.toBe(
         portfolioBeforeTrade,
       );
@@ -691,6 +1121,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
     await test.step("start a physical activity, settle ranked results through tenth place, reveal, and reopen automatically", async () => {
       const buyer = getPlayerPage(0);
       const provider = getPlayerPage(1);
+      const holder = getPlayerPage(2);
       const quoteRow = (companyName: string) =>
         tvPage.getByRole("row").filter({
           has: tvPage.getByRole("rowheader", { name: companyName }),
@@ -716,6 +1147,9 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       const portfolioBeforeActivity = await buyer
         .locator(".player-balances")
         .innerText();
+      const portfolioBeforeActivityHolder = await holder
+        .locator(".player-balances")
+        .innerText();
 
       await hostPage.getByLabel("Aktivitetens namn").fill(activityName);
       await hostPage
@@ -735,6 +1169,12 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         "Handel pausad – aktivitet pågår",
       );
       await expect(tvPage.locator(".tv-status")).toContainText(activityName);
+      await expectIndexState(tvPage, partyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 10,
+      });
       await expect(
         buyer.getByRole("region", { name: "Börshändelser" }),
       ).toContainText("Handel pausad – aktivitet pågår");
@@ -805,6 +1245,12 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(confirm.locator(".host-records > li")).toHaveCount(10);
       await expect(confirm).toContainText("Tiondeplats");
       await expect(confirm).toContainText("120,00");
+      await expectIndexState(tvPage, partyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 10,
+      });
       await hostPage
         .getByRole("button", { name: "Fastställ resultat" })
         .click();
@@ -817,6 +1263,20 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Handel pausad – aktivitet pågår",
       );
+      await expectIndexState(tvPage, partyId, {
+        value: "105,90",
+        change: "+5,90",
+        points: 2,
+        members: 10,
+      });
+      const settledPublic = await api<PublicSnapshot>(
+        `/api/parties/${partyId}/snapshot/public`,
+      );
+      expect(
+        settledPublic.standings.every(
+          ({ rankMovement }) => rankMovement === null,
+        ),
+      ).toBe(true);
       const reveal = tvPage.getByRole("region", {
         name: `Resultat för ${activityName}`,
       });
@@ -847,6 +1307,33 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
           name: `Köp aktier i ${playerAt(1).companyName}`,
         }),
       ).toBeEnabled();
+      await expectIndexState(tvPage, partyId, {
+        value: "105,90",
+        change: "+5,90",
+        points: 2,
+        members: 10,
+      });
+      const afterActivityLeaderboard = await expectLeaderboardState(
+        tvPage,
+        partyId,
+        { movement: "flat" },
+      );
+      const afterActivityByInvestor = new Map(
+        afterActivityLeaderboard.standings.map((standing) => [
+          standing.investorName,
+          standing,
+        ]),
+      );
+      expect(afterActivityByInvestor.get(playerAt(0).name)).toMatchObject({
+        netValue: "1002000",
+        returnBps: "20",
+        rankMovement: { direction: "flat", positions: 0, previousRank: 2 },
+      });
+      expect(afterActivityByInvestor.get(playerAt(2).name)).toMatchObject({
+        netValue: "1004000",
+        returnBps: "40",
+        rankMovement: { direction: "flat", positions: 0, previousRank: 1 },
+      });
       await expect(
         tvPage.getByRole("region", { name: "Börsnytt" }),
       ).toContainText(`Resultat för ${activityName}`);
@@ -878,8 +1365,11 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(buyer.locator(".player-balances")).not.toHaveText(
         portfolioBeforeActivity,
       );
+      await expect(holder.locator(".player-balances")).not.toHaveText(
+        portfolioBeforeActivityHolder,
+      );
       await expect(provider.locator(".player-quote").first()).toBeVisible();
-      await expectTenBoardLayout(tvPage, 1080);
+      await expectTenBoardLayout(tvPage, 1080, { movementCount: 10 });
     });
 
     await test.step("approve a private mission, verify privacy/refresh/portfolio updates, and capture ten-row TV screenshots", async () => {
@@ -948,6 +1438,49 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(providerQuoteRow.locator(".tv-quote-value")).not.toHaveText(
         providerQuoteBeforeMission,
       );
+      await expectIndexState(tvPage, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
+      const afterMissionLeaderboard = await expectLeaderboardState(
+        tvPage,
+        partyId,
+        { movement: "mixed" },
+      );
+      const afterMissionByInvestor = new Map(
+        afterMissionLeaderboard.standings.map((standing) => [
+          standing.investorName,
+          standing,
+        ]),
+      );
+      expect(afterMissionByInvestor.get(playerAt(0).name)).toMatchObject({
+        netValue: "1005300",
+        returnBps: "53",
+        rankMovement: { direction: "up", positions: 1, previousRank: 2 },
+      });
+      expect(afterMissionByInvestor.get(playerAt(2).name)).toMatchObject({
+        netValue: "1004000",
+        returnBps: "40",
+        rankMovement: { direction: "down", positions: 1, previousRank: 1 },
+      });
+      expect(afterMissionByInvestor.get(playerAt(1).name)).toMatchObject({
+        netValue: "1000000",
+        returnBps: "0",
+        rankMovement: { direction: "flat", positions: 0, previousRank: 3 },
+      });
+      const publicAfterMission = await api<PublicSnapshot>(
+        `/api/parties/${partyId}/snapshot/public`,
+      );
+      const buyerToken = await readStoredToken(
+        buyer,
+        `nyarsborsen.player.${partyId}`,
+      );
+      expect(JSON.stringify(publicAfterMission)).not.toContain(buyerToken);
+      const leaderboardStableText = await tvPage
+        .locator(".tv-standings .tv-ranking")
+        .innerText();
 
       await provider.reload();
       await expect(
@@ -973,7 +1506,17 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         tvPage.getByRole("heading", { name: partyName }),
       ).toBeVisible();
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
-      await expectTenBoardLayout(tvPage, 1080);
+      await expectIndexState(tvPage, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
+      await expectLeaderboardState(tvPage, partyId, { movement: "mixed" });
+      expect(
+        await tvPage.locator(".tv-standings .tv-ranking").innerText(),
+      ).toBe(leaderboardStableText);
+      await expectTenBoardLayout(tvPage, 1080, { movementCount: 10 });
       await expect(tvPage.getByText(missionText, { exact: true })).toHaveCount(
         0,
       );
@@ -985,7 +1528,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         ),
       });
       await tvPage.setViewportSize({ width: 1366, height: 768 });
-      await expectTenBoardLayout(tvPage, 768);
+      await expectTenBoardLayout(tvPage, 768, { movementCount: 10 });
       await tvPage.screenshot({
         path: join(
           repositoryRoot,
@@ -1009,7 +1552,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
             .first()
             .evaluate((element) => getComputedStyle(element).animationName),
         ).toBe("none");
-        await expectTenBoardLayout(tvPage, 768);
+        await expectTenBoardLayout(tvPage, 768, { movementCount: 10 });
         await tvPage.emulateMedia({ reducedMotion: "no-preference" });
         await expect(tvPage.locator("main.tv-board")).toHaveAttribute(
           "data-tv-motion",
@@ -1023,6 +1566,10 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
           { name: "TV CEO name", selector: ".tv-company-ceo" },
           { name: "TV up move", selector: '.tv-move[data-direction="up"]' },
           { name: "TV ranking name", selector: ".tv-ranking-name strong" },
+          { name: "TV index value", selector: ".tv-index-value" },
+          { name: "TV index change", selector: ".tv-index .tv-move" },
+          { name: "TV ranking return", selector: ".tv-ranking-return" },
+          { name: "TV rank movement", selector: ".tv-rank-movement" },
         ]);
         await expectContrast(getPlayerPage(0), [
           { name: "Player heading", selector: ".player-panel h2" },
@@ -1092,21 +1639,117 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(tvPage.locator(".tv-status")).toContainText(
         "Direktansluten",
       );
+      await expectIndexState(tvPage, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
+      const closedSnapshot = await api<PublicSnapshot>(
+        `/api/parties/${partyId}/snapshot/public`,
+      );
+      expect(closedSnapshot.finalResults).not.toBeNull();
+      const closedByInvestor = new Map(
+        closedSnapshot.standings.map((standing) => [
+          standing.investorName,
+          standing,
+        ]),
+      );
+      expect(closedByInvestor.get(playerAt(0).name)).toMatchObject({
+        netValue: "1005300",
+        returnBps: "53",
+        rankMovement: { direction: "up", positions: 1, previousRank: 2 },
+      });
+      expect(closedByInvestor.get(playerAt(2).name)).toMatchObject({
+        netValue: "1004000",
+        returnBps: "40",
+        rankMovement: { direction: "down", positions: 1, previousRank: 1 },
+      });
+      frozenClosedStandingsJson = JSON.stringify(
+        closedSnapshot.standings.map(
+          ({ investorName, netValue, returnBps, rankMovement }) => ({
+            investorName,
+            netValue,
+            returnBps,
+            rankMovement,
+          }),
+        ),
+      );
 
       async function verifyFinalStandingsPages() {
         const standings = tvPage.locator(".tv-final-standings");
         const pager = standings.locator(".tv-pager");
         await expect(pager).toContainText("Sida 1 av 3");
-        const seen = new Set<string>([await standings.innerText()]);
-        for (const expectedPage of ["Sida 2 av 3", "Sida 3 av 3"]) {
-          await pager.getByRole("button", { name: "Nästa sida" }).click();
+        const seen = new Set<string>();
+        for (const [pageIndex, expectedPage] of [
+          "Sida 1 av 3",
+          "Sida 2 av 3",
+          "Sida 3 av 3",
+        ].entries()) {
+          if (pageIndex > 0) {
+            await pager.getByRole("button", { name: "Nästa sida" }).click();
+          }
           await expect(pager).toContainText(expectedPage);
+          const expectedCount = pageIndex === 2 ? 2 : 4;
+          const rows = standings.locator(".tv-ranking li");
+          await expect(rows).toHaveCount(expectedCount);
+          await expect(standings.locator(".tv-ranking-return")).toHaveCount(
+            expectedCount,
+          );
+          await expect(standings.locator(".tv-rank-movement")).toHaveCount(
+            expectedCount,
+          );
+          await expect(
+            standings.locator(".tv-ranking-return .tv-sr-only"),
+          ).toHaveCount(expectedCount);
+          if (pageIndex === 0) {
+            const player0Row = rows.filter({
+              has: tvPage.locator(".tv-ranking-name strong", {
+                hasText: playerAt(0).name,
+              }),
+            });
+            const player2Row = rows.filter({
+              has: tvPage.locator(".tv-ranking-name strong", {
+                hasText: playerAt(2).name,
+              }),
+            });
+            await expect(player0Row).toHaveCount(1);
+            await expect(player2Row).toHaveCount(1);
+            await expect(
+              player0Row.locator(".tv-ranking-return [aria-hidden='true']"),
+            ).toHaveText("+0,53\u00a0%");
+            await expect(
+              player0Row.locator(".tv-rank-movement [aria-hidden='true']"),
+            ).toHaveText("▲ +1");
+            await expect(
+              player0Row.locator(".tv-rank-movement"),
+            ).toHaveAttribute(
+              "aria-label",
+              "Plats upp 1 jämfört med senaste avslutade aktiviteten",
+            );
+            await expect(
+              player2Row.locator(".tv-ranking-return [aria-hidden='true']"),
+            ).toHaveText("+0,40\u00a0%");
+            await expect(
+              player2Row.locator(".tv-rank-movement [aria-hidden='true']"),
+            ).toHaveText("▼ −1");
+            await expect(
+              player2Row.locator(".tv-rank-movement"),
+            ).toHaveAttribute(
+              "aria-label",
+              "Plats ner 1 jämfört med senaste avslutade aktiviteten",
+            );
+          }
           seen.add(await standings.innerText());
         }
         const combined = [...seen].join("\n");
         for (const player of tenPlayers) {
           expect(combined).toContain(player.name);
         }
+        expect(combined).toContain("▲ +1");
+        expect(combined).toContain("▼ −1");
+        expect(combined).toContain("= 0");
+        expect(combined).toContain("+0,53");
         await pager.getByRole("button", { name: "Nästa sida" }).click();
         await expect(pager).toContainText("Sida 1 av 3");
       }
@@ -1115,6 +1758,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expectFinalCeremonyLayout(tvPage, 1080);
       await verifyFinalStandingsPages();
       await expectFinalCeremonyLayout(tvPage, 1080);
+      frozenFinalPageOneText = await freezeFinalStandingsPageOne(tvPage);
       await tvPage.screenshot({
         path: join(
           repositoryRoot,
@@ -1126,6 +1770,9 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expectFinalCeremonyLayout(tvPage, 768);
       await verifyFinalStandingsPages();
       await expectFinalCeremonyLayout(tvPage, 768);
+      expect(
+        await tvPage.locator(".tv-final-standings .tv-ranking").innerText(),
+      ).toBe(frozenFinalPageOneText);
       await tvPage.screenshot({
         path: join(
           repositoryRoot,
@@ -1211,8 +1858,64 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         "Direktansluten",
       );
       await tvPage.setViewportSize({ width: 1920, height: 1080 });
+      await expectIndexState(tvPage, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
       await expectFinalCeremonyLayout(tvPage, 1080);
+      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
+        frozenFinalPageOneText,
+      );
+      const restartedClosedSnapshot = await api<PublicSnapshot>(
+        `/api/parties/${partyId}/snapshot/public`,
+      );
+      expect(
+        JSON.stringify(
+          restartedClosedSnapshot.standings.map(
+            ({ investorName, netValue, returnBps, rankMovement }) => ({
+              investorName,
+              netValue,
+              returnBps,
+              rankMovement,
+            }),
+          ),
+        ),
+      ).toBe(frozenClosedStandingsJson);
       await expectNoHorizontalOverflow(tvPage);
+
+      await tvPage.route("**/events", (route) => route.abort());
+      await tvPage.reload();
+      await expect(tvPage.locator(".tv-status")).toContainText(
+        /Återansluter…|Ingen anslutning/,
+      );
+      await expectIndexState(tvPage, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
+      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
+        frozenFinalPageOneText,
+      );
+      await tvPage.unroute("**/events");
+      await tvPage.reload();
+      await expect(
+        tvPage.getByRole("heading", { name: "Prisceremoni" }),
+      ).toBeVisible();
+      await expect(tvPage.locator(".tv-status")).toContainText(
+        "Direktansluten",
+      );
+      await expectIndexState(tvPage, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
+      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
+        frozenFinalPageOneText,
+      );
 
       for (const index of tenPlayers.keys()) {
         const page = getPlayerPage(index);
@@ -1367,26 +2070,83 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
         getPlayerPage(1).getByRole("heading", { name: newGameName }),
       ).toBeVisible();
 
+      const newTvPage = await tvContext.newPage();
+      await timedOpen(newTvPage, `/tv?party=${newPartyId}`);
+      await expect(
+        newTvPage.getByRole("heading", { name: newGameName }),
+      ).toBeVisible();
+      await expect(newTvPage.locator(".tv-status")).toContainText(
+        "Inväntar börsöppning",
+      );
+      await expectNoIndex(newTvPage, newPartyId);
+
       await hostPage.getByRole("button", { name: "Öppna handeln" }).click();
       await hostPage.getByRole("button", { name: "Bekräfta öppning" }).click();
       await expect(
         hostPage.getByText("Handeln är öppen", { exact: true }),
       ).toBeVisible();
       await expect(hostPage.getByText("Snöflingan · Flinga AB")).toBeVisible();
-      const newTvPage = await tvContext.newPage();
-      await timedOpen(newTvPage, `/tv?party=${newPartyId}`);
-      await expect(
-        newTvPage.getByRole("heading", { name: newGameName }),
-      ).toBeVisible();
-      await expect(newTvPage.locator(".tv-quote-table tbody tr")).toHaveCount(
-        1,
-      );
       await expect(newTvPage.locator(".tv-status")).toContainText(
         "Handeln är öppen",
       );
+      await expectIndexState(newTvPage, newPartyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 1,
+      });
+      await expect(newTvPage.locator(".tv-quote-table tbody tr")).toHaveCount(
+        1,
+      );
+      await expect(
+        newTvPage.locator(".tv-standings .tv-ranking li"),
+      ).toHaveCount(1);
+      await expect(
+        newTvPage.locator(".tv-standings .tv-panel-heading"),
+      ).toContainText("Värde · avkastning mot startkapital");
+      await expect(
+        newTvPage.locator(
+          ".tv-standings .tv-ranking-return [aria-hidden='true']",
+        ),
+      ).toHaveText("0,00\u00a0%");
+      await expect(newTvPage.locator(".tv-rank-movement")).toHaveCount(0);
+      const newPublicSnapshot = await api<PublicSnapshot>(
+        `/api/parties/${newPartyId}/snapshot/public`,
+      );
+      expect(newPublicSnapshot.standings).toHaveLength(1);
+      expect(newPublicSnapshot.standings[0]).toMatchObject({
+        returnBps: "0",
+        rankMovement: null,
+      });
+      expect(JSON.stringify(newPublicSnapshot)).not.toContain('"holdings"');
+
       await expect(
         tvPage.getByRole("heading", { name: "Prisceremoni" }),
       ).toBeVisible();
+      await expectIndexState(tvPage, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
+      expect(await freezeFinalStandingsPageOne(tvPage)).toBe(
+        frozenFinalPageOneText,
+      );
+      const oldAfterNewGame = await api<PublicSnapshot>(
+        `/api/parties/${partyId}/snapshot/public`,
+      );
+      expect(
+        JSON.stringify(
+          oldAfterNewGame.standings.map(
+            ({ investorName, netValue, returnBps, rankMovement }) => ({
+              investorName,
+              netValue,
+              returnBps,
+              rankMovement,
+            }),
+          ),
+        ),
+      ).toBe(frozenClosedStandingsJson);
       await oldHostPage.close();
       await newTvPage.close();
       expect(slowestNavigationMs).toBeLessThan(10_000);
@@ -1438,7 +2198,58 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       await expect(
         oldTv.getByRole("heading", { name: "Gå med i nästa spel" }),
       ).toBeVisible();
+      await expectIndexState(oldTv, partyId, {
+        value: "107,55",
+        change: "+7,55",
+        points: 3,
+        members: 10,
+      });
+      expect(await freezeFinalStandingsPageOne(oldTv)).toBe(
+        frozenFinalPageOneText,
+      );
+      expect(
+        JSON.stringify(
+          (
+            await api<PublicSnapshot>(`/api/parties/${partyId}/snapshot/public`)
+          ).standings.map(
+            ({ investorName, netValue, returnBps, rankMovement }) => ({
+              investorName,
+              netValue,
+              returnBps,
+              rankMovement,
+            }),
+          ),
+        ),
+      ).toBe(frozenClosedStandingsJson);
       await expectNoHorizontalOverflow(oldTv);
+
+      const restartedNewTv = await tvContext.newPage();
+      await timedOpen(restartedNewTv, `/tv?party=${newPartyId}`);
+      await expect(
+        restartedNewTv.getByRole("heading", { name: newGameName }),
+      ).toBeVisible();
+      await expect(restartedNewTv.locator(".tv-status")).toContainText(
+        "Handeln är öppen",
+      );
+      await expectIndexState(restartedNewTv, newPartyId, {
+        value: "100,00",
+        change: "0,00",
+        points: 1,
+        members: 1,
+      });
+      await expect(
+        restartedNewTv.locator(
+          ".tv-standings .tv-ranking-return [aria-hidden='true']",
+        ),
+      ).toHaveText("0,00\u00a0%");
+      await expect(restartedNewTv.locator(".tv-rank-movement")).toHaveCount(0);
+      expect(
+        (
+          await api<PublicSnapshot>(
+            `/api/parties/${newPartyId}/snapshot/public`,
+          )
+        ).standings[0]?.rankMovement,
+      ).toBeNull();
 
       playerPages[1] = await playerContexts[1]!.newPage();
       const newPlayer = getPlayerPage(1);
@@ -1461,6 +2272,7 @@ test("host, TV and ten fictional participants complete the full rehearsal with r
       ).toBeVisible();
       await expectNoHorizontalOverflow(newPlayer);
       await oldTv.close();
+      await restartedNewTv.close();
       await recoveredHost.close();
     });
   } finally {
