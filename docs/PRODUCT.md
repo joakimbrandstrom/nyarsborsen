@@ -39,8 +39,9 @@ respects reduced motion, suppresses competing reporter and news overlays, and
 automatically returns to the activity view after a configurable duration;
 presentation timers never reopen trading or close an activity. Duplicate
 updates, reload and reconnect derive the mode from the authoritative snapshot
-and do not replay stale results indefinitely. Closing the market or ending the
-game keeps the final award ceremony intact.
+and do not replay stale results indefinitely; a fresh tab or restarted TV does
+not replay a result whose reveal window has already passed. Closing the market
+or ending the game keeps the final award ceremony intact.
 
 ## Default rules (configurable before market opening)
 - Each participant is the CEO of one company, initialized at 100.00 virtual

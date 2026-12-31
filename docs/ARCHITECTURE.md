@@ -204,10 +204,13 @@ Committed results produce a brief Swedish reveal with shared winners, sorted
 placements, actual committed price changes and top-three highlighting, plus a
 compact remaining list and a clear dismiss action. The reveal duration is
 client-side configurable via the TV `revealMs` query parameter (default 12 s,
-bounded 1–120 s). The active reveal window is keyed by party, activity and
-settlement event in `sessionStorage` so duplicate snapshots and reconnect do
-not extend it and reload after dismissal or expiry does not replay stale
-results indefinitely; a manual replay button is user action only. Timers and
+bounded 1–120 s). `sessionStorage` holds one reveal record per party keyed by
+`activityId:eventId`, so duplicate snapshots and reconnect do not extend it and
+reload after dismissal or expiry does not replay stale results indefinitely.
+When a tab has no matching record, a committed result older than the reveal
+window (with a small clock-skew allowance) is suppressed and an expired record
+is stored instead of replaying stale results; a manual replay button is user
+action only. Timers and
 local presentation controls never mutate market state or call activity
 lifecycle endpoints. Reporter overlays are suppressed during activity and
 result presentations and the news ticker is hidden during result reveal so

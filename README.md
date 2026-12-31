@@ -160,14 +160,16 @@ activity view after a configurable duration. The default is 12 seconds; add
 `/tv?party=...&revealMs=8000`. Presentation timers and local dismiss or replay
 controls never call host endpoints, reopen the market or close an activity.
 
-The active reveal is remembered per party in `sessionStorage` by activity and
-settlement event ID, so duplicate snapshots, reconnect and reload do not extend
-or replay a dismissed or expired reveal indefinitely. Modes are always
-re-derived from authoritative snapshots, so reload and reconnect restore an
-active activity or trading state, a cancelled or closed activity returns to
-trading, and a closed market shows the final award ceremony instead of stale
-activity results. The lobby, ten-company trading layout and final ceremony are
-unchanged.
+The active reveal stores one record per party in `sessionStorage`, keyed by
+`activityId:eventId`, so duplicate snapshots, reconnect and reload do not extend
+or replay a dismissed or expired reveal indefinitely. A fresh tab or restarted
+TV with no matching record suppresses results older than the reveal window
+(with a small clock-skew allowance) and stores an expired record instead of
+replaying stale results. Modes are always re-derived from authoritative
+snapshots, so reload and reconnect restore an active activity or trading state,
+a cancelled or closed activity returns to trading, and a closed market shows
+the final award ceremony instead of stale activity results. The lobby,
+ten-company trading layout and final ceremony are unchanged.
 
 ## Optional market events
 

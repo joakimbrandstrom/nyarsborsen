@@ -10,6 +10,7 @@ import { moveDirection, priceMove, type MoveDirection } from "./tv-data.js";
 export const DEFAULT_RESULT_REVEAL_MS = 12_000;
 export const MIN_RESULT_REVEAL_MS = 1_000;
 export const MAX_RESULT_REVEAL_MS = 120_000;
+export const RESULT_REVEAL_CLOCK_SKEW_MS = 5_000;
 
 export function resultRevealDurationMs(search: string): number {
   const raw = new URLSearchParams(search).get("revealMs");
@@ -90,16 +91,26 @@ export interface ResultRevealWindow {
   created: boolean;
 }
 
+function resultTimestampMs(value: string | number | null | undefined): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
+  if (typeof value !== "string" || !value.trim()) return NaN;
+  return Date.parse(value);
+}
+
 export function resolveResultRevealWindow({
   record,
   resultKey,
+  resultTimestamp,
   now,
   durationMs,
+  clockSkewMs = RESULT_REVEAL_CLOCK_SKEW_MS,
 }: {
   record: ResultRevealRecord | null;
   resultKey: string;
+  resultTimestamp?: string | number | null;
   now: number;
   durationMs: number;
+  clockSkewMs?: number;
 }): ResultRevealWindow {
   if (record && record.key === resultKey && Number.isFinite(record.expiresAt)) {
     return {
@@ -108,9 +119,21 @@ export function resolveResultRevealWindow({
       created: false,
     };
   }
+  const duration = Math.max(0, durationMs);
+  const timestamp = resultTimestampMs(resultTimestamp);
+  const skew = Number.isFinite(clockSkewMs)
+    ? Math.max(0, clockSkewMs)
+    : RESULT_REVEAL_CLOCK_SKEW_MS;
+  if (Number.isFinite(timestamp) && now - timestamp > duration + skew) {
+    const expired: ResultRevealRecord = {
+      key: resultKey,
+      expiresAt: Math.min(timestamp + duration, now),
+    };
+    return { visible: false, record: expired, created: true };
+  }
   const next: ResultRevealRecord = {
     key: resultKey,
-    expiresAt: now + Math.max(0, durationMs),
+    expiresAt: now + duration,
   };
   return {
     visible: next.expiresAt > now,
@@ -126,7 +149,7 @@ export function shouldShowReporterOverlay({
   mode: TvContentMode | undefined;
   resultRevealVisible: boolean;
 }): boolean {
-  return !resultRevealVisible && mode !== "activity";
+  return mode === "trading" && !resultRevealVisible;
 }
 
 const rankOutcomes = [
@@ -198,8 +221,6 @@ export interface ActivityResultEntry {
 }
 
 export interface ActivityResultPresentation {
-  activityId: string;
-  activityName: string;
   winners: ActivityResultEntry[];
   topThree: ActivityResultEntry[];
   remaining: ActivityResultEntry[];
@@ -261,8 +282,6 @@ export function buildActivityResultPresentation(
     .map(({ entry }) => entry);
 
   return {
-    activityId: result.activityId,
-    activityName: result.name,
     winners: entries.filter(({ isWinner }) => isWinner),
     topThree: entries.filter(({ isTopThree }) => isTopThree),
     remaining: entries.filter(({ isTopThree }) => !isTopThree),

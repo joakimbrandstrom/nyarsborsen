@@ -281,17 +281,14 @@ main.tv-board::before {
   font-size: 0.8em;
 }
 
-.tv-content,
+.tv-content {
+  min-width: 0;
+  min-height: 0;
+  animation: tv-reveal 260ms ease-out both;
+}
+
 .tv-exchange-side {
   min-width: 0;
-}
-
-.tv-content {
-  min-height: 0;
-}
-
-.tv-content {
-  animation: tv-reveal 260ms ease-out both;
 }
 
 .tv-exchange,

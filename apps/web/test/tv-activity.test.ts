@@ -401,7 +401,76 @@ describe("TV activity modes and result reveal", () => {
     });
   });
 
-  it("suppresses the reporter during activity and result presentations", () => {
+  it("suppresses a fresh-tab reveal when the committed result is older than its window", () => {
+    const resultKey = "activity-1:event-1";
+    const now = Date.parse("2026-12-31T23:00:30.000Z");
+    const oldResult = resolveResultRevealWindow({
+      record: null,
+      resultKey,
+      resultTimestamp: "2026-12-31T23:00:00.000Z",
+      now,
+      durationMs: 12_000,
+      clockSkewMs: 5_000,
+    });
+    expect(oldResult).toMatchObject({
+      visible: false,
+      created: true,
+      record: { key: resultKey },
+    });
+    expect(oldResult.record.expiresAt).toBeLessThanOrEqual(now);
+
+    const storedExpired = resolveResultRevealWindow({
+      record: oldResult.record,
+      resultKey,
+      resultTimestamp: "2026-12-31T23:00:00.000Z",
+      now: now + 1_000,
+      durationMs: 12_000,
+    });
+    expect(storedExpired).toMatchObject({
+      visible: false,
+      created: false,
+    });
+
+    const withinClockSkew = resolveResultRevealWindow({
+      record: null,
+      resultKey,
+      resultTimestamp: "2026-12-31T23:00:13.000Z",
+      now,
+      durationMs: 12_000,
+      clockSkewMs: 5_000,
+    });
+    expect(withinClockSkew.visible).toBe(true);
+    expect(withinClockSkew.created).toBe(true);
+
+    const beyondClockSkew = resolveResultRevealWindow({
+      record: null,
+      resultKey,
+      resultTimestamp: "2026-12-31T23:00:12.000Z",
+      now,
+      durationMs: 12_000,
+      clockSkewMs: 5_000,
+    });
+    expect(beyondClockSkew.visible).toBe(false);
+
+    const recentResult = resolveResultRevealWindow({
+      record: null,
+      resultKey,
+      resultTimestamp: "2026-12-31T23:00:25.000Z",
+      now,
+      durationMs: 12_000,
+    });
+    expect(recentResult.visible).toBe(true);
+  });
+
+  it("shows the reporter overlay only during normal trading", () => {
+    for (const mode of ["lobby", "final", "activity", undefined] as const) {
+      expect(
+        shouldShowReporterOverlay({
+          mode,
+          resultRevealVisible: false,
+        }),
+      ).toBe(false);
+    }
     expect(
       shouldShowReporterOverlay({
         mode: "activity",

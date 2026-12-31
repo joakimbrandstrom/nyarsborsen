@@ -108,6 +108,18 @@ async function expectNoPageOverflow(page: Page): Promise<void> {
   expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.height);
 }
 
+async function expectPanelFits(page: Page, selector: string): Promise<void> {
+  const metrics = await page.locator(selector).evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }));
+  expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+  await expectNoPageOverflow(page);
+}
+
 async function expectActivityStage(page: Page, name: string, settled = false) {
   const stage = page.locator(".tv-activity-stage");
   await expect(stage).toBeVisible();
@@ -193,7 +205,7 @@ test("TV presents activity and committed result modes on a ten-participant show"
   const snapshot = () => api<PublicSnapshot>(`${base}/snapshot/public`);
 
   try {
-    await openPage(tvPage, `/tv?party=${partyId}&revealMs=5000`);
+    await openPage(tvPage, `/tv?party=${partyId}&revealMs=10000`);
     await expect(tvPage.locator(".tv-status")).toContainText("Direktansluten");
     await expectTradingBoard(tvPage, "Handeln är öppen");
     await tvPage.screenshot({
@@ -386,18 +398,46 @@ test("TV presents activity and committed result modes on a ten-participant show"
             "activity-tv-result-reveal-1920x1080.png",
           ),
         });
-        await expectNoPageOverflow(tvPage);
+        await expectPanelFits(tvPage, ".tv-result-reveal");
+
+        await test.step("the reveal and activity stage fit 1366x768 and 1280x720 without clipping", async () => {
+          await tvPage.setViewportSize({ width: 1366, height: 768 });
+          await expectPanelFits(tvPage, ".tv-result-reveal");
+          await tvPage.screenshot({
+            path: join(
+              repositoryRoot,
+              "test-results",
+              "activity-tv-result-reveal-1366x768.png",
+            ),
+          });
+          await tvPage.setViewportSize({ width: 1280, height: 720 });
+          await expectPanelFits(tvPage, ".tv-result-reveal");
+          await tvPage.screenshot({
+            path: join(
+              repositoryRoot,
+              "test-results",
+              "activity-tv-result-reveal-1280x720.png",
+            ),
+          });
+          await tvPage.setViewportSize({ width: 1920, height: 1080 });
+        });
 
         await test.step("the reveal auto-returns without mutating the market", async () => {
           const revision = committed.party.revision;
           await expect(tvPage.locator(".tv-result-reveal")).toHaveCount(0, {
-            timeout: 9_000,
+            timeout: 15_000,
           });
           await expectActivityStage(tvPage, "Nyårskampen", true);
           const afterReturn = await snapshot();
           expect(afterReturn.party.revision).toBe(revision);
           expect(afterReturn.party.state).toBe("halted");
           expect(afterReturn.activeActivity?.id).toBe(game.id);
+
+          await tvPage.setViewportSize({ width: 1366, height: 768 });
+          await expectPanelFits(tvPage, ".tv-activity-stage");
+          await tvPage.setViewportSize({ width: 1280, height: 720 });
+          await expectPanelFits(tvPage, ".tv-activity-stage");
+          await tvPage.setViewportSize({ width: 1920, height: 1080 });
         });
 
         await test.step("reload and duplicate messages do not replay a dismissed result", async () => {
@@ -551,5 +591,83 @@ test("TV presents activity and committed result modes on a ten-participant show"
     });
   } finally {
     await tvContext.close();
+  }
+});
+
+test("reduced-motion TV still shows the reveal and auto-dismisses it", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const created = await api<LobbyHost & { token: string }>("/api/parties", {
+    body: {
+      name: "Rörelseprovbörsen",
+      publicBaseUrl: getServerUrl(),
+      hostSecret: getHostSecret(),
+    },
+  });
+  const id = created.party.id;
+  const joinCode = created.party.joinCode;
+  for (const [name, companyName] of [
+    ["Snöflingan", "Flinga AB"],
+    ["Norrskenet", "Polaris AB"],
+  ] as const) {
+    await api("/api/parties/join", {
+      body: { joinCode, name, companyName },
+    });
+  }
+  const base = `/api/parties/${id}`;
+  await api(`${base}/market/status`, {
+    token: created.token,
+    body: { state: "open", idempotencyKey: "reduced-open" },
+  });
+  const game = await api<{ id: string }>(`${base}/games`, {
+    token: created.token,
+    body: { name: "Rörelsekampen", idempotencyKey: "reduced-game" },
+  });
+  await api(`${base}/games/${game.id}/start`, {
+    token: created.token,
+    body: { idempotencyKey: "reduced-start" },
+  });
+  const beforeSettle = await api<PublicSnapshot>(`${base}/snapshot/public`);
+  const company = beforeSettle.party.companies[0]!;
+  await api(`${base}/games/${game.id}/settle`, {
+    token: created.token,
+    body: {
+      outcomes: [{ companyId: company.id, outcome: "first" }],
+      difficulty: "hard",
+      expectedRevision: beforeSettle.party.revision,
+      idempotencyKey: "reduced-settle",
+    },
+  });
+
+  const reducedContext = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    reducedMotion: "reduce",
+  });
+  const page = await reducedContext.newPage();
+  try {
+    await openPage(page, `/tv?party=${id}&revealMs=2500`);
+    await expect(page.locator("main.tv-board")).toHaveAttribute(
+      "data-tv-motion",
+      "off",
+    );
+    const reveal = page.getByRole("region", {
+      name: "Resultat för Rörelsekampen",
+    });
+    await expect(reveal).toBeVisible();
+    expect(
+      await reveal.evaluate(
+        (element) => getComputedStyle(element).animationName,
+      ),
+    ).toBe("none");
+    await expectPanelFits(page, ".tv-result-reveal");
+    await expect(reveal).toHaveCount(0, { timeout: 8_000 });
+    await expect(page.locator(".tv-activity-stage")).toBeVisible();
+    await expect(page.locator(".tv-result-reveal")).toHaveCount(0);
+    const after = await api<PublicSnapshot>(`${base}/snapshot/public`);
+    expect(after.party.state).toBe("halted");
+    expect(after.activeActivity?.id).toBe(game.id);
+  } finally {
+    await reducedContext.close();
   }
 });

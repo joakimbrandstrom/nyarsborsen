@@ -137,6 +137,7 @@ function useResultReveal(
   partyId: string | undefined,
   resultKey: string | null,
   durationMs: number,
+  resultTimestamp: string | null,
 ) {
   const [active, setActive] = useState<ActiveRevealState | null>(null);
 
@@ -148,6 +149,7 @@ function useResultReveal(
     const resolved = resolveResultRevealWindow({
       record: readResultRevealRecord(partyId),
       resultKey,
+      resultTimestamp,
       now: Date.now(),
       durationMs,
     });
@@ -164,7 +166,7 @@ function useResultReveal(
         ? current
         : { partyId, resultKey, expiresAt: resolved.record.expiresAt },
     );
-  }, [partyId, resultKey, durationMs]);
+  }, [partyId, resultKey, durationMs, resultTimestamp]);
 
   useEffect(() => {
     if (!active) return;
@@ -1418,7 +1420,15 @@ export function TvDashboard() {
       ? committedActivityResult(snapshot)
       : null;
   const resultKey = committedResult ? resultRevealKey(committedResult) : null;
-  const reveal = useResultReveal(partyId, resultKey, revealDurationMs);
+  const resultTimestamp = committedResult
+    ? (committedResult.settledAt ?? committedResult.createdAt)
+    : null;
+  const reveal = useResultReveal(
+    partyId,
+    resultKey,
+    revealDurationMs,
+    resultTimestamp,
+  );
   const resultRevealVisible = reveal.visible && committedResult !== null;
 
   useEffect(() => {
