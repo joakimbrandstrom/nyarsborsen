@@ -82,7 +82,7 @@ async function setupParty(
   }
   await api(`/api/parties/${partyId}/market/status`, {
     token: created.token,
-    body: { state: "open", idempotencyKey: `${name}-open` },
+    body: { state: "open", idempotencyKey: `open-${partyId}` },
   });
   return {
     partyId,
@@ -316,6 +316,19 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
       const settleButton = hostPage.getByRole("button", {
         name: "Fastställ resultat",
       });
+      const hostSnapshotUrl = `**/api/parties/${partyId}/snapshot/host`;
+      let releaseHostSnapshot!: () => void;
+      const hostSnapshotGate = new Promise<void>((resolve) => {
+        releaseHostSnapshot = resolve;
+      });
+      let heldHostSnapshot = false;
+      await hostPage.route(hostSnapshotUrl, async (route) => {
+        if (!heldHostSnapshot) {
+          heldHostSnapshot = true;
+          await hostSnapshotGate;
+        }
+        await route.continue();
+      });
       await settleButton.evaluate((button) => {
         (button as HTMLButtonElement).click();
         (button as HTMLButtonElement).click();
@@ -323,6 +336,19 @@ test("mobile host ranks, ties, corrects, and settles ten participants in one pre
       await expect(
         hostPage.getByText("Resultatet fastställdes."),
       ).toBeVisible();
+      await expect(hostPage.locator(".host-settled-notice")).toContainText(
+        "Resultatet är fastställt. Uppdaterar börsläget…",
+      );
+      await expect(
+        hostPage.getByRole("button", { name: "Fastställ resultat" }),
+      ).toBeDisabled();
+      await expect(
+        hostPage.getByRole("button", { name: "Ändra resultat" }),
+      ).toBeDisabled();
+      await expect(
+        cardFor(hostPage, tenPlayers[0].companyName).locator("select").first(),
+      ).toBeDisabled();
+      releaseHostSnapshot();
       await expect(
         hostPage.locator(".host-activities").filter({ hasText: gameName }),
       ).toContainText("Fastställd · Aktivitet pågår");
@@ -398,15 +424,42 @@ test("drag-and-drop and keyboard controls rank, tie and remove participants on a
       await expect(firstCard.locator(".rank-card-name")).toHaveText(
         players[0].companyName,
       );
-      await firstCard.dragTo(firstSlot);
+      await firstCard.locator(".rank-drag-handle").dragTo(firstSlot);
       await expect(firstSlot).toContainText(players[0].companyName);
       const secondCard = cardFor(hostPage, players[1].companyName);
-      await secondCard.dragTo(firstSlot);
+      await secondCard.locator(".rank-drag-handle").dragTo(firstSlot);
       await expect(firstSlot.locator(".rank-card")).toHaveCount(2);
       await expect(firstSlot).toContainText("Delad placering · 2");
-      await cardFor(hostPage, players[0].companyName).dragTo(unrankedPool);
+      await cardFor(hostPage, players[0].companyName)
+        .locator(".rank-drag-handle")
+        .dragTo(secondSlot);
       await expect(firstSlot.locator(".rank-card")).toHaveCount(1);
+      await expect(secondSlot.locator(".rank-card")).toHaveCount(1);
+      await cardFor(hostPage, players[0].companyName)
+        .getByRole("button", { name: "Ta bort", exact: true })
+        .click();
       await expect(unrankedPool).toContainText(players[0].companyName);
+
+      await secondSlot.evaluate((target) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", "external-company");
+        target.dispatchEvent(
+          new DragEvent("dragover", {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: data,
+          }),
+        );
+        target.dispatchEvent(
+          new DragEvent("drop", {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: data,
+          }),
+        );
+      });
+      await expect(secondSlot.locator(".rank-card")).toHaveCount(0);
+      await expect(firstSlot.locator(".rank-card")).toHaveCount(1);
     });
 
     await test.step("use keyboard activation for selection, placement and moving", async () => {
@@ -427,6 +480,9 @@ test("drag-and-drop and keyboard controls rank, tie and remove participants on a
       await hostPage.keyboard.press("Enter");
       await expect(secondSlot.locator(".rank-card")).toHaveCount(1);
       await expect(secondSlot).toContainText(players[2].companyName);
+      await expect(
+        cardFor(hostPage, players[2].companyName).locator("select").first(),
+      ).toBeFocused();
 
       const secondCard = cardFor(hostPage, players[1].companyName);
       const moveDown = secondCard.getByRole("button", {
@@ -436,15 +492,139 @@ test("drag-and-drop and keyboard controls rank, tie and remove participants on a
       await moveDown.focus();
       await hostPage.keyboard.press("Enter");
       await expect(secondSlot.locator(".rank-card")).toHaveCount(2);
-      const moveUp = secondCard.getByRole("button", {
-        name: "Upp",
-        exact: true,
-      });
-      await moveUp.focus();
+      await expect(
+        cardFor(hostPage, players[1].companyName).getByRole("button", {
+          name: "Ner",
+          exact: true,
+        }),
+      ).toBeFocused();
+      await expect(hostPage.locator(".rank-live-region")).toContainText(
+        `${players[1].companyName} flyttades till Andraplats (delad placering).`,
+      );
+
+      await hostPage.keyboard.press("Shift+Tab");
+      await expect(
+        cardFor(hostPage, players[1].companyName).getByRole("button", {
+          name: "Upp",
+          exact: true,
+        }),
+      ).toBeFocused();
       await hostPage.keyboard.press("Enter");
       await expect(firstSlot.locator(".rank-card")).toHaveCount(1);
       await expect(secondSlot.locator(".rank-card")).toHaveCount(1);
+      await expect(
+        cardFor(hostPage, players[1].companyName).getByRole("button", {
+          name: "Ner",
+          exact: true,
+        }),
+      ).toBeFocused();
+      await expect(hostPage.locator(".rank-live-region")).toContainText(
+        `${players[1].companyName} flyttades till Förstaplats.`,
+      );
     });
+  } finally {
+    await hostContext.close();
+  }
+});
+
+test("stale preview blocks confirmation and Ändra resultat restores the editor after one preview request", async ({
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const players = [
+    { name: "Vinterprovet", companyName: "Flinga Prov AB" },
+    { name: "Norrskenet", companyName: "Polaris Prov AB" },
+  ] as const;
+  const gameName = "Förhandsgranskningsprovet";
+  const { partyId, joinCode, hostToken } = await setupParty(
+    "Förhandsgranskningsrepetition",
+    players,
+  );
+  const game = await api<{ id: string }>(`/api/parties/${partyId}/games`, {
+    token: hostToken,
+    body: { name: gameName, idempotencyKey: "rank-editor-stale-game" },
+  });
+  await api(`/api/parties/${partyId}/games/${game.id}/start`, {
+    token: hostToken,
+    body: { idempotencyKey: "rank-editor-stale-start" },
+  });
+  const hostContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  const hostPage = await hostContext.newPage();
+  try {
+    await openHost(hostPage, partyId, joinCode);
+    const activity = await openActivity(hostPage, gameName);
+    const firstSelect = cardFor(hostPage, players[0].companyName)
+      .locator("select")
+      .first();
+    await expect(firstSelect).toHaveAttribute(
+      "aria-label",
+      `Placering för ${players[0].companyName}`,
+    );
+    await firstSelect.selectOption("first");
+    await cardFor(hostPage, players[1].companyName)
+      .locator("select")
+      .first()
+      .selectOption("second");
+
+    let previewRequests = 0;
+    hostPage.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        request.url().endsWith(`/games/${game.id}/preview`)
+      ) {
+        previewRequests += 1;
+      }
+    });
+    const previewButton = activity.getByRole("button", {
+      name: "Förhandsgranska resultat",
+    });
+    await previewButton.evaluate((button) => {
+      (button as HTMLButtonElement).click();
+      (button as HTMLButtonElement).click();
+    });
+    await expect(
+      hostPage.getByRole("heading", { name: "Förhandsgranskade kurser" }),
+    ).toBeVisible();
+    expect(previewRequests).toBe(1);
+
+    const confirm = hostPage.locator(".host-confirm");
+    await expect(confirm).toContainText("Förstaplats");
+    await api(`/api/parties/${partyId}/market/status`, {
+      token: hostToken,
+      body: { state: "halted", idempotencyKey: "rank-editor-stale-halt" },
+    });
+    await expect(confirm).toContainText(
+      "Börsläget har ändrats. Ändra resultat och förhandsgranska igen.",
+    );
+    await expect(
+      hostPage.getByRole("button", { name: "Fastställ resultat" }),
+    ).toBeDisabled();
+
+    await hostPage.getByRole("button", { name: "Ändra resultat" }).click();
+    await expect(
+      hostPage.getByRole("heading", { name: "Förhandsgranskade kurser" }),
+    ).toHaveCount(0);
+    await expect(previewButton).toBeEnabled();
+    await expect(
+      cardFor(hostPage, players[0].companyName).locator("select").first(),
+    ).toBeEnabled();
+    await expect(
+      hostPage.getByRole("region", { name: "Placering 1: Förstaplats" }),
+    ).toContainText(players[0].companyName);
+    await expect(
+      hostPage.getByRole("region", { name: "Placering 2: Andraplats" }),
+    ).toContainText(players[1].companyName);
+
+    await previewButton.click();
+    await expect(
+      hostPage.getByRole("heading", { name: "Förhandsgranskade kurser" }),
+    ).toBeVisible();
+    await expect(
+      hostPage.getByRole("button", { name: "Fastställ resultat" }),
+    ).toBeEnabled();
   } finally {
     await hostContext.close();
   }

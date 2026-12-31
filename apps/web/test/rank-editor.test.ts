@@ -108,6 +108,24 @@ describe("ranked activity results editor state", () => {
     ).toThrow("Ange en giltig egen ändring i procent.");
   });
 
+  it("resets explicit last-place flags and choices when a participant is unplaced", () => {
+    let state = createRankEditorState();
+    state = setParticipantOutcome(state, "flinga", "fourth");
+    state = setParticipantLastPlace(state, "flinga", true);
+    state = setParticipantLastPlaceChoice(state, "flinga", "penalty");
+    expect(state.lastPlace.flinga).toBe(true);
+    expect(state.lastPlaceChoices.flinga).toBe("penalty");
+
+    state = unplaceParticipant(state, "flinga");
+    expect(state.outcomes.flinga).toBe("");
+    expect(state.lastPlace.flinga).toBe(false);
+    expect(state.lastPlaceChoices.flinga).toBe("");
+    expect(hasMissingLastPlaceChoice(companies, state, penaltyRules)).toBe(
+      false,
+    );
+    expect(buildGameOutcomes(companies, state, penaltyRules)).toEqual([]);
+  });
+
   it("clamps rank moves to the roster size and describes configured versus scaled impacts inline", () => {
     let state = createRankEditorState();
     state = setParticipantOutcome(state, "flinga", "third");
@@ -115,6 +133,15 @@ describe("ranked activity results editor state", () => {
     expect(state.outcomes.flinga).toBe("third");
     state = moveParticipantRank(state, "flinga", -1, 3);
     expect(state.outcomes.flinga).toBe("second");
+
+    state = setParticipantOutcome(state, "polaris", "second");
+    const cappedDown = moveParticipantRank(state, "polaris", 1, 2);
+    expect(cappedDown.outcomes.polaris).toBe("second");
+    expect(cappedDown).toBe(state);
+    state = setParticipantOutcome(state, "flinga", "first");
+    const cappedUp = moveParticipantRank(state, "flinga", -1, 2);
+    expect(cappedUp.outcomes.flinga).toBe("first");
+    expect(cappedUp).toBe(state);
 
     expect(
       describeEditorImpact("first", false, "", DEFAULT_MARKET_RULES, "normal"),
