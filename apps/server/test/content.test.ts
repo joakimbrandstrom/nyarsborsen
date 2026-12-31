@@ -320,6 +320,7 @@ describe("party templates and reusable mission packs", () => {
         "lastPlacePenalty",
         "marketRules",
         "maxImpactBps",
+        "maxMissionsPerPlayer",
         "optionalEvents",
         "minImpactBps",
         "missionPacks",

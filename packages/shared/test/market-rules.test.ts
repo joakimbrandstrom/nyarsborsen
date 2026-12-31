@@ -20,6 +20,7 @@ describe("market rules", () => {
       maxImpactBps: 5_000,
       lastPlacePenalty: false,
       dividendsEnabled: false,
+      maxMissionsPerPlayer: 5,
       impacts: {
         first: 2_000,
         second: 1_000,
@@ -34,7 +35,7 @@ describe("market rules", () => {
         last: -1_000,
         personal_record: 1_000,
         duel: 500,
-        mission_approved: 1_500,
+        mission_approved: 100,
         mission_exposed: -500,
       },
       optionalEvents: {
@@ -45,6 +46,23 @@ describe("market rules", () => {
         general_meeting: false,
       },
     });
+  });
+
+  it("caps private missions per player by default and validates the host limit", () => {
+    expect(DEFAULT_MARKET_RULES.maxMissionsPerPlayer).toBe(5);
+    expect(
+      validateMarketRules({ ...DEFAULT_MARKET_RULES, maxMissionsPerPlayer: 2 })
+        .maxMissionsPerPlayer,
+    ).toBe(2);
+    expect(() =>
+      validateMarketRules({ ...DEFAULT_MARKET_RULES, maxMissionsPerPlayer: 0 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      validateMarketRules({
+        ...DEFAULT_MARKET_RULES,
+        maxMissionsPerPlayer: 51,
+      }),
+    ).toThrow(RangeError);
   });
 
   it("keeps legacy party rule JSON compatible with optional events disabled", () => {

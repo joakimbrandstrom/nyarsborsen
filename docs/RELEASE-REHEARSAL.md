@@ -66,7 +66,7 @@ restarts, fresh-browser host recovery, TV reconnect status, all ten saved
 player sessions, and starting/joining/isolating a separate new game. It also
 verifies #88 portfolio returns and ranking movement (no indicator before a
 completed-activity baseline, signed text and accessible labels after the
-completed activity, mixed movement after a mission quote change, frozen final
+completed activity, flat movement after the small mission quote change, frozen final
 standings and fresh new-game state, and privacy of holdings/cash/trades) and #89
 NYÅRS10 index/trend (absent in lobby, 100 at opening, changes only after
 committed quote events, frozen through closure/restart/reconnect, fresh for a
@@ -355,15 +355,16 @@ Performed checks:
 - Portfolio returns and ranking movement (#88) were verified against public
   snapshot values and exact starting-cash arithmetic. Before the completed
   activity baseline existed, rows showed no movement indicator; closing the
-  settled activity created the baseline (all ten flat), a mission quote change
-  produced mixed up/down/flat movements with signed text and Swedish
-  accessible labels, and final standings stayed frozen and identical through
-  pager, reload, server restart, reconnect and new-game isolation. Public
-  snapshots contained no holdings, cash breakdowns, quantities or trades.
+  settled activity created the baseline (all ten flat), the 1% mission quote
+  change kept all ten rankings flat with zero movement and Swedish accessible
+  labels, and final standings stayed frozen and identical through pager,
+  reload, server restart, reconnect and new-game isolation. Mixed up/down/flat
+  signed movement remains covered by `leaderboard.spec.ts`. Public snapshots
+  contained no holdings, cash breakdowns, quantities or trades.
 - NYÅRS10 index/trend (#89) was verified end to end: absent in the lobby, 100.00
   at opening with 1 point and 10 frozen members, unchanged by trades, manual
   halt, activity start and preview, 105.90 (+5.90, 2 points) after the committed
-  ranked settlement, 107.55 (+7.55, 3 points) after the mission quote change,
+  ranked settlement, 106.01 (+6.01, 3 points) after the mission quote change,
   frozen through closure/reload/reconnect/restart, and fresh at 100.00 with 1
   member and no movement baseline in the new game. The index box stayed inside
   the header and fit without overflow at 1920×1080 and 1366×768.

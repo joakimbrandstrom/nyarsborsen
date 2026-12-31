@@ -70,6 +70,9 @@ export function createMissions(db: DatabaseSync) {
     SELECT ${missionFields} FROM missions
     WHERE party_id = ? AND participant_id = ? AND state IN ('assigned', 'claimed')
   `);
+  const missionCount = db.prepare(
+    "SELECT COUNT(*) AS count FROM missions WHERE party_id = ? AND participant_id = ?",
+  );
   const latestTemplate = db.prepare(`
     SELECT template_id AS templateId FROM missions
     WHERE party_id = ? AND participant_id = ? ORDER BY assigned_at DESC, rowid DESC LIMIT 1
@@ -110,6 +113,22 @@ export function createMissions(db: DatabaseSync) {
     return resolveMissionCatalog(db, readPartySettings(settingsJson));
   }
 
+  function assertMissionLimit(
+    partyId: string,
+    participantId: string,
+    rulesJson: string,
+  ) {
+    const limit = readMarketRules(rulesJson).maxMissionsPerPlayer;
+    const count = Number(missionCount.get(partyId, participantId)?.count ?? 0);
+    if (count >= limit) {
+      throw new LobbyError(
+        409,
+        "mission_limit_reached",
+        "Du har redan fått max antal hemliga uppdrag.",
+      );
+    }
+  }
+
   function assignNew(
     partyId: string,
     participantId: string,
@@ -143,6 +162,7 @@ export function createMissions(db: DatabaseSync) {
         if (active) return projectMission(active);
 
         const current = requireMutableParty(partyId);
+        assertMissionLimit(partyId, participantId, current.rules);
         const previous = latestTemplate.get(partyId, participantId)?.templateId;
         const mission = assignNew(
           partyId,
@@ -174,6 +194,9 @@ export function createMissions(db: DatabaseSync) {
 
         const current = requireMutableParty(partyId);
         if (!isActive(mission.state)) throw invalidTransition();
+        if (action === "swap") {
+          assertMissionLimit(partyId, participantId, current.rules);
+        }
         changePlayerState.run(
           state,
           action === "claim" ? new Date().toISOString() : null,

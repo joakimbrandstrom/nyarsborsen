@@ -580,6 +580,9 @@ function RuleControl({
       maxImpactBps: minor("maxImpactBps"),
       lastPlacePenalty: form.has("lastPlacePenalty"),
       dividendsEnabled: form.has("dividendsEnabled"),
+      maxMissionsPerPlayer: Math.trunc(
+        Number(form.get("maxMissionsPerPlayer")),
+      ),
       optionalEvents: {
         insider: form.has("optionalEvent:insider"),
         press_conference: form.has("optionalEvent:press_conference"),
@@ -609,6 +612,9 @@ function RuleControl({
           </p>
           <p>
             Utdelningar: {rules.dividendsEnabled ? "aktiverade" : "avstängda"}
+          </p>
+          <p>
+            Max antal hemliga uppdrag per spelare: {rules.maxMissionsPerPlayer}
           </p>
           <ul className="host-records">
             {MARKET_IMPACT_KEYS.filter(
@@ -694,6 +700,18 @@ function RuleControl({
                 max="100"
                 step="0.01"
                 defaultValue={rules.maxImpactBps / 100}
+              />
+            </label>
+            <label>
+              Max antal hemliga uppdrag per spelare
+              <input
+                name="maxMissionsPerPlayer"
+                type="number"
+                required
+                min="1"
+                max="50"
+                step="1"
+                defaultValue={rules.maxMissionsPerPlayer}
               />
             </label>
           </div>

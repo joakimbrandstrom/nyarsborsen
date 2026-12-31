@@ -66,6 +66,8 @@ export interface MarketRules {
   lastPlacePenalty: boolean;
   /** Optional virtual dividend events stay off unless the host enables them. */
   dividendsEnabled: boolean;
+  /** Maximum number of private missions each participant can receive per game. */
+  maxMissionsPerPlayer: number;
   impacts: Record<MarketImpact, number>;
   optionalEvents: OptionalEventSettings;
 }
@@ -82,6 +84,7 @@ export const DEFAULT_MARKET_RULES = Object.freeze({
   maxImpactBps: 5_000,
   lastPlacePenalty: false,
   dividendsEnabled: false,
+  maxMissionsPerPlayer: 5,
   impacts: Object.freeze({
     first: 2_000,
     second: 1_000,
@@ -96,7 +99,7 @@ export const DEFAULT_MARKET_RULES = Object.freeze({
     last: -1_000,
     personal_record: 1_000,
     duel: 500,
-    mission_approved: 1_500,
+    mission_approved: 100,
     mission_exposed: -500,
   }),
   optionalEvents: DEFAULT_OPTIONAL_EVENT_SETTINGS,
@@ -129,6 +132,7 @@ const ruleFields = [
   "maxImpactBps",
   "lastPlacePenalty",
   "dividendsEnabled",
+  "maxMissionsPerPlayer",
   "impacts",
 ] as const satisfies readonly (keyof MarketRules)[];
 
@@ -217,11 +221,18 @@ function validateOptionalEventSettings(value: unknown): OptionalEventSettings {
 
 export function validateMarketRules(input: unknown): MarketRules {
   const compatibleInput =
-    input &&
-    typeof input === "object" &&
-    !Array.isArray(input) &&
-    !Object.hasOwn(input, "dividendsEnabled")
-      ? { ...input, dividendsEnabled: false }
+    input && typeof input === "object" && !Array.isArray(input)
+      ? {
+          ...input,
+          ...(Object.hasOwn(input, "dividendsEnabled")
+            ? {}
+            : { dividendsEnabled: false }),
+          ...(Object.hasOwn(input, "maxMissionsPerPlayer")
+            ? {}
+            : {
+                maxMissionsPerPlayer: DEFAULT_MARKET_RULES.maxMissionsPerPlayer,
+              }),
+        }
       : input;
   const values = requireRuleFields(compatibleInput);
   const initialQuote = requireInteger(
@@ -255,6 +266,12 @@ export function validateMarketRules(input: unknown): MarketRules {
   if (typeof values.dividendsEnabled !== "boolean") {
     throw new RangeError("Dividends setting must be a boolean");
   }
+  const maxMissionsPerPlayer = requireInteger(
+    values.maxMissionsPerPlayer,
+    1,
+    50,
+    "Max missions per player",
+  );
 
   if (
     values.impacts === null ||
@@ -300,6 +317,7 @@ export function validateMarketRules(input: unknown): MarketRules {
     maxImpactBps,
     lastPlacePenalty: values.lastPlacePenalty,
     dividendsEnabled: values.dividendsEnabled,
+    maxMissionsPerPlayer,
     impacts,
     optionalEvents: validateOptionalEventSettings(values.optionalEvents),
   };

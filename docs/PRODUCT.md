@@ -66,8 +66,10 @@ or ending the game keeps the final award ceremony intact.
   participants and never infer unrecorded outcomes. With fewer participants
   only applicable ranks can be selected. Ties are explicit and may share a
   placement. Other suggested defaults are an optional last-place penalty
-  −10%, approved secret mission +15%, exposed mission −5%, personal record
-  +10% and duel victory +5%. Last place follows the actual activity result and
+  −10%, approved secret mission +1%, exposed mission −5%, personal record
+  +10% and duel victory +5%. Each participant can receive at most five secret
+  missions per game by default; the host can configure this limit in the
+  market rules before opening. Last place follows the actual activity result and
   is not synonymous with 10th place. The last-place penalty is optional and
   never silently stacks with a rank impact; when both apply, the host explicitly
   chooses which impact applies in the preview, while legacy last-place results

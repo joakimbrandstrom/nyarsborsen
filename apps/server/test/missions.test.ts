@@ -288,6 +288,112 @@ describe("private missions", () => {
     ).toBe(1);
   });
 
+  it("caps private missions at five by default and enforces a host-configured limit", async () => {
+    const { player, bystander, partyId, post, openMarket } = await setup();
+    await openMarket();
+    for (let index = 0; index < 5; index += 1) {
+      const assigned = await post("/missions/assign", player.token);
+      expect(assigned.statusCode).toBe(200);
+      const mission = assigned.json<PlayerMission>();
+      expect(
+        (await post(`/missions/${mission.id}/decline`, player.token))
+          .statusCode,
+      ).toBe(200);
+    }
+    const capped = await post("/missions/assign", player.token);
+    expect(capped.statusCode).toBe(409);
+    expect(capped.json()).toEqual({
+      error: "mission_limit_reached",
+      message: "Du har redan fått max antal hemliga uppdrag.",
+    });
+    expect((await post("/missions/assign", bystander.token)).statusCode).toBe(
+      200,
+    );
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM missions WHERE party_id = ? AND participant_id = ?",
+        )
+        .get(partyId, player.player.id)?.count,
+    ).toBe(5);
+
+    const otherHost = await createParty("Gränsbörsen");
+    const otherPlayer = await joinParty(otherHost, "Fyrverkeriet");
+    const otherPath = `${endpoint}/${otherHost.party.id}`;
+    const otherPost = (
+      path: string,
+      token: string,
+      payload?: Record<string, unknown>,
+    ) =>
+      app.inject({
+        method: "POST",
+        url: otherPath + path,
+        headers: auth(token),
+        payload,
+      });
+    const rulesUpdate = await otherPost("/market/rules", otherHost.token, {
+      ...DEFAULT_MARKET_RULES,
+      maxMissionsPerPlayer: 2,
+    });
+    expect(rulesUpdate.statusCode).toBe(200);
+    expect(
+      rulesUpdate.json<{ maxMissionsPerPlayer: number }>().maxMissionsPerPlayer,
+    ).toBe(2);
+    expect(
+      (
+        await otherPost("/market/status", otherHost.token, {
+          state: "open",
+          idempotencyKey: "open-limited-mission-market",
+        })
+      ).statusCode,
+    ).toBe(200);
+    const first = await otherPost("/missions/assign", otherPlayer.token);
+    expect(first.statusCode).toBe(200);
+    const firstMission = first.json<PlayerMission>();
+    const swapped = await otherPost(
+      `/missions/${firstMission.id}/swap`,
+      otherPlayer.token,
+    );
+    expect(swapped.statusCode).toBe(200);
+    const replacement = await otherPost("/missions/assign", otherPlayer.token);
+    expect(replacement.statusCode).toBe(200);
+    const replacementMission = replacement.json<PlayerMission>();
+    const cappedSwap = await otherPost(
+      `/missions/${replacementMission.id}/swap`,
+      otherPlayer.token,
+    );
+    expect(cappedSwap.statusCode).toBe(409);
+    expect(cappedSwap.json()).toMatchObject({
+      error: "mission_limit_reached",
+    });
+    expect(
+      (
+        await otherPost(
+          `/missions/${replacementMission.id}/decline`,
+          otherPlayer.token,
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await otherPost("/missions/assign", otherPlayer.token)).statusCode,
+    ).toBe(409);
+    const snapshot = await app.inject({
+      url: `${otherPath}/snapshot/player`,
+      headers: auth(otherPlayer.token),
+    });
+    expect(
+      snapshot.json<PlayerSnapshot>().party.marketRules.maxMissionsPerPlayer,
+    ).toBe(2);
+    expect(snapshot.json<PlayerSnapshot>().missions).toHaveLength(2);
+    expect(
+      (
+        await app.inject({
+          url: `${otherPath}/snapshot/public`,
+        })
+      ).json<PublicSnapshot>().party.marketRules.maxMissionsPerPlayer,
+    ).toBe(2);
+  });
+
   it("rejects foreign players, other parties and unauthorized host controls", async () => {
     const {
       host,
@@ -363,6 +469,6 @@ describe("private missions", () => {
       "UPDATE parties SET state = 'closed', closed_at = ? WHERE id = ?",
     ).run(new Date().toISOString(), partyId);
     expect((await review(unsettled.id, "exposed")).statusCode).toBe(409);
-    expect(currentQuote()).toBe(11500);
+    expect(currentQuote()).toBe(10100);
   });
 });
