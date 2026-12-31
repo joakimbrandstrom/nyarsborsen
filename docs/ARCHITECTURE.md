@@ -411,8 +411,9 @@ trusted party host.
 The server ships a fixed Swedish mission catalog and assigns a random task
 when an authenticated player opts in. Each participant can receive at most
 `maxMissionsPerPlayer` missions per party (default 5, host-configurable in the
-market rules before opening), counting assigned, swapped and declined records;
-assignment and swap are rejected once the limit is reached. A player can
+market rules before opening), counting every mission record ever assigned to
+the participant; assignment and swap are rejected once the limit is reached.
+A player can
 decline or swap an active task without a quote event. The host can review
 claims or record an exposure.
 Approval and exposure use the frozen market rules and commit the decision and
