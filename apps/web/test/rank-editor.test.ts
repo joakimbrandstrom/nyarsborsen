@@ -1,6 +1,7 @@
 import { DEFAULT_MARKET_RULES, validateMarketRules } from "@nyarsborsen/shared";
 import { describe, expect, it } from "vitest";
 import {
+  unplaceParticipant,
   buildGameOutcomes,
   createRankEditorState,
   describeEditorImpact,
@@ -13,7 +14,6 @@ import {
   setParticipantLastPlace,
   setParticipantLastPlaceChoice,
   setParticipantOutcome,
-  unplaceParticipant,
 } from "../src/rank-editor.js";
 
 const companies = [

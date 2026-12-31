@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { HostSnapshot, PublicSnapshot } from "@nyarsborsen/shared/live";
 import type { LobbyHost, LobbyPlayer } from "@nyarsborsen/shared/lobby";
 import {
+  api,
   getHostSecret,
   getServerUrl,
   openPage,
@@ -34,27 +35,6 @@ const tenPlayers = [
   { name: "Skymningen", companyName: "Skymningsljusets AB" },
   { name: "Glöden", companyName: "Glödande Girlander AB" },
 ];
-
-async function api<T>(
-  path: string,
-  options: { method?: string; body?: unknown; token?: string } = {},
-): Promise<T> {
-  const response = await fetch(new URL(path, getServerUrl()), {
-    method: options.method ?? (options.body === undefined ? "GET" : "POST"),
-    headers: {
-      ...(options.body === undefined
-        ? {}
-        : { "Content-Type": "application/json" }),
-      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-    },
-    ...(options.body === undefined
-      ? {}
-      : { body: JSON.stringify(options.body) }),
-  });
-  const result = await response.json();
-  expect(response.ok, JSON.stringify(result)).toBe(true);
-  return result as T;
-}
 
 function runSeed(extraEnvironment: NodeJS.ProcessEnv = {}) {
   return spawnSync(

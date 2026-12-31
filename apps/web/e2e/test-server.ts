@@ -22,6 +22,27 @@ export function getServerUrl(): string {
   return serverUrl;
 }
 
+export async function api<T>(
+  path: string,
+  options: { method?: string; body?: unknown; token?: string } = {},
+): Promise<T> {
+  const response = await fetch(new URL(path, getServerUrl()), {
+    method: options.method ?? (options.body === undefined ? "GET" : "POST"),
+    headers: {
+      ...(options.body === undefined
+        ? {}
+        : { "Content-Type": "application/json" }),
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    },
+    ...(options.body === undefined
+      ? {}
+      : { body: JSON.stringify(options.body) }),
+  });
+  const result = await response.json();
+  expect(response.ok, JSON.stringify(result)).toBe(true);
+  return result as T;
+}
+
 export function getHostSecret(): string {
   return hostSecret;
 }

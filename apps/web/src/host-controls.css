@@ -135,6 +135,7 @@
 }
 
 .host-selection-banner {
+  display: block;
   margin: 0;
   padding: 0.55rem 0.65rem;
   border-left: 3px solid #e3c88a;
