@@ -259,9 +259,13 @@ The fictional market reporter is an optional party enhancement and is disabled
 by default for each party. In the host view, **"Börsreportern"** lets the host
 enable or disable it, choose the randomized frequency (default 3–8 minutes),
 turn on quiet mode, trigger a report immediately and dismiss the current
-report on the TV. Automatic reports are suppressed during lobby/join, manual
-halts and active result entry/reveal, the award ceremony/closed market, and
-quiet mode. A 30-second cooldown prevents bursts. The scheduler runs once per
+report on the TV. Automatic reports—including event-triggered reports—respect
+the configured shortest interval, so they never appear more often than that;
+when no event triggers earlier, the next quiet-period report is scheduled
+randomly between the configured shortest and longest interval. Automatic
+reports are suppressed during lobby/join, manual halts and active result
+entry/reveal, the award ceremony/closed market, and quiet mode. A 30-second
+cooldown prevents bursts and manual retries. The scheduler runs once per
 party on the server, not per TV connection. Committed reports bump the party
 revision so existing realtime clients refresh; a bounded recent history is kept
 for reconnects.

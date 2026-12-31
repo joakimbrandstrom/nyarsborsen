@@ -275,9 +275,11 @@ overlay that returns to the normal exchange view, works without audio and
 respects reduced motion. Reports are generated only from committed public facts
 of the current party and never expose private mission content, unapproved
 claims, individual investor holdings/trades, credentials or guest identities.
-Automatic interruptions are suppressed during lobby/join, active result entry or
-reveal, award ceremony/closed market and quiet mode, with a cooldown to avoid
-bursts. The reporter has no authority to trade, change quotes, approve missions,
+Automatic reports—including event-triggered reports—respect the configured
+shortest interval and a cooldown, so a busy game does not produce reports more
+often than the host's chosen minimum interval. Automatic interruptions are
+suppressed during lobby/join, active result entry or reveal, award
+ceremony/closed market and quiet mode. The reporter has no authority to trade, change quotes, approve missions,
 control the host panel or mutate game state, and scheduling or inference
 failures never block trading, settlement, game progress or awards. External
 inference is disabled by default; the optional server-side model may be OpenAI

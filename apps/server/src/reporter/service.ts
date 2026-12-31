@@ -691,6 +691,12 @@ export function createReporterService(options: {
       pushNextDue(state, now, state.settings);
       return;
     }
+    if (
+      state.lastReportAt !== null &&
+      now - state.lastReportAt < state.settings.minIntervalSeconds * 1000
+    ) {
+      return;
+    }
     const summary = buildReporterSummary(snapshot);
     const selection = buildAutomaticSelection(snapshot, summary, state, now);
     if (!selection) return;

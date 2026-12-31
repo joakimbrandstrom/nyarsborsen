@@ -1319,7 +1319,7 @@ describe("reporter scheduler, cooldowns, suppression and isolation", () => {
     service.updateSettings(partyId, {
       enabled: true,
       quiet: false,
-      minIntervalSeconds: 3600,
+      minIntervalSeconds: 30,
       maxIntervalSeconds: 3600,
     });
     await service.tick();
@@ -1408,6 +1408,64 @@ describe("reporter scheduler, cooldowns, suppression and isolation", () => {
         quote,
       })),
     ).toEqual(quotesAfter);
+  });
+
+  it("rate-limits event-triggered automatic reports to the configured minimum interval", async () => {
+    let now = Date.now();
+    const { app, setup, service } = await createDirectSetup({
+      reporterConfig: {
+        now: () => new Date(now),
+        random: () => 0,
+        cooldownMs: 30_000,
+        displayMs: 300_000,
+      },
+    });
+    apps.push(app);
+    const partyId = setup.host.party.id;
+    service.updateSettings(partyId, {
+      enabled: true,
+      quiet: false,
+      minIntervalSeconds: 300,
+      maxIntervalSeconds: 900,
+    });
+    await service.tick();
+    const { eventId: firstEvent } = await settleFirstPlace(
+      app,
+      setup,
+      setup.players[0]!.player.company.id,
+      "interval-first",
+    );
+    now += 1000;
+    await service.tick();
+    const first = service.publicState(partyId).active;
+    expect(first).toMatchObject({ trigger: "event" });
+    expect(first?.sourceEventIds).toContain(firstEvent);
+    expect(service.hostState(partyId).messages).toHaveLength(1);
+
+    const firstReportAt = now;
+    now += 31_000;
+    const { eventId: secondEvent } = await settleFirstPlace(
+      app,
+      setup,
+      setup.players[1]!.player.company.id,
+      "interval-second",
+    );
+    await service.tick();
+    expect(service.hostState(partyId).messages).toHaveLength(1);
+    expect(service.publicState(partyId).active?.id).toBe(first?.id);
+
+    now = firstReportAt + 299_000;
+    await service.tick();
+    expect(service.hostState(partyId).messages).toHaveLength(1);
+
+    now = firstReportAt + 300_000;
+    await service.tick();
+    const second = service.publicState(partyId).active;
+    expect(second).not.toBeNull();
+    expect(second?.id).not.toBe(first?.id);
+    expect(second?.trigger).toBe("event");
+    expect(second?.sourceEventIds).toContain(secondEvent);
+    expect(service.hostState(partyId).messages).toHaveLength(2);
   });
 
   it("suppresses lobby, quiet, manual halts and closed awards", async () => {
