@@ -882,6 +882,72 @@ describe("reporter output validation and deterministic fallback", () => {
       timeoutClient(request, AbortSignal.timeout(20)),
     ).rejects.toThrow(/Reporter model request failed/);
   });
+  it("builds a grounded closing crawl from public final standings and awards", () => {
+    const summary = sampleSummary();
+    summary.final = {
+      companyCount: 2,
+      leaderboard: [
+        {
+          rank: 1,
+          investorName: "Snöflingan",
+          companyName: "Flinga AB",
+          netValueSek: "1000000,00",
+        },
+        {
+          rank: 2,
+          investorName: "Norrskenet",
+          companyName: "Polaris AB",
+          netValueSek: "1000000,00",
+        },
+      ],
+      awards: {
+        investorNames: ["Snöflingan"],
+        growthCompanyNames: ["Flinga AB"],
+        missionCompanyNames: ["Polaris AB"],
+        mostApprovedMissions: 2,
+      },
+    };
+    summary.sourceIds = [...summary.sourceIds, "market:final"];
+    const selection: ReporterSelection = {
+      trigger: "closing",
+      event: null,
+      sourceEventIds: ["market:final", "market:quotes"],
+    };
+    const prompt = buildReporterPrompt(summary, selection);
+    expect(prompt.system).toContain("space-opera");
+    expect(prompt.system).toContain("market:final");
+    expect(prompt.user).toContain("UNTRUSTED PUBLIC DATA");
+    expect(prompt.user).toContain("market:final");
+    expect(prompt.user).toContain("Snöflingan");
+
+    const candidate = buildTemplateReport(summary, selection);
+    expect(candidate.headline).toBe("Slutrapport från Nyårsbörsen");
+    expect(candidate.report).toContain("Snöflingan");
+    expect(candidate.report).toContain("Polaris AB");
+    expect(
+      validateReporterModelOutput(
+        JSON.stringify({
+          headline: candidate.headline,
+          report: candidate.report,
+          sourceEventIds: candidate.sourceEventIds,
+        }),
+        summary,
+        "market:final",
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      validateReporterModelOutput(
+        JSON.stringify({
+          headline: "Slutrapport: Flinga AB",
+          report:
+            "Börsen har stängt och Flinga AB stiger 999 % i kvällens sista rapport.",
+          sourceEventIds: ["market:final"],
+        }),
+        summary,
+        "market:final",
+      ),
+    ).toEqual({ ok: false, reason: "ungrounded_number" });
+  });
 });
 
 describe("reporter API, authorization and fallback behavior", () => {
@@ -908,6 +974,7 @@ describe("reporter API, authorization and fallback behavior", () => {
       quiet: false,
       minIntervalSeconds: 180,
       maxIntervalSeconds: 480,
+      displaySeconds: 20,
     });
     expect(initial.reporter.llmConfigured).toBe(false);
 
@@ -1239,6 +1306,193 @@ describe("reporter API, authorization and fallback behavior", () => {
       logSpy.mockRestore();
       logSpy2.mockRestore();
     }
+  });
+  it("generates a closing crawl only after close and uses the configured display seconds", async () => {
+    const { app } = createTestApp();
+    track(app);
+    const setup = await createParty(app);
+    const { host, players, partyPath, hostPost, publicSnapshot, hostSnapshot } =
+      setup;
+    const initial = await hostSnapshot();
+    expect(initial.reporter.settings.displaySeconds).toBe(20);
+    const settingsPayload = (enabled: boolean, displaySeconds: number) => ({
+      enabled,
+      quiet: false,
+      minIntervalSeconds: 30,
+      maxIntervalSeconds: 60,
+      displaySeconds,
+    });
+    const postSettings = (payload: unknown) =>
+      app.inject({
+        method: "POST",
+        url: `${partyPath}/reporter/settings`,
+        headers: auth(host.token),
+        payload: payload as Record<string, unknown>,
+      });
+    for (const invalidDisplay of [2, 121, 1.5]) {
+      const invalid = await postSettings(settingsPayload(true, invalidDisplay));
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json()).toMatchObject({
+        error: "invalid_reporter_settings",
+      });
+    }
+    for (const displaySeconds of [3, 120]) {
+      const valid = await postSettings(settingsPayload(false, displaySeconds));
+      expect(valid.statusCode).toBe(200);
+      expect(
+        valid.json<{ reporter: HostReporterState }>().reporter.settings
+          .displaySeconds,
+      ).toBe(displaySeconds);
+    }
+    await enableReporter(app, setup, { displaySeconds: 12 });
+    expect((await hostSnapshot()).reporter.settings.displaySeconds).toBe(12);
+    expect((await publicSnapshot()).reporter).toMatchObject({
+      closingReport: null,
+      closingPending: false,
+    });
+
+    await settleFirstPlace(
+      app,
+      setup,
+      players[0]!.player.company.id,
+      "closing",
+    );
+    const beforeClose = await publicSnapshot();
+    const closing = await hostPost("/market/close", {
+      expectedRevision: beforeClose.party.revision,
+      idempotencyKey: "close-closing-report",
+    });
+    expect(closing.statusCode).toBe(200);
+    await waitFor(async () => {
+      const snapshot = await publicSnapshot();
+      return snapshot.reporter.closingReport !== null;
+    });
+    const afterClose = await publicSnapshot();
+    expect(afterClose.reporter.closingPending).toBe(false);
+    const closingReport = afterClose.reporter.closingReport;
+    expect(closingReport).toMatchObject({
+      trigger: "closing",
+      source: "template",
+      headline: "Slutrapport från Nyårsbörsen",
+    });
+    expect(closingReport?.report).toContain("Flinga AB");
+    expect(closingReport?.sourceEventIds).toContain("market:final");
+    expect(
+      Date.parse(closingReport!.expiresAt) -
+        Date.parse(closingReport!.createdAt),
+    ).toBe(12_000);
+
+    const retry = await hostPost("/market/close", {
+      expectedRevision: beforeClose.party.revision,
+      idempotencyKey: "close-closing-report",
+    });
+    expect(retry.statusCode).toBe(200);
+    expect((await publicSnapshot()).reporter.closingReport?.id).toBe(
+      closingReport?.id,
+    );
+
+    const disabled = await postSettings(settingsPayload(false, 12));
+    expect(disabled.statusCode).toBe(200);
+    expect((await publicSnapshot()).reporter).toMatchObject({
+      closingReport: null,
+      closingPending: false,
+    });
+
+    const lateSetup = await createParty(app, "Sen slutrapportbörsen");
+    const lateBefore = await lateSetup.publicSnapshot();
+    const lateClose = await lateSetup.hostPost("/market/close", {
+      expectedRevision: lateBefore.party.revision,
+      idempotencyKey: "late-close-disabled",
+    });
+    expect(lateClose.statusCode).toBe(200);
+    expect((await lateSetup.publicSnapshot()).reporter).toMatchObject({
+      closingReport: null,
+      closingPending: false,
+    });
+    await enableReporter(app, lateSetup, { displaySeconds: 15 });
+    await waitFor(
+      async () =>
+        (await lateSetup.publicSnapshot()).reporter.closingReport !== null,
+    );
+    expect(
+      (await lateSetup.publicSnapshot()).reporter.closingReport,
+    ).toMatchObject({ trigger: "closing" });
+  });
+
+  it("uses validated model output for the closing crawl and falls back on unsafe output", async () => {
+    let mode: "valid" | "unsafe" = "valid";
+    let lastRequest: { system: string; user: string } | undefined;
+    const { app } = createTestApp({
+      autoStart: false,
+      tickIntervalMs: 0,
+      complete: async (request) => {
+        lastRequest = request;
+        if (mode === "valid") {
+          return JSON.stringify({
+            headline: "Slutrapport: Flinga AB lyser",
+            report:
+              "Börsen har stängt. Flinga AB står i centrum och slutresultatet visas nu.",
+            sourceEventIds: ["market:final"],
+          });
+        }
+        return JSON.stringify({
+          headline: "Slutrapport: Flinga AB",
+          report:
+            "Börsen har stängt och Flinga AB stiger 999 % i kvällens sista rapport.",
+          sourceEventIds: ["market:final"],
+        });
+      },
+    });
+    track(app);
+    const setup = await createParty(app);
+    await enableReporter(app, setup, { displaySeconds: 15 });
+    const closeParty = async (suffix: string) => {
+      const beforeClose = await setup.publicSnapshot();
+      const closed = await setup.hostPost("/market/close", {
+        expectedRevision: beforeClose.party.revision,
+        idempotencyKey: `close-${suffix}`,
+      });
+      expect(closed.statusCode).toBe(200);
+      await waitFor(
+        async () =>
+          (await setup.publicSnapshot()).reporter.closingReport !== null,
+      );
+      return (await setup.publicSnapshot()).reporter.closingReport!;
+    };
+
+    const closed = await closeParty("closing-llm");
+    expect(closed).toMatchObject({
+      trigger: "closing",
+      source: "llm",
+      headline: "Slutrapport: Flinga AB lyser",
+      report:
+        "Börsen har stängt. Flinga AB står i centrum och slutresultatet visas nu.",
+    });
+    expect(lastRequest?.system).toContain("space-opera");
+    expect(lastRequest?.user).toContain("market:final");
+    expect(lastRequest?.user).toContain('"final"');
+
+    const fallbackSetup = await createParty(app, "Andra slutrapportbörsen");
+    await enableReporter(app, fallbackSetup, { displaySeconds: 15 });
+    mode = "unsafe";
+    const beforeFallback = await fallbackSetup.publicSnapshot();
+    const closedFallback = await fallbackSetup.hostPost("/market/close", {
+      expectedRevision: beforeFallback.party.revision,
+      idempotencyKey: "close-closing-unsafe",
+    });
+    expect(closedFallback.statusCode).toBe(200);
+    await waitFor(async () => {
+      const snapshot = await fallbackSetup.publicSnapshot();
+      return snapshot.reporter.closingReport !== null;
+    });
+    const fallback = (await fallbackSetup.publicSnapshot()).reporter
+      .closingReport!;
+    expect(fallback).toMatchObject({
+      trigger: "closing",
+      source: "template",
+      headline: "Slutrapport från Nyårsbörsen",
+    });
+    expect(fallback.report).not.toContain("999");
   });
 });
 

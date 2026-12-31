@@ -94,7 +94,7 @@ export function registerLobbyRoutes(
 
   registerTradingRoutes(app, db, lobby.repository);
   registerMissionRoutes(app, db, lobby.repository);
-  registerMarketRoutes(app, db, lobby.repository);
+  registerMarketRoutes(app, db, lobby.repository, reporter);
   registerSnapshotRoutes(app, snapshotReader);
   registerReporterRoutes(app, lobby.repository, reporter);
   registerRevisionStream(app, db);

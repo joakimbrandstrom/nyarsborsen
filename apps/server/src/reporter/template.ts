@@ -324,10 +324,56 @@ function quietReport(
   );
 }
 
+function closingReport(summary: ReporterSummary): ReportText {
+  const headline = "Slutrapport från Nyårsbörsen";
+  const final = summary.final;
+  if (!final) {
+    return {
+      headline,
+      report:
+        "Börsen har stängt. Kvällens handel är avslutad och slutresultatet visas på börstavlan.",
+    };
+  }
+  const winner = final.awards.investorNames.slice(0, 2).join(" och ");
+  const leader = final.leaderboard[0];
+  const winnerName = winner || leader?.investorName || leader?.companyName;
+  const sentences = ["Börsen har stängt efter en lång kväll."];
+  if (winnerName) {
+    sentences.push(
+      `${winnerName} tar hem segern som årets investerare${
+        leader ? ` med ${leader.netValueSek} virtuella SEK` : ""
+      }.`,
+    );
+  }
+  const growth = final.awards.growthCompanyNames[0];
+  if (growth) sentences.push(`${growth} är kvällens kursraket.`);
+  const mission = final.awards.missionCompanyNames[0];
+  if (mission && final.awards.mostApprovedMissions > 0) {
+    sentences.push(
+      `${mission} har flest godkända uppdrag (${final.awards.mostApprovedMissions}).`,
+    );
+  }
+  sentences.push("Tack till alla investerare – nu visas slutresultatet.");
+  return {
+    headline,
+    report: `${sentences.join(" ")}${marketIndexSentence(summary)}`,
+  };
+}
+
 export function buildTemplateReport(
   summary: ReporterSummary,
   selection: ReporterSelection,
 ): ReporterCandidate {
+  if (selection.trigger === "closing") {
+    const text = closingReport(summary);
+    return {
+      headline: clip(text.headline, REPORTER_MAX_HEADLINE_LENGTH),
+      report: clip(text.report, REPORTER_MAX_REPORT_LENGTH),
+      sourceEventIds: [...selection.sourceEventIds],
+      companyIds: [],
+      changes: [],
+    };
+  }
   const primary = primaryChange(summary, selection.event);
   const text = selection.event
     ? eventReport(selection.event, primary)

@@ -512,9 +512,10 @@ optional event settlement cannot touch unrelated results.
 The market reporter is a bounded server-side observer (`apps/server/src/reporter`)
 that consumes the existing committed public snapshot. It is disabled per party
 by default and is implemented without a schema migration. All reporter
-state—enabled/quiet settings, frequency, cooldown and scheduler baselines,
-scheduled due times, trigger idempotency receipts, dismissals and bounded
-message history—lives only in a capped in-memory map for the server process.
+state—enabled/quiet settings, frequency, display time, cooldown and scheduler
+baselines, closing report, scheduled due times, trigger idempotency receipts,
+dismissals and bounded message history—lives only in a capped in-memory map for
+the server process.
 Restarting the server intentionally resets the reporter to its disabled
 defaults and clears settings, history, dismissals, receipts and baselines; no
 game, trading, settlement or award state is changed. This avoids taking the
@@ -522,8 +523,11 @@ v13 migration reserved by the parallel issue while keeping the feature optional
 and independent of core persistence. Host-only
 endpoints under `/api/parties/:partyId/reporter` update settings, trigger a
 manual report and dismiss the current message, always after party-scoped host
-session authorization. Settings are validated booleans and integer interval
-seconds (30–3600 s, minimum not above maximum; default random 180–480 s).
+session authorization. Settings are validated booleans, integer interval seconds (30–3600 s, minimum
+not above maximum; default random 180–480 s) and integer display seconds
+(3–120 s, default 20 s; legacy settings requests without the field keep the
+default). The display time sets each committed message's `expiresAt` and the
+closing-crawl duration.
 Automatic reports, including event-, leader-, trading- and scheduled triggers,
 wait at least the configured minimum interval since the previous report; the
 scheduled due time is randomized between the configured minimum and maximum. A
@@ -545,20 +549,36 @@ IDs, leader and aggregate trade baselines are bounded and updated only after a
 committed report or initialized on first eligible tick, so duplicate ticks,
 reconnect storms and stale party events do not generate extra messages.
 
+When a party closes (or is archived), the close path notifies the reporter and
+the scheduler also detects the closed state as a fallback. If the reporter is
+enabled, it generates exactly one closing report from the public final snapshot
+(trigger `closing`, source `llm` or `template`) in the background, without
+blocking the close transaction. `publicState`/`hostState` expose
+`closingReport` and `closingPending`; the unused field is null/false before
+close and while disabled. The closing summary adds only public final facts:
+final standings (top five with public investor/company names and virtual net
+value), public award names, `mostApprovedMissions` and the public market index.
+The TV renders the crawl only in final/closed mode, waiting on a starfield while
+pending, showing the crawl for the message's `expiresAt` window, then mounting
+the final ceremony/leaderboard. Closing reports never enter regular overlay
+history and never affect market state.
+
 The compact summary (`reporter/summary.ts`) is deterministic and built only
 from the committed public snapshot: lifecycle/trading state, public company
 names, quotes, relative movements and aggregate bought/sold totals, bounded
 public news events with IDs/public reasons/public winners/changes, announced
-public activities and the public price leader. It excludes participant names
-and IDs, private missions, unapproved claims, holdings, individual trades,
-portfolios, revealed mission text, recovery tokens, credentials and other
-private data; only company labels are used for external inference. Public news
+public activities, the public price leader and (when closed) public final
+standings/awards. Regular reports exclude participant names and IDs; the
+closing report includes only public final investor/company display names already
+exposed on the TV leaderboard and awards. Both exclude private missions,
+unapproved claims, holdings, individual trades, portfolios, revealed mission
+text, recovery tokens, credentials and other private data. Public news
 `reason` strings from the committed public projection are already public (the
 mission news reason is generic, never the private mission text) and are
 included in the summary sent to a configured model. Synthetic fact IDs
-(`market:status`, `market:quotes`, `market:leader`, `trades:aggregate`,
-`quote:<companyId>`, `activity:<gameId>`) and real public event IDs form the
-allowed source reference set.
+(`market:status`, `market:quotes`, `market:leader`, `market:final`,
+`trades:aggregate`, `quote:<companyId>`, `activity:<gameId>`) and real public
+event IDs form the allowed source reference set.
 
 External inference is disabled by default. When `REPORTER_LLM_BASE_URL` and
 `REPORTER_LLM_MODEL` are explicitly configured server-side, an
@@ -578,13 +598,15 @@ operator. The client disables redirects, rejects oversized `Content-Length`
 headers early and reads the response stream with a hard byte cap, cancelling
 the stream once exceeded. Startup validates base URL, model, key characters
 and timeout bounds. The model
-is asked for strict JSON with `headline`, `report` and `sourceEventIds`.
+is asked for strict JSON with `headline`, `report` and `sourceEventIds`; the
+closing prompt asks for an original, warm space-opera crawl grounded in the
+public final data and requires `market:final` as a source.
 `reporter/validation.ts` rejects malformed JSON/shapes, control characters,
 too-short/too-long text, unsupported source IDs (including a missing trigger
 event ID), markup/links, offensive or coercive/drinking content, prompt
 injection markers, repetitive text and numbers not present in the public summary.
 Digit-space-digit thousand groups such as `1 000` are rejected before numeric
-grounding. Numeric grounding uses a global set of numbers present in the public
+grounding; long digit runs are allowed as numbers. Numeric grounding uses a global set of numbers present in the public
 summary, not per-company attribution; source IDs, server-attached company
 changes/winners and the deterministic fallback remain the factual boundary.
 Any error, rate limit, timeout, malformed or unsafe output falls back to the

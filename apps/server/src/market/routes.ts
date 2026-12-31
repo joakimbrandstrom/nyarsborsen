@@ -32,10 +32,15 @@ type DividendParams = PartyParams & { dividendId: string };
 type OptionalEventParams = PartyParams & { eventId: string };
 type ShareholderMeetingParams = PartyParams & { meetingId: string };
 
+export interface MarketReporterNotifier {
+  onPartyClosed(partyId: string): void;
+}
+
 export function registerMarketRoutes(
   app: FastifyInstance,
   db: DatabaseSync,
   repository: Repository,
+  reporter?: MarketReporterNotifier,
 ) {
   const closing = createClosingService(db);
   const optionalEvents = createOptionalEvents(db);
@@ -72,9 +77,11 @@ export function registerMarketRoutes(
 
   app.post<{ Params: PartyParams }>("/:partyId/market/close", (request) => {
     const { partyId } = request.params;
-    return asHost(partyId, request.headers.authorization, () =>
-      closing.close(repository.forParty(partyId), request.body),
-    );
+    return asHost(partyId, request.headers.authorization, () => {
+      const result = closing.close(repository.forParty(partyId), request.body);
+      reporter?.onPartyClosed(partyId);
+      return result;
+    });
   });
 
   app.post<{ Params: PartyParams }>("/:partyId/archive", (request) => {

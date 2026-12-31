@@ -1,3 +1,7 @@
+import {
+  REPORTER_MAX_DISPLAY_SECONDS,
+  REPORTER_MIN_DISPLAY_SECONDS,
+} from "@nyarsborsen/shared";
 import type { HostSnapshot } from "@nyarsborsen/shared/live";
 import { useState, type FormEvent } from "react";
 import { commandKey, useCommand } from "./use-command.js";
@@ -57,6 +61,7 @@ export function HostReporter({
     const form = new FormData(event.currentTarget);
     const minMinutes = Number(form.get("minMinutes"));
     const maxMinutes = Number(form.get("maxMinutes"));
+    const displaySeconds = Number(form.get("displaySeconds"));
     if (
       !Number.isFinite(minMinutes) ||
       !Number.isFinite(maxMinutes) ||
@@ -66,11 +71,22 @@ export function HostReporter({
       setError("Ange giltiga intervall i minuter.");
       return;
     }
+    if (
+      !Number.isInteger(displaySeconds) ||
+      displaySeconds < REPORTER_MIN_DISPLAY_SECONDS ||
+      displaySeconds > REPORTER_MAX_DISPLAY_SECONDS
+    ) {
+      setError(
+        `Ange en visningstid mellan ${REPORTER_MIN_DISPLAY_SECONDS} och ${REPORTER_MAX_DISPLAY_SECONDS} sekunder.`,
+      );
+      return;
+    }
     const next = {
       enabled: form.has("enabled"),
       quiet: form.has("quiet"),
       minIntervalSeconds: Math.round(minMinutes * 60),
       maxIntervalSeconds: Math.round(maxMinutes * 60),
+      displaySeconds,
     };
     void runAction(async () => {
       await request("reporter/settings", next);
@@ -106,6 +122,10 @@ export function HostReporter({
         {reporter.llmConfigured
           ? "En lokal AI-modell är konfigurerad på servern. Textvalidering och en svensk reservmall skyddar innehållet."
           : "Ingen AI-modell är konfigurerad. Reportern använder en deterministisk svensk mall (demoläge utan AI)."}
+      </p>
+      <p className="host-hint">
+        När börsen stängs skapar reportern en slutrapport som visas som en
+        rymdopera-crawl på TV:n innan slutresultatet visas.
       </p>
       <form
         className="lobby-form"
@@ -155,6 +175,18 @@ export function HostReporter({
                 defaultValue={settings.maxIntervalSeconds / 60}
               />
             </label>
+            <label>
+              Visningstid (sekunder){" "}
+              <input
+                type="number"
+                name="displaySeconds"
+                required
+                min={REPORTER_MIN_DISPLAY_SECONDS}
+                max={REPORTER_MAX_DISPLAY_SECONDS}
+                step="1"
+                defaultValue={settings.displaySeconds}
+              />
+            </label>
           </div>
         </fieldset>
         <button type="submit" disabled={!enabled || busy}>
@@ -191,6 +223,21 @@ export function HostReporter({
           <p className="host-hint">
             {sourceLabel(reporter.activeMessage.source)} · skickad{" "}
             {eventTime.format(new Date(reporter.activeMessage.createdAt))}
+          </p>
+        </div>
+      )}
+      {reporter.closingPending && (
+        <p role="status">Slutrapporten skrivs och förbereds för TV:n…</p>
+      )}
+      {reporter.closingReport && (
+        <div className="host-confirm">
+          <p>
+            <strong>Slutrapport: {reporter.closingReport.headline}</strong>
+          </p>
+          <p>{reporter.closingReport.report}</p>
+          <p className="host-hint">
+            {sourceLabel(reporter.closingReport.source)} · visas i{" "}
+            {settings.displaySeconds} sekunder före slutresultatet.
           </p>
         </div>
       )}
