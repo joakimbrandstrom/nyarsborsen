@@ -84,6 +84,35 @@ async function waitForFiniteAnimations(page: Page) {
   });
 }
 
+async function expectIndexBadgeInsideHeader(page: Page, width: number) {
+  const header = page.locator(".tv-header");
+  const index = page.locator(".tv-index");
+  await expect(index).toHaveCount(1);
+  await expect(index).toBeVisible();
+  await expect(index).toHaveAttribute("aria-label", "Marknadsindex NYÅRS10");
+  await expect(index.locator(".tv-index-name")).toHaveText("NYÅRS10");
+  await expect(index.locator(".tv-index-trend")).toHaveAttribute(
+    "aria-label",
+    /^Trend för NYÅRS10: \d+ registrerad(e)? punkt(er)?$/,
+  );
+  const box = await index.boundingBox();
+  const headerBox = await header.boundingBox();
+  expect(box).not.toBeNull();
+  expect(headerBox).not.toBeNull();
+  expect(box!.width).toBeGreaterThan(0);
+  expect(box!.height).toBeGreaterThan(0);
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(width + 0.5);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(
+    headerBox!.y + headerBox!.height + 0.5,
+  );
+  expect(
+    await header.evaluate((element) =>
+      element.contains(document.querySelector(".tv-index")),
+    ),
+  ).toBe(true);
+}
+
 async function expectTenBoardLayout(
   page: Page,
   height: number,
@@ -119,8 +148,6 @@ async function expectTenBoardLayout(
         };
       });
     const header = document.querySelector<HTMLElement>(".tv-header");
-    const index = document.querySelector<HTMLElement>(".tv-index");
-    const indexBox = index?.getBoundingClientRect();
     const ticker = document.querySelector<HTMLElement>(".tv-news.tv-ticker");
     const standings = document.querySelector<HTMLElement>(".tv-standings");
     const quoteTable = document.querySelector<HTMLElement>(".tv-quote-table");
@@ -143,23 +170,6 @@ async function expectTenBoardLayout(
       headerClientWidth: header?.clientWidth ?? 0,
       headerBottom: headerBox?.bottom ?? Infinity,
       headerText: header?.textContent ?? "",
-      indexInsideHeader: Boolean(index && header?.contains(index)),
-      indexBox: indexBox
-        ? {
-            top: indexBox.top,
-            bottom: indexBox.bottom,
-            left: indexBox.left,
-            right: indexBox.right,
-            width: indexBox.width,
-            height: indexBox.height,
-            text: index?.textContent?.trim() ?? "",
-            label: index?.getAttribute("aria-label") ?? "",
-            trendLabel:
-              index
-                ?.querySelector(".tv-index-trend")
-                ?.getAttribute("aria-label") ?? "",
-          }
-        : null,
       quoteTableRight: quoteTable?.getBoundingClientRect().right ?? Infinity,
       standingsBottom: standings?.getBoundingClientRect().bottom ?? Infinity,
       tickerTop: ticker?.getBoundingClientRect().top ?? 0,
@@ -190,22 +200,7 @@ async function expectTenBoardLayout(
   expect(metrics.headerScrollWidth).toBeLessThanOrEqual(
     metrics.headerClientWidth + 1,
   );
-  expect(metrics.indexInsideHeader).toBe(true);
-  expect(metrics.indexBox).not.toBeNull();
-  expect(metrics.indexBox!.text).toContain("NYÅRS10");
-  expect(metrics.indexBox!.label).toBe("Marknadsindex NYÅRS10");
-  expect(metrics.indexBox!.trendLabel).toMatch(
-    /^Trend för NYÅRS10: \d+ registrerad(e)? punkt(er)?$/,
-  );
-  expect(metrics.indexBox!.width).toBeGreaterThan(0);
-  expect(metrics.indexBox!.height).toBeGreaterThan(0);
-  expect(metrics.indexBox!.left).toBeGreaterThanOrEqual(0);
-  expect(metrics.indexBox!.right).toBeLessThanOrEqual(
-    metrics.viewport.width + 0.5,
-  );
-  expect(metrics.indexBox!.bottom).toBeLessThanOrEqual(
-    metrics.headerBottom + 0.5,
-  );
+  await expectIndexBadgeInsideHeader(page, metrics.viewport.width);
   expect(metrics.quoteTableRight).toBeLessThanOrEqual(metrics.viewport.width);
   expect(metrics.standingsBottom).toBeLessThanOrEqual(metrics.tickerTop + 0.5);
   expect(metrics.headerBottom).toBeLessThanOrEqual(metrics.tickerTop);
@@ -307,10 +302,6 @@ async function expectFinalCeremonyLayout(page: Page, height: number) {
           clientHeight: element.clientHeight,
         };
       });
-    const header = document.querySelector<HTMLElement>(".tv-header");
-    const index = document.querySelector<HTMLElement>(".tv-index");
-    const indexBox = index?.getBoundingClientRect();
-    const headerBox = header?.getBoundingClientRect();
     return {
       width: innerWidth,
       height: innerHeight,
@@ -322,23 +313,6 @@ async function expectFinalCeremonyLayout(page: Page, height: number) {
       rankingRows: boxes(".tv-final-standings .tv-ranking li"),
       returns: boxes(".tv-final-standings .tv-ranking-return"),
       movements: boxes(".tv-final-standings .tv-rank-movement"),
-      indexInsideHeader: Boolean(index && header?.contains(index)),
-      headerBottom: headerBox?.bottom ?? Infinity,
-      indexBox: indexBox
-        ? {
-            top: indexBox.top,
-            bottom: indexBox.bottom,
-            left: indexBox.left,
-            right: indexBox.right,
-            width: indexBox.width,
-            height: indexBox.height,
-            text: index?.textContent?.trim() ?? "",
-            trendLabel:
-              index
-                ?.querySelector(".tv-index-trend")
-                ?.getAttribute("aria-label") ?? "",
-          }
-        : null,
     };
   });
 
@@ -350,19 +324,7 @@ async function expectFinalCeremonyLayout(page: Page, height: number) {
   expect(metrics.rankingRows.length).toBeGreaterThan(0);
   expect(metrics.returns).toHaveLength(metrics.rankingRows.length);
   expect(metrics.movements).toHaveLength(metrics.rankingRows.length);
-  expect(metrics.indexInsideHeader).toBe(true);
-  expect(metrics.indexBox).not.toBeNull();
-  expect(metrics.indexBox!.text).toContain("NYÅRS10");
-  expect(metrics.indexBox!.trendLabel).toMatch(
-    /^Trend för NYÅRS10: \d+ registrerad(e)? punkt(er)?$/,
-  );
-  expect(metrics.indexBox!.width).toBeGreaterThan(0);
-  expect(metrics.indexBox!.height).toBeGreaterThan(0);
-  expect(metrics.indexBox!.left).toBeGreaterThanOrEqual(0);
-  expect(metrics.indexBox!.right).toBeLessThanOrEqual(metrics.width + 0.5);
-  expect(metrics.indexBox!.bottom).toBeLessThanOrEqual(
-    metrics.headerBottom + 0.5,
-  );
+  await expectIndexBadgeInsideHeader(page, metrics.width);
   for (const box of [
     ...metrics.awards,
     ...metrics.standings,
