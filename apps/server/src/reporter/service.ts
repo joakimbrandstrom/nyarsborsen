@@ -12,6 +12,7 @@ import {
   type ReporterMessage,
   type ReporterSettings,
   type ReporterSource,
+  type ReporterTrigger,
 } from "@nyarsborsen/shared";
 import type { MarketNews, PublicSnapshot } from "@nyarsborsen/shared/live";
 import { transaction } from "../db/database.js";
@@ -426,6 +427,39 @@ export function createReporterService(options: {
     }
   }
 
+  function createMessage(options: {
+    partyId: string;
+    state: PartyReporterState;
+    generated: GeneratedReport;
+    now: number;
+    trigger: ReporterTrigger;
+  }): ReporterMessage {
+    const { partyId, state, generated, now, trigger } = options;
+    const revision = transaction(db, () => {
+      const row = readRevision.get(partyId) as { revision: number } | undefined;
+      if (!row) {
+        throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
+      }
+      const next = Number(row.revision) + 1;
+      bumpRevision.run(partyId);
+      return next;
+    });
+    return {
+      id: randomUUID(),
+      revision,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + displayMsFor(state.settings)).toISOString(),
+      headline: generated.headline,
+      report: generated.report,
+      trigger,
+      source: generated.source,
+      companyIds: generated.companyIds,
+      sourceEventIds: generated.sourceEventIds,
+      changes: generated.changes,
+      dismissed: false,
+    };
+  }
+
   function commitMessage(options: {
     partyId: string;
     state: PartyReporterState;
@@ -437,29 +471,13 @@ export function createReporterService(options: {
   }): ReporterMessage {
     const { partyId, state, snapshot, summary, selection, generated, now } =
       options;
-    const revision = transaction(db, () => {
-      const row = readRevision.get(partyId) as { revision: number } | undefined;
-      if (!row) {
-        throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
-      }
-      const next = Number(row.revision) + 1;
-      bumpRevision.run(partyId);
-      return next;
-    });
-    const message: ReporterMessage = {
-      id: randomUUID(),
-      revision,
-      createdAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + displayMsFor(state.settings)).toISOString(),
-      headline: generated.headline,
-      report: generated.report,
+    const message = createMessage({
+      partyId,
+      state,
+      generated,
+      now,
       trigger: selection.trigger,
-      source: generated.source,
-      companyIds: generated.companyIds,
-      sourceEventIds: generated.sourceEventIds,
-      changes: generated.changes,
-      dismissed: false,
-    };
+    });
     state.history.unshift(message);
     state.history = state.history.slice(0, historyLimit);
     state.lastReportAt = now;
@@ -477,29 +495,13 @@ export function createReporterService(options: {
     now: number;
   }): ReporterMessage {
     const { partyId, state, snapshot, summary, generated, now } = options;
-    const revision = transaction(db, () => {
-      const row = readRevision.get(partyId) as { revision: number } | undefined;
-      if (!row) {
-        throw new LobbyError(404, "party_missing", "Sällskapet finns inte.");
-      }
-      const next = Number(row.revision) + 1;
-      bumpRevision.run(partyId);
-      return next;
-    });
-    const message: ReporterMessage = {
-      id: randomUUID(),
-      revision,
-      createdAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + displayMsFor(state.settings)).toISOString(),
-      headline: generated.headline,
-      report: generated.report,
+    const message = createMessage({
+      partyId,
+      state,
+      generated,
+      now,
       trigger: "closing",
-      source: generated.source,
-      companyIds: generated.companyIds,
-      sourceEventIds: generated.sourceEventIds,
-      changes: generated.changes,
-      dismissed: false,
-    };
+    });
     state.closingReport = message;
     state.closingPending = false;
     updateBaselines(state, snapshot, summary);
