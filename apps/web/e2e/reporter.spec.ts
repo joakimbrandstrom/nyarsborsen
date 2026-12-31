@@ -1,32 +1,13 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
+  api,
+  expectNoHorizontalOverflow,
   getHostSecret,
   getServerUrl,
   openPage,
   startTestServer,
   stopTestServer,
 } from "./test-server.js";
-
-async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const dimensions = await page.evaluate(() => ({
-    clientWidth: document.documentElement.clientWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-  }));
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
-}
-
-async function api<T>(path: string, body: unknown, token?: string): Promise<T> {
-  const response = await fetch(new URL(path, getServerUrl()), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(body),
-  });
-  expect(response.ok, `${path} returned ${response.status}`).toBe(true);
-  return (await response.json()) as T;
-}
 
 test.beforeAll(async () => {
   await startTestServer("reporter.sqlite");
@@ -68,24 +49,25 @@ test("host controls the reporter and TV shows a dismissible grounded no-LLM over
     if (!hostLink) throw new Error("Host view has no TV link.");
 
     for (const [name, companyName] of [
-      ["Snöflingan", "Flinga AB"],
-      ["Norrskenet", "Polaris AB"],
+      ["Frostvaktaren", "Frostbolaget AB"],
+      ["Vinterljuset", "Vinterljus AB"],
     ] as const) {
-      await api("/api/parties/join", { joinCode, name, companyName });
+      await api("/api/parties/join", {
+        body: { joinCode, name, companyName },
+      });
     }
     const hostSession = await api<{ token: string }>(
       "/api/parties/host-session",
-      { joinCode, hostSecret: getHostSecret() },
+      { body: { joinCode, hostSecret: getHostSecret() } },
     );
     const base = `/api/parties/${partyId}`;
-    await api(
-      `${base}/market/status`,
-      {
+    await api(`${base}/market/status`, {
+      token: hostSession.token,
+      body: {
         state: "open",
         idempotencyKey: "e2e-open",
       },
-      hostSession.token,
-    );
+    });
     const publicResponse = await fetch(
       new URL(`${base}/snapshot/public`, getServerUrl()),
     );
@@ -94,43 +76,42 @@ test("host controls the reporter and TV shows a dismissible grounded no-LLM over
       party: { companies: { id: string; name: string }[] };
     };
     const company = publicSnapshot.party.companies.find(
-      ({ name }) => name === "Flinga AB",
+      ({ name }) => name === "Frostbolaget AB",
     );
     if (!company) throw new Error("Seeded company was not found.");
-    await api(
-      `${base}/market/status`,
-      {
+    await api(`${base}/market/status`, {
+      token: hostSession.token,
+      body: {
         state: "halted",
         idempotencyKey: "e2e-halt",
       },
-      hostSession.token,
-    );
+    });
     const preview = await api<{ revision: number }>(
       `${base}/market/corrections/preview`,
       {
-        reason: "E2E-kursrörelse",
-        changes: [{ companyId: company.id, impactBps: 1000 }],
+        token: hostSession.token,
+        body: {
+          reason: "E2E-kursrörelse",
+          changes: [{ companyId: company.id, impactBps: 1000 }],
+        },
       },
-      hostSession.token,
     );
-    await api(
-      `${base}/market/corrections/settle`,
-      {
+    await api(`${base}/market/corrections/settle`, {
+      token: hostSession.token,
+      body: {
         reason: "E2E-kursrörelse",
         changes: [{ companyId: company.id, impactBps: 1000 }],
         expectedRevision: preview.revision,
         idempotencyKey: "e2e-correction",
       },
-      hostSession.token,
-    );
-    await api(
-      `${base}/market/status`,
-      {
+    });
+    await api(`${base}/market/status`, {
+      token: hostSession.token,
+      body: {
         state: "open",
         idempotencyKey: "e2e-reopen",
       },
-      hostSession.token,
-    );
+    });
 
     await openPage(tvPage, hostLink);
     await expect(
@@ -177,12 +158,12 @@ test("host controls the reporter and TV shows a dismissible grounded no-LLM over
 
     const overlay = tvPage.getByRole("region", { name: "Börsreportern" });
     await expect(overlay).toBeVisible();
-    await expect(overlay.getByRole("heading")).toContainText("Flinga AB");
+    await expect(overlay.getByRole("heading")).toContainText("Frostbolaget AB");
     await expect(overlay.locator(".reporter-report")).toContainText(
-      "Flinga AB",
+      "Frostbolaget AB",
     );
     await expect(overlay.locator(".reporter-changes")).toContainText(
-      "Flinga AB",
+      "Frostbolaget AB",
     );
     await expect(overlay.locator(".reporter-move")).toContainText("%");
     const animationName = await overlay.evaluate(

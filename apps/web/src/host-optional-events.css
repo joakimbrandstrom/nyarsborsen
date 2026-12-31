@@ -32,9 +32,3 @@
   display: grid;
   gap: 0.65rem;
 }
-
-.host-optional-events .host-hint {
-  margin: 0;
-  color: #e3c88a;
-  font-size: 0.9rem;
-}

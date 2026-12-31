@@ -102,3 +102,225 @@
 .host-control-panel .host-preset-group button:disabled {
   cursor: not-allowed;
 }
+
+.host-rank-editor {
+  gap: 0.9rem;
+}
+
+.host-rank-editor fieldset {
+  gap: 0.85rem;
+}
+
+.host-rank-editor .host-ranking-reference {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #4e5868;
+  border-radius: 0.4rem;
+  background: #111a28;
+  font-size: 0.88rem;
+}
+
+.host-rank-editor .host-ranking-reference > p {
+  margin: 0 0 0.35rem;
+}
+
+.host-rank-editor .host-ranking-reference .host-records {
+  gap: 0.25rem;
+  padding-inline-start: 1rem;
+}
+
+.host-selection-banner {
+  display: block;
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  border-left: 3px solid #e3c88a;
+  background: #171f2d;
+}
+
+.rank-board {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.rank-slot,
+.rank-pool {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.6rem;
+  border: 1px solid #4d5666;
+  border-radius: 0.45rem;
+  background: #111a28;
+}
+
+.rank-slot-tied {
+  border-color: #e3c88a;
+}
+
+.rank-drop-target-active {
+  outline: 2px solid #e3c88a;
+  outline-offset: 2px;
+  background: #1b2839;
+}
+
+.rank-slot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.6rem;
+}
+
+.rank-slot-head strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-slot-impact {
+  color: #cfd6e2;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-tie-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: #e3c88a;
+  color: #101725;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.rank-slot-empty {
+  margin: 0;
+  color: #aeb6c4;
+  font-size: 0.85rem;
+}
+
+.rank-pool h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.rank-card {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.55rem;
+  border: 1px solid #5c6576;
+  border-radius: 0.4rem;
+  background: #182232;
+}
+
+.rank-card-ranked {
+  border-left: 3px solid #e3c88a;
+}
+
+.rank-card-selected {
+  border-color: #e3c88a;
+  box-shadow: 0 0 0 1px #e3c88a;
+}
+
+.rank-card-dragging {
+  opacity: 0.55;
+}
+
+.rank-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.rank-drag-handle {
+  flex: none;
+  color: #aeb6c4;
+  cursor: grab;
+  font-size: 1.1rem;
+  line-height: 1;
+  user-select: none;
+}
+
+.rank-card-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rank-card-impact {
+  margin: 0;
+  color: #cfd6e2;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-card-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.rank-card-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.host-rank-editor select.rank-card-placement-select {
+  width: auto;
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+}
+
+.host-rank-editor select,
+.host-rank-editor input:not([type="checkbox"]) {
+  min-height: 2.75rem;
+}
+
+.host-rank-editor button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+.rank-card-last {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.rank-card-last select {
+  margin-top: 0.2rem;
+}
+
+.host-rank-submit {
+  min-height: 3rem;
+}
+
+@media (max-width: 520px) {
+  .host-rank-submit {
+    width: 100%;
+  }
+
+  .rank-card-actions button {
+    flex: 1 1 auto;
+  }
+}
+
+.host-settled-notice {
+  color: #e3c88a;
+  font-weight: 600;
+}
+
+.rank-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
